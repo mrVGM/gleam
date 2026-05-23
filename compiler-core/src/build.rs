@@ -68,6 +68,10 @@ pub enum Target {
     #[serde(alias = "js")]
     #[clap(alias = "js")]
     JavaScript,
+    #[strum(serialize = "wasm")]
+    #[serde(alias = "wasm")]
+    #[clap(alias = "wasm")]
+    WebAssembly,
 }
 
 impl Target {
@@ -75,6 +79,7 @@ impl Target {
         match self {
             Target::Erlang => "Erlang",
             Target::JavaScript => "JavaScript",
+            Target::WebAssembly => "WebAssembly",
         }
     }
 
@@ -180,6 +185,7 @@ pub enum TargetCodegenConfiguration {
     Erlang {
         app_file: Option<ErlangAppCodegenConfiguration>,
     },
+    WebAssembly,
 }
 
 impl TargetCodegenConfiguration {
@@ -187,6 +193,7 @@ impl TargetCodegenConfiguration {
         match self {
             Self::JavaScript { .. } => Target::JavaScript,
             Self::Erlang { .. } => Target::Erlang,
+            Self::WebAssembly => Target::WebAssembly,
         }
     }
 }

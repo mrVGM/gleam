@@ -138,6 +138,8 @@ impl Attributes {
         match target {
             Target::Erlang => self.external_erlang.is_some(),
             Target::JavaScript => self.external_javascript.is_some(),
+            // TODO @@@ Handle WebAssembly external funcs
+            Target::WebAssembly => false,
         }
     }
 
@@ -145,6 +147,9 @@ impl Attributes {
         match target {
             Target::Erlang => self.external_erlang = ext,
             Target::JavaScript => self.external_javascript = ext,
+            Target::WebAssembly => {
+                todo!("@@@ Handle WebAssembly external funcs")
+            },
         }
     }
 }

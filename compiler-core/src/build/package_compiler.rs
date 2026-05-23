@@ -4,6 +4,7 @@ mod tests;
 use crate::analyse::{ModuleAnalyzerConstructor, TargetSupport};
 use crate::build::package_loader::CacheFiles;
 
+use crate::codegen::WebAssembly;
 use crate::error::{DefinedModuleOrigin, FailedModule, SkipReason, SkippedModule};
 use crate::io::files_with_extension;
 use crate::line_numbers::{self, LineNumbers};
@@ -368,6 +369,10 @@ where
             TargetCodegenConfiguration::Erlang { app_file } => {
                 self.perform_erlang_codegen(modules, app_file.as_ref())
             }
+
+            TargetCodegenConfiguration::WebAssembly => {
+                self.perform_webassembly_codegen(modules)
+            }
         }
     }
 
@@ -457,6 +462,15 @@ where
             }
         }
 
+        Ok(())
+    }
+
+    fn perform_webassembly_codegen(
+        &mut self,
+        modules: &[Module],
+    ) -> Result<(), Error> {
+        let wasm = WebAssembly::new(self.out);
+        wasm.render(&self.io, modules)?;
         Ok(())
     }
 

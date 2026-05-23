@@ -1761,6 +1761,8 @@ fn target_function_implementation<'a>(
     match target {
         Target::Erlang => external_erlang,
         Target::JavaScript => external_javascript,
+        // TODO Handle wasm functions
+        Target::WebAssembly => external_javascript,
     }
 }
 

@@ -167,6 +167,8 @@ impl FunctionDefinition {
         match target {
             Target::Erlang => self.has_erlang_external,
             Target::JavaScript => self.has_javascript_external,
+            // TODO @@@ Handle WebAssembly externals
+            Target::WebAssembly => false,
         }
     }
 }
@@ -238,6 +240,8 @@ impl Implementations {
             || match target {
                 Target::Erlang => self.can_run_on_erlang,
                 Target::JavaScript => self.can_run_on_javascript,
+                // TODO @@@ Handle if code can run on WebAssembly
+                Target::WebAssembly => true,
             }
     }
 }
@@ -323,6 +327,8 @@ impl<'a, 'b> ExprTyper<'a, 'b> {
         let uses_externals = match environment.target {
             Target::Erlang => implementations.uses_erlang_externals,
             Target::JavaScript => implementations.uses_javascript_externals,
+            // TODO @@@ Handle WebAssembly externals
+            Target::WebAssembly => false,
         };
 
         let purity = if is_trusted_pure_module(environment) {

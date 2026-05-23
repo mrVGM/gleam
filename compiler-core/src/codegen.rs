@@ -295,3 +295,44 @@ impl<'a> JavaScript<'a> {
         Ok(())
     }
 }
+
+#[derive(Debug)]
+pub struct WebAssembly<'a> {
+    output_directory: &'a Utf8Path,
+}
+
+impl<'a> WebAssembly<'a> {
+    pub fn new(output_directory: &'a Utf8Path) -> Self {
+        WebAssembly {
+            output_directory
+        }
+    }
+
+    pub fn render(
+        &self,
+        writer: &impl FileSystemWriter,
+        modules: &[Module],
+    ) -> Result<()> {
+        for module in modules {
+            let wasm_name = &module.name;
+            let wat_name = format!("{wasm_name}.wat");
+            let json_name = format!("{wasm_name}.json");
+
+            let wat_path = self.output_directory.join(wat_name);
+            let json_path = self.output_directory.join(json_name);
+
+
+            writer.write(
+                &json_path,
+                &format!(
+                    "{:#?}",
+                    module.ast.definitions
+                )
+            )?;
+
+            let analysis = Self::analyze(module);
+            writer.write(&wat_path, &analysis)?;
+        }
+        Ok(())
+    }
+}
