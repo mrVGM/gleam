@@ -1,7 +1,7 @@
-use std::{collections::HashMap, sync::{Arc, Mutex}};
+use std::{collections::HashMap, ops::Deref, sync::{Arc, Mutex}};
 use num_bigint::BigInt;
 use crate::{
-    ast::{Pattern, TypedExpr}, build::Module, codegen::WebAssembly, exhaustiveness::Decision, type_::Type
+    ast::{Pattern, TypedExpr}, build::Module, codegen::WebAssembly, exhaustiveness::{Decision, RuntimeCheck}, type_::{Type, fields}
 };
 
 static BLOCK_COUNTER: Mutex<usize> = Mutex::new(1);
@@ -17,6 +17,11 @@ fn big_int_to_i64(n: &BigInt) -> i64 {
     let n_str = n.to_string();
     let res = n_str.parse::<i64>().expect("@@@ Can't parse into i64");
     res
+}
+
+#[derive(Debug)]
+enum RTCheckType {
+    Variant(usize),
 }
 
 #[derive(Debug)]
@@ -44,7 +49,7 @@ enum SExprInternal<'a> {
     BreakIf(usize),
 
     Guard,
-    RuntimeCheck,
+    RuntimeCheck(RTCheckType),
 
     Nop,
     Trap,
@@ -94,7 +99,6 @@ fn extract_vars<'a>(pattern: &'a Pattern<Arc<Type>>) -> Vec<(String, Arc<Type>)>
 
 fn handle_case<'a>(case_expr: &'a TypedExpr) -> SExprInternal<'a> {
 
-    let mut sub_vars: HashMap<usize, Vec<usize>> = HashMap::new();
 
     if let TypedExpr::Case {
         location,
@@ -117,17 +121,73 @@ fn handle_case<'a>(case_expr: &'a TypedExpr) -> SExprInternal<'a> {
             tmp
         };
 
-        for (i, sub_var) in compiled_case.subject_variables.iter().enumerate() {
-            let _ = sub_vars.insert(sub_var.id, vec![i]);
-        }
+        let sub_vars = {
+            let mut sub_vars: HashMap<usize, Vec<usize>> = HashMap::new();
+            for (i, sub_var) in compiled_case.subject_variables.iter().enumerate() {
+                let _ = sub_vars.insert(sub_var.id, vec![i]);
+            }
+
+            let mut handle_runtime_check = |var_id: usize, check: &RuntimeCheck| {
+                let sub_var = sub_vars.get(&var_id).expect("@@@ Should be able to find it!").clone();
+                match check {
+                    RuntimeCheck::Variant {
+                        match_,
+                        index,
+                        labels,
+                        fields
+                    } => {
+                        for (i, var) in fields.iter().enumerate() {
+                            let mut new_address = sub_var.clone();
+                            new_address.push(i);
+                            let _ = sub_vars.insert(var.id, new_address);
+                        }
+                    }
+                    _ => {
+                        todo!("@@@ Handle other runtime checks {:#?}", check);
+                    }
+                }
+            };
+
+            let mut stack = vec![&compiled_case.tree];
+            while let Some(decision) = stack.pop() {
+                if let Decision::Switch {
+                    var,
+                    choices,
+                    fallback,
+                    fallback_check
+                } = decision {
+                    for (check, decision) in choices.iter() {
+                        handle_runtime_check(var.id, &check);
+                        stack.push(&decision);
+                    }
+
+                    match fallback_check.deref() {
+                        crate::exhaustiveness::FallbackCheck::RuntimeCheck { check } => {
+                            handle_runtime_check(var.id, &check);
+                        }
+                        crate::exhaustiveness::FallbackCheck::CatchAll {
+                            ignored_checks
+                        } => {
+                            for check in ignored_checks.iter() {
+                                handle_runtime_check(var.id, &check);
+                            }
+                        }
+                        crate::exhaustiveness::FallbackCheck::InfiniteCatchAll => { }
+                    }
+
+                    stack.push(fallback.deref());
+                }
+            }
+
+            sub_vars
+        };
+
 
         enum WrappedDecision<'a> {
             ToProcess(&'a Decision),
             ToAssemble(&'a Decision)
         }
 
-        let mut stack = vec![WrappedDecision::ToProcess(&compiled_case.tree)];
-        let mut computed: Vec<SExprInternal> = vec![];
 
         let handle_body = |body: &crate::exhaustiveness::Body| -> SExprInternal<'a> {
             let block_id = get_block_id();
@@ -144,8 +204,19 @@ fn handle_case<'a>(case_expr: &'a TypedExpr) -> SExprInternal<'a> {
                             unreachable!("@@@ Should be able to find the local var")
                         };
 
-                        let sub_var_address = sub_vars.get(&variable.id)
-                            .expect("@@@ Should be able to find the sub var");
+                        let sub_var_address = {
+                            let tmp = sub_vars.get(&variable.id);
+                            match tmp {
+                                Some(x) => x,
+                                None => {
+                                    unreachable!(
+                                        "@@@ Should be able to find the sub var {:#?} {:#?}",
+                                        variable,
+                                        sub_vars,
+                                    )
+                                }
+                            }
+                        };
 
                         for accessor in sub_var_address.iter() {
                             block_body.push(SExprInternal::DataAccess(*accessor));
@@ -188,6 +259,37 @@ fn handle_case<'a>(case_expr: &'a TypedExpr) -> SExprInternal<'a> {
                 body: block_body
             }
         };
+
+        let handle_runtime_check = |check: &RuntimeCheck, var: usize| {
+            let mut rt_check = vec![];
+            let sub_var = sub_vars.get(&var).expect("@@@ Should be able to find it!");
+            for accessor in sub_var.iter() {
+                rt_check.push(SExprInternal::DataAccess(*accessor));
+            }
+
+            match check {
+                RuntimeCheck::Variant {
+                    match_,
+                    index,
+                    labels,
+                    fields
+                } => {
+                    rt_check.push(
+                        SExprInternal::RuntimeCheck(
+                            RTCheckType::Variant(*index)
+                        )
+                    );
+                }
+                _ => {
+                    todo!("@@@ Handle runtime check {:#?}", check);
+                }
+            }
+
+            rt_check
+        };
+
+        let mut stack = vec![WrappedDecision::ToProcess(&compiled_case.tree)];
+        let mut computed: Vec<SExprInternal> = vec![];
 
         while let Some(decision) = stack.pop() {
             match decision {
@@ -264,12 +366,11 @@ fn handle_case<'a>(case_expr: &'a TypedExpr) -> SExprInternal<'a> {
                                 let inner_block_id = get_block_id();
                                 let decision = computed.pop()
                                     .expect("@@@ Should find the computed decision");
-                                let inner_block_body = vec![
-                                    SExprInternal::RuntimeCheck,
-                                    SExprInternal::BreakIf(inner_block_id),
-                                    decision,
-                                    SExprInternal::Break(master_block_id),
-                                ];
+
+                                let mut inner_block_body = handle_runtime_check(check, var.id);
+                                inner_block_body.push(SExprInternal::BreakIf(inner_block_id));
+                                inner_block_body.push(decision);
+                                inner_block_body.push(SExprInternal::Break(master_block_id));
 
                                 block_body.push(SExprInternal::Block {
                                     id: inner_block_id,
@@ -282,9 +383,8 @@ fn handle_case<'a>(case_expr: &'a TypedExpr) -> SExprInternal<'a> {
                                 let fallback_block_id = get_block_id();
                                 let decision = computed.pop()
                                     .expect("@@@ Should find the computed decision");
-                                let fallback_block_body = vec![
-                                    SExprInternal::RuntimeCheck,
-                                    SExprInternal::BreakIf(fallback_block_id),
+
+                                let mut fallback_block_body = vec![
                                     decision,
                                     SExprInternal::Break(master_block_id),
                                 ];
