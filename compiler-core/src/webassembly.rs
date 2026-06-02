@@ -246,12 +246,13 @@ fn handle_case<'a>(case_expr: &'a TypedExpr) -> SExprInternal<'a> {
                         todo!("@@@ Handle Bit Arrays");
                     }
                 }
-                block_body.push(SExprInternal::LocalSet(name.into()));
-                let clause = &clauses[body.clause_index];
-                let then = &clause.then;
-                block_body.push(SExprInternal::Unhandled(then));
 
+                block_body.push(SExprInternal::LocalSet(name.into()));
             }
+
+            let clause = &clauses[body.clause_index];
+            let then = &clause.then;
+            block_body.push(SExprInternal::Unhandled(then));
 
             SExprInternal::Block {
                 id: block_id,
