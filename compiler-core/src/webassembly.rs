@@ -21,6 +21,9 @@ fn big_int_to_i64(n: &BigInt) -> i64 {
 
 #[derive(Debug)]
 enum RTCheckType {
+    Int(i64),
+    Float(f64),
+    String(String),
     Variant(usize),
 }
 
@@ -86,8 +89,13 @@ fn extract_vars<'a>(pattern: &'a Pattern<Arc<Type>>) -> Vec<(String, Arc<Type>)>
                 for arg in arguments.iter() {
                     stack.push(&arg.value);
                 }
-            },
-            Pattern::Discard { name, location, type_ } => { },
+            }
+
+            Pattern::Discard { name, location, type_ } => {}
+            Pattern::Int { location, value, int_value } => {}
+            Pattern::Float { location, value, float_value } => {}
+            Pattern::String { location, value } => {}
+
             _ => {
                 todo!("@@@ Handle pattern {:#?}", pattern);
             }
@@ -127,7 +135,7 @@ fn handle_case<'a>(case_expr: &'a TypedExpr) -> SExprInternal<'a> {
                 let _ = sub_vars.insert(sub_var.id, vec![i]);
             }
 
-            let mut handle_runtime_check = |var_id: usize, check: &RuntimeCheck| {
+            let mut gen_subvars_from_runtime_checks = |var_id: usize, check: &RuntimeCheck| {
                 let sub_var = sub_vars.get(&var_id).expect("@@@ Should be able to find it!").clone();
                 match check {
                     RuntimeCheck::Variant {
@@ -142,6 +150,9 @@ fn handle_case<'a>(case_expr: &'a TypedExpr) -> SExprInternal<'a> {
                             let _ = sub_vars.insert(var.id, new_address);
                         }
                     }
+                    RuntimeCheck::Int { int_value } => {}
+                    RuntimeCheck::Float { float_value } => {}
+                    RuntimeCheck::String { value } => {}
                     _ => {
                         todo!("@@@ Handle other runtime checks {:#?}", check);
                     }
@@ -157,19 +168,19 @@ fn handle_case<'a>(case_expr: &'a TypedExpr) -> SExprInternal<'a> {
                     fallback_check
                 } = decision {
                     for (check, decision) in choices.iter() {
-                        handle_runtime_check(var.id, &check);
-                        stack.push(&decision);
+                        gen_subvars_from_runtime_checks(var.id, &check);
+                        stack.push(&decision)
                     }
 
                     match fallback_check.deref() {
                         crate::exhaustiveness::FallbackCheck::RuntimeCheck { check } => {
-                            handle_runtime_check(var.id, &check);
+                            gen_subvars_from_runtime_checks(var.id, &check);
                         }
                         crate::exhaustiveness::FallbackCheck::CatchAll {
                             ignored_checks
                         } => {
                             for check in ignored_checks.iter() {
-                                handle_runtime_check(var.id, &check);
+                                gen_subvars_from_runtime_checks(var.id, &check);
                             }
                         }
                         crate::exhaustiveness::FallbackCheck::InfiniteCatchAll => { }
@@ -269,6 +280,35 @@ fn handle_case<'a>(case_expr: &'a TypedExpr) -> SExprInternal<'a> {
             }
 
             match check {
+                RuntimeCheck::Int {
+                    int_value
+                } => {
+                    let value = big_int_to_i64(int_value);
+                    rt_check.push(
+                        SExprInternal::RuntimeCheck(
+                            RTCheckType::Int(value)
+                        )
+                    );
+                }
+                RuntimeCheck::Float {
+                    float_value
+                } => {
+                    let value = float_value.value();
+                    rt_check.push(
+                        SExprInternal::RuntimeCheck(
+                            RTCheckType::Float(value)
+                        )
+                    );
+                }
+                RuntimeCheck::String {
+                    value
+                } => {
+                    rt_check.push(
+                        SExprInternal::RuntimeCheck(
+                            RTCheckType::String(value.into())
+                        )
+                    );
+                }
                 RuntimeCheck::Variant {
                     match_,
                     index,
