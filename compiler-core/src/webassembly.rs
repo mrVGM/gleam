@@ -1,7 +1,8 @@
+use std::fmt::Display;
 use std::{collections::HashMap, ops::Deref, sync::{Arc, Mutex}};
 use num_bigint::BigInt;
 use crate::{
-    ast::{Pattern, TypedExpr}, build::Module, codegen::WebAssembly, exhaustiveness::{Decision, RuntimeCheck}, type_::{Type, fields}
+    ast::{Pattern, TypedExpr}, build::Module, codegen::WebAssembly, exhaustiveness::{Decision, RuntimeCheck, Variable}, type_::Type
 };
 
 static BLOCK_COUNTER: Mutex<usize> = Mutex::new(1);
@@ -58,10 +59,253 @@ enum SExprInternal<'a> {
     Trap,
 
     Unhandled(&'a TypedExpr),
-    DebugUnhandledExpr,
 }
 
-fn extract_vars<'a>(pattern: &'a Pattern<Arc<Type>>) -> Vec<(String, Arc<Type>)> {
+impl Display for SExprInternal<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+
+        enum WrappedExpr<'a> {
+            ToProcess(&'a SExprInternal<'a>),
+            ToAssemble(&'a SExprInternal<'a>),
+        }
+
+        struct GenLines(Vec<String>);
+        impl GenLines {
+            fn indent(&mut self, indentation: u8) {
+                let indent = "  ".repeat(indentation as usize);
+                for line in self.0.iter_mut() {
+                    *line = format!("{indent}{line}");
+                }
+            }
+        }
+
+        let to_proc = WrappedExpr::ToProcess(self);
+        let mut stack: Vec<WrappedExpr> = vec![to_proc];
+        let mut computed: Vec<GenLines> = vec![];
+
+        while let Some(expr) = stack.pop() {
+            match expr {
+                WrappedExpr::ToProcess(sexpr_internal) => {
+                    match sexpr_internal {
+                        SExprInternal::ConstInt(i) => {
+                            computed.push(GenLines(
+                                vec![
+                                    format!["(i64.const {i})"],
+                                ]
+                            ));
+                        }
+                        SExprInternal::ConstFloat(f) => {
+                            computed.push(GenLines(
+                                vec![
+                                    format!["(f64.const {f})"],
+                                ]
+                            ));
+                        }
+                        SExprInternal::ConstString(s) => {
+                            computed.push(GenLines(
+                                vec![
+                                    format!["(?string.const {s})"],
+                                ]
+                            ));
+                        }
+                        SExprInternal::PushIntFromValueStack => {
+                            computed.push(GenLines(
+                                vec![
+                                    format!["?push.int"],
+                                ]
+                            ));
+                        }
+                        SExprInternal::PushFloatFromValueStack => {
+                            computed.push(GenLines(
+                                vec![
+                                    format!["?push.float"],
+                                ]
+                            ));
+                        }
+                        SExprInternal::PushAddressFromValueStack => {
+                            computed.push(GenLines(
+                                vec![
+                                    format!["?push.address"],
+                                ]
+                            ));
+                        }
+                        SExprInternal::DataAccess(offset) => {
+                            computed.push(GenLines(
+                                vec![
+                                    format!["(?data.access {offset})"],
+                                ]
+                            ));
+                        }
+                        SExprInternal::LocalSet(name) => {
+                            computed.push(GenLines(
+                                vec![
+                                    format!["(local.set {name})"],
+                                ]
+                            ));
+                        }
+                        SExprInternal::Block { id, locals, body } => {
+                            stack.push(WrappedExpr::ToAssemble(sexpr_internal));
+                            for x in body.iter() {
+                                stack.push(WrappedExpr::ToProcess(x));
+                            }
+                        }
+                        SExprInternal::If { then, else_ } => {
+                            stack.push(WrappedExpr::ToAssemble(sexpr_internal));
+                            stack.push(WrappedExpr::ToProcess(then));
+                            stack.push(WrappedExpr::ToProcess(else_));
+                        }
+                        SExprInternal::Break(id) => {
+                            computed.push(GenLines(
+                                vec![
+                                    format!["(break $bl_{id})"],
+                                ]
+                            ));
+                        }
+                        SExprInternal::BreakIf(id) => {
+                            computed.push(GenLines(
+                                vec![
+                                    format!["(br_if $bl_{id})"],
+                                ]
+                            ));
+                        }
+                        SExprInternal::Guard => {
+                            computed.push(GenLines(
+                                vec![
+                                    format!["guard"],
+                                ]
+                            ));
+                        }
+                        SExprInternal::RuntimeCheck(rtcheck_type) => {
+                            match rtcheck_type {
+                                RTCheckType::Int(i) => {
+                                    computed.push(GenLines(
+                                        vec![
+                                            format!["(?check.int {i})"],
+                                        ]
+                                    ));
+                                }
+                                RTCheckType::Float(f) => {
+                                    computed.push(GenLines(
+                                        vec![
+                                            format!["(?check.float f)"],
+                                        ]
+                                    ));
+                                }
+                                RTCheckType::String(s) => {
+                                    computed.push(GenLines(
+                                        vec![
+                                            format!["(?check.string {s})"],
+                                        ]
+                                    ));
+                                }
+                                RTCheckType::Variant(variant) => {
+                                    computed.push(GenLines(
+                                        vec![
+                                            format!["(?check.variant {variant})"],
+                                        ]
+                                    ));
+                                }
+                            }
+                        }
+                        SExprInternal::Nop => {
+                            computed.push(GenLines(
+                                vec![
+                                    format!["nop"],
+                                ]
+                            ));
+                        }
+                        SExprInternal::Trap => {
+                            computed.push(GenLines(
+                                vec![
+                                    format!["trap"],
+                                ]
+                            ));
+                        }
+                        SExprInternal::Unhandled(typed_expr) => {
+                            computed.push(GenLines(
+                                vec![
+                                    format!["?unhandled.expr"],
+                                ]
+                            ));
+                        }
+                    }
+                }
+                WrappedExpr::ToAssemble(sexpr_internal) => {
+                    match sexpr_internal {
+                        SExprInternal::Block { id, locals, body } => {
+                            let mut lines_local: Vec<_> =
+                                locals.iter()
+                                .map(|(name, type_)| {
+                                    format!["(?local {name})"]
+                                })
+                                .collect();
+
+                            let mut locals = GenLines(lines_local);
+                            locals.indent(1);
+                            let GenLines(mut locals) = locals;
+
+                            let mut tmp = vec![
+                                format!["(block $bl_{id}"]
+                            ];
+                            tmp.append(&mut locals);
+
+                            let mut body = {
+                                let mut tmp = vec![];
+                                for _ in 0..body.len() {
+                                    tmp.push(computed.pop().unwrap());
+                                }
+                                for item in tmp.iter_mut() {
+                                    item.indent(1);
+                                }
+                                tmp
+                            };
+
+                            for item in body.into_iter() {
+                                let GenLines(mut item) = item;
+                                tmp.append(&mut item);
+                            }
+                            tmp.push(
+                                format![")"]
+                            );
+
+                            computed.push(GenLines(tmp));
+                        }
+
+                        SExprInternal::If { then, else_ } => {
+                            let mut then = computed.pop().unwrap();
+                            let mut else_ = computed.pop().unwrap();
+
+                            then.indent(1);
+                            else_.indent(1);
+
+                            let mut tmp = vec![
+                                format!["(if"],
+                            ];
+                            tmp.append(&mut then.0);
+                            tmp.append(&mut else_.0);
+                            tmp.push(
+                                format!(")"),
+                            );
+
+                            computed.push(GenLines(tmp));
+                        }
+                        _ => { }
+                    }
+                }
+            }
+        }
+
+        let GenLines(res) = computed.pop().unwrap();
+
+        for line in res.iter() {
+            f.write_str(&format!["{line}\n"])?;
+        }
+        Ok(())
+    }
+}
+
+
+fn extract_vars_from_pattern<'a>(pattern: &'a Pattern<Arc<Type>>) -> Vec<(String, Arc<Type>)> {
     let mut vars = vec![];
 
     let mut stack = vec![pattern];
@@ -105,9 +349,74 @@ fn extract_vars<'a>(pattern: &'a Pattern<Arc<Type>>) -> Vec<(String, Arc<Type>)>
     vars
 }
 
-fn handle_case<'a>(case_expr: &'a TypedExpr) -> SExprInternal<'a> {
+fn extract_subvars_from_decision(
+    initial: &Vec<Variable>,
+    root: &Decision
+) -> HashMap<usize, Vec<usize>> {
+    let mut sub_vars: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (i, sub_var) in initial.iter().enumerate() {
+        let _ = sub_vars.insert(sub_var.id, vec![i]);
+    }
 
+    let mut gen_subvars_from_runtime_checks = |var_id: usize, check: &RuntimeCheck| {
+        let sub_var = sub_vars.get(&var_id).expect("@@@ Should be able to find it!").clone();
+        match check {
+            RuntimeCheck::Variant {
+                match_,
+                index,
+                labels,
+                fields
+            } => {
+                for (i, var) in fields.iter().enumerate() {
+                    let mut new_address = sub_var.clone();
+                    new_address.push(i);
+                    let _ = sub_vars.insert(var.id, new_address);
+                }
+            }
+            RuntimeCheck::Int { int_value } => {}
+            RuntimeCheck::Float { float_value } => {}
+            RuntimeCheck::String { value } => {}
+            _ => {
+                todo!("@@@ Handle other runtime checks {:#?}", check);
+            }
+        }
+    };
 
+    let mut stack = vec![root];
+    while let Some(decision) = stack.pop() {
+        if let Decision::Switch {
+            var,
+            choices,
+            fallback,
+            fallback_check
+        } = decision {
+            for (check, decision) in choices.iter() {
+                gen_subvars_from_runtime_checks(var.id, &check);
+                stack.push(&decision)
+            }
+
+            match fallback_check.deref() {
+                crate::exhaustiveness::FallbackCheck::RuntimeCheck { check } => {
+                    gen_subvars_from_runtime_checks(var.id, &check);
+                }
+                crate::exhaustiveness::FallbackCheck::CatchAll {
+                    ignored_checks
+                } => {
+                    for check in ignored_checks.iter() {
+                        gen_subvars_from_runtime_checks(var.id, &check);
+                    }
+                }
+                crate::exhaustiveness::FallbackCheck::InfiniteCatchAll => { }
+            }
+
+            stack.push(fallback.deref());
+        }
+    }
+
+    sub_vars
+}
+
+fn gen_case<'a>(case_expr: &'a TypedExpr) -> SExprInternal<'a> {
     if let TypedExpr::Case {
         location,
         type_,
@@ -116,93 +425,28 @@ fn handle_case<'a>(case_expr: &'a TypedExpr) -> SExprInternal<'a> {
         compiled_case
     } = case_expr {
         let block_id = get_block_id();
-        let locals = {
-            let mut tmp: Vec<(String, Arc<Type>)> = vec![];
-            for clause in clauses.iter() {
-                let patterns = &clause.pattern;
-                for pattern in patterns.iter() {
-                    let mut cur_vars = extract_vars(pattern);
-                    tmp.append(&mut cur_vars);
-                }
-            }
-
-            tmp
-        };
-
-        let sub_vars = {
-            let mut sub_vars: HashMap<usize, Vec<usize>> = HashMap::new();
-            for (i, sub_var) in compiled_case.subject_variables.iter().enumerate() {
-                let _ = sub_vars.insert(sub_var.id, vec![i]);
-            }
-
-            let mut gen_subvars_from_runtime_checks = |var_id: usize, check: &RuntimeCheck| {
-                let sub_var = sub_vars.get(&var_id).expect("@@@ Should be able to find it!").clone();
-                match check {
-                    RuntimeCheck::Variant {
-                        match_,
-                        index,
-                        labels,
-                        fields
-                    } => {
-                        for (i, var) in fields.iter().enumerate() {
-                            let mut new_address = sub_var.clone();
-                            new_address.push(i);
-                            let _ = sub_vars.insert(var.id, new_address);
-                        }
-                    }
-                    RuntimeCheck::Int { int_value } => {}
-                    RuntimeCheck::Float { float_value } => {}
-                    RuntimeCheck::String { value } => {}
-                    _ => {
-                        todo!("@@@ Handle other runtime checks {:#?}", check);
-                    }
-                }
-            };
-
-            let mut stack = vec![&compiled_case.tree];
-            while let Some(decision) = stack.pop() {
-                if let Decision::Switch {
-                    var,
-                    choices,
-                    fallback,
-                    fallback_check
-                } = decision {
-                    for (check, decision) in choices.iter() {
-                        gen_subvars_from_runtime_checks(var.id, &check);
-                        stack.push(&decision)
-                    }
-
-                    match fallback_check.deref() {
-                        crate::exhaustiveness::FallbackCheck::RuntimeCheck { check } => {
-                            gen_subvars_from_runtime_checks(var.id, &check);
-                        }
-                        crate::exhaustiveness::FallbackCheck::CatchAll {
-                            ignored_checks
-                        } => {
-                            for check in ignored_checks.iter() {
-                                gen_subvars_from_runtime_checks(var.id, &check);
-                            }
-                        }
-                        crate::exhaustiveness::FallbackCheck::InfiniteCatchAll => { }
-                    }
-
-                    stack.push(fallback.deref());
-                }
-            }
-
-            sub_vars
-        };
-
+        let sub_vars = extract_subvars_from_decision(&compiled_case.subject_variables, &compiled_case.tree);
 
         enum WrappedDecision<'a> {
             ToProcess(&'a Decision),
             ToAssemble(&'a Decision)
         }
 
-
-        let handle_body = |body: &crate::exhaustiveness::Body| -> SExprInternal<'a> {
+        let gen_body = |body: &crate::exhaustiveness::Body| -> SExprInternal<'a> {
             let block_id = get_block_id();
             let mut block_body = vec![];
+
+            let locals = {
+                let mut locals = vec![];
+                let patterns = &clauses[body.clause_index].pattern;
+                for pattern in patterns.iter() {
+                    let mut tmp = extract_vars_from_pattern(pattern);
+                    locals.append(&mut tmp);
+                }
+
+                locals
+            };
+
             for (name, bound_value) in body.bindings.iter() {
                 match bound_value {
                     crate::exhaustiveness::BoundValue::Variable(variable) => {
@@ -267,12 +511,12 @@ fn handle_case<'a>(case_expr: &'a TypedExpr) -> SExprInternal<'a> {
 
             SExprInternal::Block {
                 id: block_id,
-                locals: vec![],
+                locals: locals,
                 body: block_body
             }
         };
 
-        let handle_runtime_check = |check: &RuntimeCheck, var: usize| {
+        let gen_runtime_check = |check: &RuntimeCheck, var: usize| {
             let mut rt_check = vec![];
             let sub_var = sub_vars.get(&var).expect("@@@ Should be able to find it!");
             for accessor in sub_var.iter() {
@@ -337,7 +581,7 @@ fn handle_case<'a>(case_expr: &'a TypedExpr) -> SExprInternal<'a> {
                 WrappedDecision::ToProcess(decision) => {
                     match decision {
                         Decision::Run { body } => {
-                            computed.push(handle_body(body));
+                            computed.push(gen_body(body));
                         }
                         Decision::Guard {
                             guard,
@@ -382,11 +626,10 @@ fn handle_case<'a>(case_expr: &'a TypedExpr) -> SExprInternal<'a> {
                             let block_body = vec![
                                 SExprInternal::Guard,
                                 SExprInternal::If {
-                                    then: Box::new(handle_body(if_true)),
+                                    then: Box::new(gen_body(if_true)),
                                     else_: Box::new(computed.pop().expect("@@@ Should find the computed else!")),
                                 }
                             ];
-
 
                             computed.push(SExprInternal::Block {
                                 id: get_block_id(),
@@ -408,7 +651,7 @@ fn handle_case<'a>(case_expr: &'a TypedExpr) -> SExprInternal<'a> {
                                 let decision = computed.pop()
                                     .expect("@@@ Should find the computed decision");
 
-                                let mut inner_block_body = handle_runtime_check(check, var.id);
+                                let mut inner_block_body = gen_runtime_check(check, var.id);
                                 inner_block_body.push(SExprInternal::BreakIf(inner_block_id));
                                 inner_block_body.push(decision);
                                 inner_block_body.push(SExprInternal::Break(master_block_id));
@@ -459,7 +702,7 @@ fn handle_case<'a>(case_expr: &'a TypedExpr) -> SExprInternal<'a> {
 
         return SExprInternal::Block {
             id: block_id,
-            locals,
+            locals: vec![],
             body: tmp,
         };
     }
@@ -490,8 +733,8 @@ impl<'a> WebAssembly<'a> {
             None
         };
         if let Some(expr) = case {
-            let wat = handle_case(expr);
-            let wat = format!("{:#?}", wat);
+            let wat = gen_case(expr);
+            let wat = format!("{}", wat);
             return wat;
         }
         "n/a".into()
