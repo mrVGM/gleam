@@ -1,13 +1,7 @@
 use crate::{
-    Result,
-    build::{
+    Result, build::{
         ErlangAppCodegenConfiguration, Module, module_erlang_name, package_compiler::StdlibPackage,
-    },
-    config::PackageConfig,
-    erlang,
-    io::FileSystemWriter,
-    javascript::{self, ModuleConfig},
-    line_numbers::LineNumbers,
+    }, config::PackageConfig, erlang, io::FileSystemWriter, javascript::{self, ModuleConfig}, line_numbers::LineNumbers, pretty::Documentable, webassembly::wasm_op::WasmOp
 };
 use ecow::EcoString;
 use erlang::escape_atom_string;
@@ -332,6 +326,27 @@ impl<'a> WebAssembly<'a> {
 
             let analysis = Self::analyze(module);
             writer.write(&wat_path, &analysis)?;
+
+            let doc = {
+                let la = WasmOp::Local("a".into());
+                WasmOp::Block {
+                    id: 0,
+                    ops: vec![
+                        la,
+                        WasmOp::If {
+                            id: 1,
+                            then: Box::new(WasmOp::Nop),
+                            else_: Box::new(WasmOp::Trap),
+                        },
+                    ]
+                }
+            };
+
+            let doc = doc.to_doc()
+                // .group()
+                // .force_break()
+                .to_pretty_string(80);
+            writer.write(&wat_path, &doc)?;
         }
         Ok(())
     }

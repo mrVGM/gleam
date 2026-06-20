@@ -5,6 +5,10 @@ use crate::{
     ast::{Pattern, TypedExpr}, build::Module, codegen::WebAssembly, exhaustiveness::{Decision, RuntimeCheck, Variable}, type_::Type
 };
 
+pub mod wasm_value;
+pub mod wasm_op;
+pub mod expr;
+
 static BLOCK_COUNTER: Mutex<usize> = Mutex::new(1);
 
 fn get_block_id() -> usize {
