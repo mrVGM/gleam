@@ -72,7 +72,7 @@ pub fn process_simple<'a>(
                         } => {
                             let ready_wasm = ReadyWasm(vec![
                                 WasmOp::AConstString(value.into()),
-                                WasmOp::W2A(WasmValueType::Int),
+                                WasmOp::W2A(WasmValueType::String),
                             ]);
 
                             ready.push(ready_wasm);
