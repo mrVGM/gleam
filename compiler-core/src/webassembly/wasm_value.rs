@@ -1,3 +1,5 @@
+use crate::pretty::{Document, Documentable};
+
 #[derive(Debug)]
 pub enum WasmValueType {
     Nil,
@@ -18,6 +20,20 @@ impl WasmValueType {
             WasmValueType::List => 4,
             WasmValueType::Record => 5,
         }
+    }
+}
+
+impl<'a> Documentable<'a> for WasmValueType {
+    fn to_doc(self) -> Document<'a> {
+        match self {
+            WasmValueType::Nil => "Nil",
+            WasmValueType::Int => "Int",
+            WasmValueType::Float => "Float",
+            WasmValueType::String => "String",
+            WasmValueType::List => "List",
+            WasmValueType::Record => "Record",
+        }
+        .to_doc()
     }
 }
 

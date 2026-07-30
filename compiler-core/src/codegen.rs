@@ -1,7 +1,7 @@
 use crate::{
     Result, build::{
         ErlangAppCodegenConfiguration, Module, module_erlang_name, package_compiler::StdlibPackage,
-    }, config::PackageConfig, erlang, io::FileSystemWriter, javascript::{self, ModuleConfig}, line_numbers::LineNumbers, pretty::Documentable, webassembly::wasm_op::WasmOp
+    }, config::PackageConfig, erlang, io::FileSystemWriter, javascript::{self, ModuleConfig}, line_numbers::LineNumbers, pretty::Documentable, webassembly::{expr::function_to_doc, wasm_op::WasmOp}
 };
 use ecow::EcoString;
 use erlang::escape_atom_string;
@@ -307,6 +307,22 @@ impl<'a> WebAssembly<'a> {
         writer: &impl FileSystemWriter,
         modules: &[Module],
     ) -> Result<()> {
+
+        if let Some(module) = modules.first() {
+            let wasm_name = &module.name;
+            let wat_name = format!("{wasm_name}.wat");
+            let wat_path = self.output_directory.join(wat_name);
+
+            if let Some(func) = module.ast.definitions.functions.first() {
+                let doc = function_to_doc(func);
+
+                let doc_str = doc.to_pretty_string(80);
+                writer.write(&wat_path, &doc_str)?;
+            }
+        }
+
+        if false {
+
         for module in modules {
             let wasm_name = &module.name;
             let wat_name = format!("{wasm_name}.wat");
@@ -314,7 +330,6 @@ impl<'a> WebAssembly<'a> {
 
             let wat_path = self.output_directory.join(wat_name);
             let json_path = self.output_directory.join(json_name);
-
 
             writer.write(
                 &json_path,
@@ -348,6 +363,9 @@ impl<'a> WebAssembly<'a> {
                 .to_pretty_string(80);
             writer.write(&wat_path, &doc)?;
         }
+
+        }
+
         Ok(())
     }
 }

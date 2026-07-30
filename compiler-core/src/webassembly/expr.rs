@@ -1,6 +1,8 @@
+use std::sync::Arc;
+
 use num_bigint::BigInt;
 
-use crate::{ast::{TypedExpr, TypedStatement}, webassembly::{wasm_op::WasmOp, wasm_value::WasmValueType}};
+use crate::{ast::{Function, TypedExpr, TypedStatement}, pretty::{Document, Documentable}, type_::Type, webassembly::{wasm_op::WasmOp, wasm_value::WasmValueType}};
 
 pub fn to_int(value: &BigInt) -> i64 {
     let val_str = value.to_string();
@@ -123,3 +125,9 @@ pub fn process_simple<'a>(
 
     true
 }
+
+pub fn function_to_doc(func: &Function<Arc<Type>, TypedExpr>) -> Document {
+    let op = WasmOp::NotImplemented;
+    op.to_doc()
+}
+
