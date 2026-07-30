@@ -1,6 +1,6 @@
 use crate::pretty::{Document, Documentable};
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub enum WasmValueType {
     Nil,
     Int,
@@ -8,6 +8,7 @@ pub enum WasmValueType {
     String,
     List,
     Record,
+    Bool,
 }
 
 impl WasmValueType {
@@ -19,6 +20,7 @@ impl WasmValueType {
             WasmValueType::String => 3,
             WasmValueType::List => 4,
             WasmValueType::Record => 5,
+            WasmValueType::Bool => 6,
         }
     }
 }
@@ -32,6 +34,7 @@ impl<'a> Documentable<'a> for WasmValueType {
             WasmValueType::String => "String",
             WasmValueType::List => "List",
             WasmValueType::Record => "Record",
+            WasmValueType::Bool => "Bool",
         }
         .to_doc()
     }

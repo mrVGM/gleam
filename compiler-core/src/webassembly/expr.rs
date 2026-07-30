@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use num_bigint::BigInt;
 
-use crate::{ast::{Function, TypedExpr, TypedStatement}, pretty::{Document, Documentable}, type_::Type, webassembly::{wasm_op::WasmOp, wasm_value::WasmValueType}};
+use crate::{ast::{Function, TypedExpr, TypedStatement}, pretty::{Document, Documentable}, type_::Type, webassembly::{wasm_op::{WasmFunctionArg, WasmOp}, wasm_value::WasmValueType}};
 
 pub fn to_int(value: &BigInt) -> i64 {
     let val_str = value.to_string();
@@ -126,8 +126,47 @@ pub fn process_simple<'a>(
     true
 }
 
+fn wasm_value_type_of(type_: &Type) -> WasmValueType {
+    if type_.is_int() {
+        WasmValueType::Int
+    } else if type_.is_float() {
+        WasmValueType::Float
+    } else if type_.is_string() {
+        WasmValueType::String
+    } else if type_.is_bool() {
+        WasmValueType::Bool
+    } else if type_.is_nil() {
+        WasmValueType::Nil
+    } else if type_.is_list() {
+        WasmValueType::List
+    } else if type_.is_bit_array() {
+        todo!("BitArray not yet supported")
+    } else if matches!(type_, Type::Fn { .. }) {
+        todo!("function-typed values not yet supported")
+    } else {
+        WasmValueType::Record
+    }
+}
+
 pub fn function_to_doc(func: &Function<Arc<Type>, TypedExpr>) -> Document {
-    let op = WasmOp::NotImplemented;
+    let (_, name) = func.name.as_ref().expect("A module's function must be named");
+
+    let arguments = func.arguments.iter().map(|arg| {
+        let arg_name = arg.names.get_variable_name()
+            .map(|n| n.to_string())
+            .unwrap_or_else(|| "_".to_string());
+        WasmFunctionArg {
+            name: arg_name,
+            type_: wasm_value_type_of(&arg.type_),
+        }
+    }).collect();
+
+    let op = WasmOp::Function {
+        name: name.to_string(),
+        arguments,
+        return_type: wasm_value_type_of(&func.return_type),
+        body: Box::new(WasmOp::NotImplemented),
+    };
     op.to_doc()
 }
 

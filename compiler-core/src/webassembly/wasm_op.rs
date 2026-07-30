@@ -1,6 +1,12 @@
 use crate::{docvec, pretty::{Document, Documentable, break_}, webassembly::wasm_value::WasmValueType};
 
 #[derive(Debug)]
+pub struct WasmFunctionArg {
+    pub name: String,
+    pub type_: WasmValueType,
+}
+
+#[derive(Debug)]
 pub enum WasmOp {
     Local(String),
     LocalSet(String),
@@ -36,6 +42,13 @@ pub enum WasmOp {
         else_: Box<WasmOp>,
     },
     BreakIf(usize),
+
+    Function {
+        name: String,
+        arguments: Vec<WasmFunctionArg>,
+        return_type: WasmValueType,
+        body: Box<WasmOp>,
+    },
 
     NotImplemented,
 }
@@ -135,6 +148,10 @@ impl<'a> Documentable<'a> for WasmOp {
                                 "@break_if {block}"
                             ].into()));
                         }
+                        WasmOp::Function { body, .. } => {
+                            stack.push(Item::ToAssemble(wasm_op));
+                            stack.push(Item::ToProcess(body));
+                        }
                         WasmOp::NotImplemented => {
                             computed.push(Document::eco_string(format![
                                 "(NOT IMPLEMENTED)"
@@ -194,6 +211,50 @@ impl<'a> Documentable<'a> for WasmOp {
 
                             let doc = body.surround(
                                 Document::eco_string(format!["(if &bl_{id}"].into()),
+                                Document::eco_string(format![")"].into()),
+                            );
+                            computed.push(doc);
+                        }
+                        WasmOp::Function { name, arguments, return_type, body: _ } => {
+                            let body = computed.pop().expect("@@@ Should be able to unwrap it!");
+
+                            let mut comp: Vec<Document> = arguments.iter().map(|arg| {
+                                docvec![
+                                    Document::eco_string(format!["(param $arg_{} ", arg.name].into()),
+                                    arg.type_.to_doc(),
+                                    Document::eco_string(")".into()),
+                                ]
+                            }).collect();
+
+                            comp.push(docvec![
+                                Document::eco_string("(result ".into()),
+                                return_type.to_doc(),
+                                Document::eco_string(")".into()),
+                            ]);
+                            comp.push(body);
+
+                            let comp = {
+                                let mut tmp = vec![];
+                                let last = comp.len() - 1;
+                                for (i, d) in comp.into_iter().enumerate() {
+                                    tmp.push(d);
+                                    if i < last {
+                                        let br = break_("", " ");
+                                        tmp.push(br);
+                                    }
+                                }
+                                tmp
+                            };
+
+                            let doc = docvec![
+                                break_("", " "),
+                                comp,
+                            ];
+                            let doc = doc.nest(1);
+                            let doc = docvec![doc, break_("", "")];
+
+                            let doc = doc.surround(
+                                Document::eco_string(format!["(func $fn_{name}"].into()),
                                 Document::eco_string(format![")"].into()),
                             );
                             computed.push(doc);
