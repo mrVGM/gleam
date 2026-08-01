@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use num_bigint::BigInt;
 
-use crate::{ast::{Function, TypedExpr, TypedStatement}, pretty::{Document, Documentable}, type_::Type, webassembly::{wasm_op::{WasmFunctionArg, WasmOp}, wasm_value::WasmValueType}};
+use crate::{ast::{Function, Statement, TypedExpr, TypedStatement}, pretty::{Document, Documentable}, type_::Type, webassembly::{get_block_id, wasm_op::{WasmFunctionArg, WasmOp}, wasm_value::WasmValueType}};
 
 pub fn to_int(value: &BigInt) -> i64 {
     let val_str = value.to_string();
@@ -148,7 +148,31 @@ fn wasm_value_type_of(type_: &Type) -> WasmValueType {
     }
 }
 
-pub fn function_to_doc(func: &Function<Arc<Type>, TypedExpr>) -> Document {
+fn statement_to_op(statement: &Statement<Arc<Type>, TypedExpr>) -> WasmOp {
+    match statement {
+        Statement::Expression(expression) => {
+            expression_to_op(expression)
+        }
+        _ => WasmOp::NotImplemented
+    }
+}
+
+fn expression_to_op(expression: &TypedExpr) -> WasmOp {
+    WasmOp::NotImplemented
+}
+
+fn body_to_op(func: &Function<Arc<Type>, TypedExpr>) -> WasmOp {
+    let ops = func.body.iter().map(|statement| {
+        statement_to_op(statement)
+    });
+
+    WasmOp::Block {
+        id: get_block_id(),
+        ops: ops.collect()
+    }
+}
+
+fn function_to_op(func: &Function<Arc<Type>, TypedExpr>) -> WasmOp {
     let (_, name) = func.name.as_ref().expect("A module's function must be named");
 
     let arguments = func.arguments.iter().map(|arg| {
@@ -161,12 +185,17 @@ pub fn function_to_doc(func: &Function<Arc<Type>, TypedExpr>) -> Document {
         }
     }).collect();
 
-    let op = WasmOp::Function {
+    let body = body_to_op(func);
+    WasmOp::Function {
         name: name.to_string(),
         arguments,
         return_type: wasm_value_type_of(&func.return_type),
-        body: Box::new(WasmOp::NotImplemented),
-    };
-    op.to_doc()
+        body: Box::new(body),
+    }
+}
+
+pub fn function_to_doc<'a>(func: &Function<Arc<Type>, TypedExpr>) -> Document<'a> {
+    function_to_op(func)
+        .to_doc()
 }
 
