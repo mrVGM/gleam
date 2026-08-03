@@ -162,6 +162,12 @@ fn expression_to_op(expression: &TypedExpr) -> WasmOp {
         TypedExpr::Int { int_value, .. } => {
             WasmOp::AInt(to_int(int_value))
         }
+        TypedExpr::Float { float_value, .. } => {
+            WasmOp::AFloat(float_value.value())
+        }
+        TypedExpr::String { value, .. } => {
+            WasmOp::AConstString(value.into())
+        }
         _ => WasmOp::NotImplemented,
     }
 }
