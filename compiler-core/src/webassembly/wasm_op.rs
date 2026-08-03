@@ -18,6 +18,7 @@ pub enum WasmOp {
     WConstNil,
 
     AConstString(String),
+    AInt(i64),
 
     W2A(WasmValueType),
     A2W(WasmValueType),
@@ -105,6 +106,11 @@ impl<'a> Documentable<'a> for WasmOp {
                         WasmOp::AConstString(s) => {
                             computed.push(Document::eco_string(format![
                                 "(@a_const_string {s})"
+                            ].into()));
+                        }
+                        WasmOp::AInt(x) => {
+                            computed.push(Document::eco_string(format![
+                                "(@a_const_int {x})"
                             ].into()));
                         }
                         WasmOp::W2A(_wasm_value_type) => {

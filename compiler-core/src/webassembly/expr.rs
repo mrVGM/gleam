@@ -158,7 +158,12 @@ fn statement_to_op(statement: &Statement<Arc<Type>, TypedExpr>) -> WasmOp {
 }
 
 fn expression_to_op(expression: &TypedExpr) -> WasmOp {
-    WasmOp::NotImplemented
+    match expression {
+        TypedExpr::Int { int_value, .. } => {
+            WasmOp::AInt(to_int(int_value))
+        }
+        _ => WasmOp::NotImplemented,
+    }
 }
 
 fn body_to_op(func: &Function<Arc<Type>, TypedExpr>) -> WasmOp {
