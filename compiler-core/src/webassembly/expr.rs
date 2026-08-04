@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use num_bigint::BigInt;
 
-use crate::{ast::{Function, Statement, TypedExpr, TypedStatement}, pretty::{Document, Documentable}, type_::Type, webassembly::{get_block_id, wasm_op::{WasmFunctionArg, WasmOp}, wasm_value::WasmValueType}};
+use crate::{ast::{BinOp, Function, Statement, TypedExpr, TypedStatement}, pretty::{Document, Documentable}, type_::Type, webassembly::{get_block_id, wasm_op::{WasmFunctionArg, WasmOp}, wasm_value::WasmValueType}};
 
 pub fn to_int(value: &BigInt) -> i64 {
     let val_str = value.to_string();
@@ -157,19 +157,76 @@ fn statement_to_op(statement: &Statement<Arc<Type>, TypedExpr>) -> WasmOp {
     }
 }
 
-fn expression_to_op(expression: &TypedExpr) -> WasmOp {
-    match expression {
-        TypedExpr::Int { int_value, .. } => {
-            WasmOp::AInt(to_int(int_value))
-        }
-        TypedExpr::Float { float_value, .. } => {
-            WasmOp::AFloat(float_value.value())
-        }
-        TypedExpr::String { value, .. } => {
-            WasmOp::AConstString(value.into())
-        }
-        _ => WasmOp::NotImplemented,
+fn binop_to_wasm_op(op: &BinOp) -> WasmOp {
+    match op {
+        BinOp::And => WasmOp::AAnd,
+        BinOp::Or => WasmOp::AOr,
+        BinOp::Eq => WasmOp::AEq,
+        BinOp::NotEq => WasmOp::ANotEq,
+        BinOp::LtInt => WasmOp::ALtInt,
+        BinOp::LtEqInt => WasmOp::ALtEqInt,
+        BinOp::LtFloat => WasmOp::ALtFloat,
+        BinOp::LtEqFloat => WasmOp::ALtEqFloat,
+        BinOp::GtEqInt => WasmOp::AGtEqInt,
+        BinOp::GtInt => WasmOp::AGtInt,
+        BinOp::GtEqFloat => WasmOp::AGtEqFloat,
+        BinOp::GtFloat => WasmOp::AGtFloat,
+        BinOp::AddInt => WasmOp::AAddInt,
+        BinOp::AddFloat => WasmOp::AAddFloat,
+        BinOp::SubInt => WasmOp::ASubInt,
+        BinOp::SubFloat => WasmOp::ASubFloat,
+        BinOp::MultInt => WasmOp::AMultInt,
+        BinOp::MultFloat => WasmOp::AMultFloat,
+        BinOp::DivInt => WasmOp::ADivInt,
+        BinOp::DivFloat => WasmOp::ADivFloat,
+        BinOp::RemainderInt => WasmOp::ARemainderInt,
+        BinOp::Concatenate => WasmOp::AConcatenate,
     }
+}
+
+fn expression_to_op(expression: &TypedExpr) -> WasmOp {
+    enum Item<'a> {
+        ToProcess(&'a TypedExpr),
+        ToAssemble(&'a TypedExpr),
+    }
+
+    let mut stack = vec![Item::ToProcess(expression)];
+    let mut computed: Vec<WasmOp> = vec![];
+
+    while let Some(item) = stack.pop() {
+        match item {
+            Item::ToProcess(expr) => match expr {
+                TypedExpr::Int { int_value, .. } => {
+                    computed.push(WasmOp::AInt(to_int(int_value)));
+                }
+                TypedExpr::Float { float_value, .. } => {
+                    computed.push(WasmOp::AFloat(float_value.value()));
+                }
+                TypedExpr::String { value, .. } => {
+                    computed.push(WasmOp::AConstString(value.into()));
+                }
+                TypedExpr::BinOp { left, right, .. } => {
+                    stack.push(Item::ToAssemble(expr));
+                    stack.push(Item::ToProcess(left));
+                    stack.push(Item::ToProcess(right));
+                }
+                _ => computed.push(WasmOp::NotImplemented),
+            },
+            Item::ToAssemble(expr) => match expr {
+                TypedExpr::BinOp { operator, .. } => {
+                    let left = computed.pop().expect("left operand should already be computed");
+                    let right = computed.pop().expect("right operand should already be computed");
+                    computed.push(WasmOp::Block {
+                        id: get_block_id(),
+                        ops: vec![left, right, binop_to_wasm_op(operator)],
+                    });
+                }
+                _ => unreachable!("only compound expressions push ToAssemble items"),
+            },
+        }
+    }
+
+    computed.pop().expect("expression_to_op should produce exactly one WasmOp")
 }
 
 fn body_to_op(func: &Function<Arc<Type>, TypedExpr>) -> WasmOp {

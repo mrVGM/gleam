@@ -31,6 +31,38 @@ pub enum WasmOp {
     },
     APrependToList,
 
+    // Boolean logic
+    AAnd,
+    AOr,
+
+    // Equality
+    AEq,
+    ANotEq,
+
+    // Order comparison
+    ALtInt,
+    ALtEqInt,
+    ALtFloat,
+    ALtEqFloat,
+    AGtEqInt,
+    AGtInt,
+    AGtEqFloat,
+    AGtFloat,
+
+    // Maths
+    AAddInt,
+    AAddFloat,
+    ASubInt,
+    ASubFloat,
+    AMultInt,
+    AMultFloat,
+    ADivInt,
+    ADivFloat,
+    ARemainderInt,
+
+    // Strings
+    AConcatenate,
+
     Nop,
     Trap,
 
@@ -137,6 +169,72 @@ impl<'a> Documentable<'a> for WasmOp {
                         }
                         WasmOp::APrependToList => {
                             computed.push(Document::eco_string("@prepend".into()));
+                        }
+                        WasmOp::AAnd => {
+                            computed.push(Document::eco_string("@and".into()));
+                        }
+                        WasmOp::AOr => {
+                            computed.push(Document::eco_string("@or".into()));
+                        }
+                        WasmOp::AEq => {
+                            computed.push(Document::eco_string("@eq".into()));
+                        }
+                        WasmOp::ANotEq => {
+                            computed.push(Document::eco_string("@not_eq".into()));
+                        }
+                        WasmOp::ALtInt => {
+                            computed.push(Document::eco_string("@lt_int".into()));
+                        }
+                        WasmOp::ALtEqInt => {
+                            computed.push(Document::eco_string("@lt_eq_int".into()));
+                        }
+                        WasmOp::ALtFloat => {
+                            computed.push(Document::eco_string("@lt_float".into()));
+                        }
+                        WasmOp::ALtEqFloat => {
+                            computed.push(Document::eco_string("@lt_eq_float".into()));
+                        }
+                        WasmOp::AGtEqInt => {
+                            computed.push(Document::eco_string("@gt_eq_int".into()));
+                        }
+                        WasmOp::AGtInt => {
+                            computed.push(Document::eco_string("@gt_int".into()));
+                        }
+                        WasmOp::AGtEqFloat => {
+                            computed.push(Document::eco_string("@gt_eq_float".into()));
+                        }
+                        WasmOp::AGtFloat => {
+                            computed.push(Document::eco_string("@gt_float".into()));
+                        }
+                        WasmOp::AAddInt => {
+                            computed.push(Document::eco_string("@add_int".into()));
+                        }
+                        WasmOp::AAddFloat => {
+                            computed.push(Document::eco_string("@add_float".into()));
+                        }
+                        WasmOp::ASubInt => {
+                            computed.push(Document::eco_string("@sub_int".into()));
+                        }
+                        WasmOp::ASubFloat => {
+                            computed.push(Document::eco_string("@sub_float".into()));
+                        }
+                        WasmOp::AMultInt => {
+                            computed.push(Document::eco_string("@mult_int".into()));
+                        }
+                        WasmOp::AMultFloat => {
+                            computed.push(Document::eco_string("@mult_float".into()));
+                        }
+                        WasmOp::ADivInt => {
+                            computed.push(Document::eco_string("@div_int".into()));
+                        }
+                        WasmOp::ADivFloat => {
+                            computed.push(Document::eco_string("@div_float".into()));
+                        }
+                        WasmOp::ARemainderInt => {
+                            computed.push(Document::eco_string("@remainder_int".into()));
+                        }
+                        WasmOp::AConcatenate => {
+                            computed.push(Document::eco_string("@concatenate".into()));
                         }
                         WasmOp::Nop => {
                             computed.push(Document::eco_string("nop".into()));
