@@ -8,6 +8,7 @@ use crate::{
 pub mod wasm_value;
 pub mod wasm_op;
 pub mod expr;
+pub mod expr_scratch;
 
 static BLOCK_COUNTER: Mutex<usize> = Mutex::new(1);
 

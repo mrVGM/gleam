@@ -1,0 +1,115 @@
+use crate::{
+    ast::{TypedExpr, TypedStatement},
+    webassembly::{expr::to_int, wasm_op::WasmOp, wasm_value::WasmValueType},
+};
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum LanguageItem<'a> {
+    Expr(&'a TypedExpr),
+    Statement(&'a TypedStatement)
+}
+
+
+#[derive(Debug, Clone, Copy)]
+enum WorkItem<'a> {
+    ToProcess(LanguageItem<'a>),
+    ToAssemble(LanguageItem<'a>),
+}
+
+#[derive(Debug)]
+struct ReadyWasm(Vec<WasmOp>);
+
+pub fn process_simple<'a>(
+    item: WorkItem<'a>,
+    stack: &mut Vec<WorkItem<'a>>,
+    ready: &mut Vec<ReadyWasm>
+) -> bool {
+    match item {
+        WorkItem::ToProcess(language_item) => {
+            match language_item {
+                LanguageItem::Expr(typed_expr) => {
+                    match typed_expr {
+                        TypedExpr::Int {
+                            location,
+                            type_,
+                            value,
+                            int_value
+                        } => {
+                            let ready_wasm = ReadyWasm(vec![
+                                WasmOp::WConstInt(to_int(int_value)),
+                                WasmOp::W2A(WasmValueType::Int),
+                            ]);
+
+                            ready.push(ready_wasm);
+                        }
+                        TypedExpr::Float {
+                            location,
+                            type_,
+                            value,
+                            float_value
+                        } => {
+                            let ready_wasm = ReadyWasm(vec![
+                                WasmOp::WConstFloat(float_value.value()),
+                                WasmOp::W2A(WasmValueType::Float),
+                            ]);
+
+                            ready.push(ready_wasm);
+                        }
+                        TypedExpr::String {
+                            location,
+                            type_,
+                            value
+                        } => {
+                            let ready_wasm = ReadyWasm(vec![
+                                WasmOp::AConstString(value.into()),
+                                WasmOp::W2A(WasmValueType::String),
+                            ]);
+
+                            ready.push(ready_wasm);
+                        }
+                        TypedExpr::List {
+                            location,
+                            type_,
+                            elements,
+                            tail
+                        } => {
+                            todo!();
+                        }
+                        TypedExpr::Call { location, type_, fun, arguments, open_parenthesis } => todo!(),
+                        TypedExpr::BinOp { location, type_, operator, operator_start, left, right } => todo!(),
+                        TypedExpr::Case { location, type_, subjects, clauses, compiled_case } => todo!(),
+                        TypedExpr::RecordAccess { location, field_start, type_, label, index, record, documentation } => todo!(),
+                        TypedExpr::PositionalAccess { location, type_, index, record } => todo!(),
+                        TypedExpr::ModuleSelect { location, field_start, type_, label, module_name, module_alias, constructor } => todo!(),
+                        TypedExpr::Tuple { location, type_, elements } => todo!(),
+                        TypedExpr::TupleIndex { location, type_, index, tuple } => todo!(),
+                        TypedExpr::Todo { location, message, kind, type_ } => todo!(),
+                        TypedExpr::Panic { location, message, type_ } => todo!(),
+                        TypedExpr::Echo { location, type_, expression, message } => todo!(),
+                        TypedExpr::BitArray { location, type_, segments } => todo!(),
+                        TypedExpr::RecordUpdate { location, spread_start, type_, updated_record, updated_record_assigned_name, constructor, arguments } => todo!(),
+                        TypedExpr::NegateBool { location, value } => todo!(),
+                        TypedExpr::NegateInt { location, value } => todo!(),
+                        TypedExpr::Invalid { location, type_, extra_information } => todo!(),
+                        TypedExpr::Block { location, statements } => todo!(),
+                        TypedExpr::Pipeline { location, first_value, assignments, finally, finally_kind } => todo!(),
+                        TypedExpr::Var { location, constructor, name } => todo!(),
+                        TypedExpr::Fn { location, type_, kind, arguments, body, return_annotation, purity } => todo!(),
+                    }
+                }
+                _ => {
+                    return false;
+                }
+            }
+        }
+        WorkItem::ToAssemble(language_item) => {
+            match language_item {
+                LanguageItem::Expr(typed_expr) => {
+                }
+                _ => { return false; }
+            }
+        }
+    }
+
+    true
+}
