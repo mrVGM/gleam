@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use num_bigint::BigInt;
 
-use crate::{ast::{BinOp, Function, Statement, TypedExpr, TypedStatement}, pretty::{Document, Documentable}, type_::Type, webassembly::{get_block_id, wasm_op::{WasmFunctionArg, WasmOp}, wasm_value::WasmValueType}};
+use crate::{ast::{BinOp, Function, Statement, TypedExpr, TypedStatement}, pretty::{Document, Documentable}, type_::Type, webassembly::{get_block_id, wasm_op::{ABinOpKind, WasmFunctionArg, WasmOp}, wasm_value::WasmValueType}};
 
 pub fn to_int(value: &BigInt) -> i64 {
     let val_str = value.to_string();
@@ -157,30 +157,30 @@ fn statement_to_op(statement: &Statement<Arc<Type>, TypedExpr>) -> WasmOp {
     }
 }
 
-fn binop_to_wasm_op(op: &BinOp) -> WasmOp {
+fn binop_to_kind(op: &BinOp) -> ABinOpKind {
     match op {
-        BinOp::And => WasmOp::AAnd,
-        BinOp::Or => WasmOp::AOr,
-        BinOp::Eq => WasmOp::AEq,
-        BinOp::NotEq => WasmOp::ANotEq,
-        BinOp::LtInt => WasmOp::ALtInt,
-        BinOp::LtEqInt => WasmOp::ALtEqInt,
-        BinOp::LtFloat => WasmOp::ALtFloat,
-        BinOp::LtEqFloat => WasmOp::ALtEqFloat,
-        BinOp::GtEqInt => WasmOp::AGtEqInt,
-        BinOp::GtInt => WasmOp::AGtInt,
-        BinOp::GtEqFloat => WasmOp::AGtEqFloat,
-        BinOp::GtFloat => WasmOp::AGtFloat,
-        BinOp::AddInt => WasmOp::AAddInt,
-        BinOp::AddFloat => WasmOp::AAddFloat,
-        BinOp::SubInt => WasmOp::ASubInt,
-        BinOp::SubFloat => WasmOp::ASubFloat,
-        BinOp::MultInt => WasmOp::AMultInt,
-        BinOp::MultFloat => WasmOp::AMultFloat,
-        BinOp::DivInt => WasmOp::ADivInt,
-        BinOp::DivFloat => WasmOp::ADivFloat,
-        BinOp::RemainderInt => WasmOp::ARemainderInt,
-        BinOp::Concatenate => WasmOp::AConcatenate,
+        BinOp::And => ABinOpKind::And,
+        BinOp::Or => ABinOpKind::Or,
+        BinOp::Eq => ABinOpKind::Eq,
+        BinOp::NotEq => ABinOpKind::NotEq,
+        BinOp::LtInt => ABinOpKind::LtInt,
+        BinOp::LtEqInt => ABinOpKind::LtEqInt,
+        BinOp::LtFloat => ABinOpKind::LtFloat,
+        BinOp::LtEqFloat => ABinOpKind::LtEqFloat,
+        BinOp::GtEqInt => ABinOpKind::GtEqInt,
+        BinOp::GtInt => ABinOpKind::GtInt,
+        BinOp::GtEqFloat => ABinOpKind::GtEqFloat,
+        BinOp::GtFloat => ABinOpKind::GtFloat,
+        BinOp::AddInt => ABinOpKind::AddInt,
+        BinOp::AddFloat => ABinOpKind::AddFloat,
+        BinOp::SubInt => ABinOpKind::SubInt,
+        BinOp::SubFloat => ABinOpKind::SubFloat,
+        BinOp::MultInt => ABinOpKind::MultInt,
+        BinOp::MultFloat => ABinOpKind::MultFloat,
+        BinOp::DivInt => ABinOpKind::DivInt,
+        BinOp::DivFloat => ABinOpKind::DivFloat,
+        BinOp::RemainderInt => ABinOpKind::RemainderInt,
+        BinOp::Concatenate => ABinOpKind::Concatenate,
     }
 }
 
@@ -216,9 +216,10 @@ fn expression_to_op(expression: &TypedExpr) -> WasmOp {
                 TypedExpr::BinOp { operator, .. } => {
                     let left = computed.pop().expect("left operand should already be computed");
                     let right = computed.pop().expect("right operand should already be computed");
-                    computed.push(WasmOp::Block {
-                        id: get_block_id(),
-                        ops: vec![left, right, binop_to_wasm_op(operator)],
+                    computed.push(WasmOp::ABinOp {
+                        kind: binop_to_kind(operator),
+                        left: Box::new(left),
+                        right: Box::new(right),
                     });
                 }
                 _ => unreachable!("only compound expressions push ToAssemble items"),

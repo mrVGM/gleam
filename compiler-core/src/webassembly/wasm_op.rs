@@ -6,6 +6,62 @@ pub struct WasmFunctionArg {
     pub type_: WasmValueType,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub enum ABinOpKind {
+    And,
+    Or,
+    Eq,
+    NotEq,
+    LtInt,
+    LtEqInt,
+    LtFloat,
+    LtEqFloat,
+    GtEqInt,
+    GtInt,
+    GtEqFloat,
+    GtFloat,
+    AddInt,
+    AddFloat,
+    SubInt,
+    SubFloat,
+    MultInt,
+    MultFloat,
+    DivInt,
+    DivFloat,
+    RemainderInt,
+    Concatenate,
+}
+
+impl<'a> Documentable<'a> for ABinOpKind {
+    fn to_doc(self) -> Document<'a> {
+        match self {
+            ABinOpKind::And => "and",
+            ABinOpKind::Or => "or",
+            ABinOpKind::Eq => "eq",
+            ABinOpKind::NotEq => "not_eq",
+            ABinOpKind::LtInt => "lt_int",
+            ABinOpKind::LtEqInt => "lt_eq_int",
+            ABinOpKind::LtFloat => "lt_float",
+            ABinOpKind::LtEqFloat => "lt_eq_float",
+            ABinOpKind::GtEqInt => "gt_eq_int",
+            ABinOpKind::GtInt => "gt_int",
+            ABinOpKind::GtEqFloat => "gt_eq_float",
+            ABinOpKind::GtFloat => "gt_float",
+            ABinOpKind::AddInt => "add_int",
+            ABinOpKind::AddFloat => "add_float",
+            ABinOpKind::SubInt => "sub_int",
+            ABinOpKind::SubFloat => "sub_float",
+            ABinOpKind::MultInt => "mult_int",
+            ABinOpKind::MultFloat => "mult_float",
+            ABinOpKind::DivInt => "div_int",
+            ABinOpKind::DivFloat => "div_float",
+            ABinOpKind::RemainderInt => "remainder_int",
+            ABinOpKind::Concatenate => "concatenate",
+        }
+        .to_doc()
+    }
+}
+
 #[derive(Debug)]
 pub enum WasmOp {
     Local(String),
@@ -31,37 +87,11 @@ pub enum WasmOp {
     },
     APrependToList,
 
-    // Boolean logic
-    AAnd,
-    AOr,
-
-    // Equality
-    AEq,
-    ANotEq,
-
-    // Order comparison
-    ALtInt,
-    ALtEqInt,
-    ALtFloat,
-    ALtEqFloat,
-    AGtEqInt,
-    AGtInt,
-    AGtEqFloat,
-    AGtFloat,
-
-    // Maths
-    AAddInt,
-    AAddFloat,
-    ASubInt,
-    ASubFloat,
-    AMultInt,
-    AMultFloat,
-    ADivInt,
-    ADivFloat,
-    ARemainderInt,
-
-    // Strings
-    AConcatenate,
+    ABinOp {
+        kind: ABinOpKind,
+        left: Box<WasmOp>,
+        right: Box<WasmOp>,
+    },
 
     Nop,
     Trap,
@@ -170,71 +200,10 @@ impl<'a> Documentable<'a> for WasmOp {
                         WasmOp::APrependToList => {
                             computed.push(Document::eco_string("@prepend".into()));
                         }
-                        WasmOp::AAnd => {
-                            computed.push(Document::eco_string("@and".into()));
-                        }
-                        WasmOp::AOr => {
-                            computed.push(Document::eco_string("@or".into()));
-                        }
-                        WasmOp::AEq => {
-                            computed.push(Document::eco_string("@eq".into()));
-                        }
-                        WasmOp::ANotEq => {
-                            computed.push(Document::eco_string("@not_eq".into()));
-                        }
-                        WasmOp::ALtInt => {
-                            computed.push(Document::eco_string("@lt_int".into()));
-                        }
-                        WasmOp::ALtEqInt => {
-                            computed.push(Document::eco_string("@lt_eq_int".into()));
-                        }
-                        WasmOp::ALtFloat => {
-                            computed.push(Document::eco_string("@lt_float".into()));
-                        }
-                        WasmOp::ALtEqFloat => {
-                            computed.push(Document::eco_string("@lt_eq_float".into()));
-                        }
-                        WasmOp::AGtEqInt => {
-                            computed.push(Document::eco_string("@gt_eq_int".into()));
-                        }
-                        WasmOp::AGtInt => {
-                            computed.push(Document::eco_string("@gt_int".into()));
-                        }
-                        WasmOp::AGtEqFloat => {
-                            computed.push(Document::eco_string("@gt_eq_float".into()));
-                        }
-                        WasmOp::AGtFloat => {
-                            computed.push(Document::eco_string("@gt_float".into()));
-                        }
-                        WasmOp::AAddInt => {
-                            computed.push(Document::eco_string("@add_int".into()));
-                        }
-                        WasmOp::AAddFloat => {
-                            computed.push(Document::eco_string("@add_float".into()));
-                        }
-                        WasmOp::ASubInt => {
-                            computed.push(Document::eco_string("@sub_int".into()));
-                        }
-                        WasmOp::ASubFloat => {
-                            computed.push(Document::eco_string("@sub_float".into()));
-                        }
-                        WasmOp::AMultInt => {
-                            computed.push(Document::eco_string("@mult_int".into()));
-                        }
-                        WasmOp::AMultFloat => {
-                            computed.push(Document::eco_string("@mult_float".into()));
-                        }
-                        WasmOp::ADivInt => {
-                            computed.push(Document::eco_string("@div_int".into()));
-                        }
-                        WasmOp::ADivFloat => {
-                            computed.push(Document::eco_string("@div_float".into()));
-                        }
-                        WasmOp::ARemainderInt => {
-                            computed.push(Document::eco_string("@remainder_int".into()));
-                        }
-                        WasmOp::AConcatenate => {
-                            computed.push(Document::eco_string("@concatenate".into()));
+                        WasmOp::ABinOp { left, right, .. } => {
+                            stack.push(Item::ToAssemble(wasm_op));
+                            stack.push(Item::ToProcess(left));
+                            stack.push(Item::ToProcess(right));
                         }
                         WasmOp::Nop => {
                             computed.push(Document::eco_string("nop".into()));
@@ -301,6 +270,37 @@ impl<'a> Documentable<'a> for WasmOp {
 
                             let doc = doc.surround(
                                 Document::eco_string(format!["(block $bl_{id}"].into()),
+                                Document::eco_string(format![")"].into()),
+                            );
+                            computed.push(doc);
+                        }
+                        WasmOp::ABinOp { kind, left: _, right: _ } => {
+                            let left = computed.pop().expect("@@@ Should be able to unwrap it!");
+                            let right = computed.pop().expect("@@@ Should be able to unwrap it!");
+
+                            let comp = vec![(*kind).to_doc(), left, right];
+                            let comp = {
+                                let mut tmp = vec![];
+                                let last = comp.len() - 1;
+                                for (i, d) in comp.into_iter().enumerate() {
+                                    tmp.push(d);
+                                    if i < last {
+                                        let br = break_("", " ");
+                                        tmp.push(br);
+                                    }
+                                }
+                                tmp
+                            };
+
+                            let doc = docvec![
+                                break_("", " "),
+                                comp,
+                            ];
+                            let doc = doc.nest(1);
+                            let doc = docvec![doc, break_("", "")];
+
+                            let doc = doc.surround(
+                                Document::eco_string(format!["(@bin_op"].into()),
                                 Document::eco_string(format![")"].into()),
                             );
                             computed.push(doc);
