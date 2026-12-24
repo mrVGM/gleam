@@ -5,6 +5,7 @@ import { readBoard, writeBoard } from "./store";
 const USAGE = `Usage: bun .claude/dashboard/card.ts <command>
   list                                show the board
   plan <lesson>...                    add lessons to Planned
+  unplan <lesson>...                  remove lessons covered by another pass
   start <feature> [--lesson <lesson>] start a pass
   step <1-5>                          set the loop step of the current pass
   ask <question>                      show that the pass is waiting for the user
@@ -48,6 +49,12 @@ switch (command) {
     for (const lesson of args) {
       if (!board.planned.includes(lesson)) board.planned.push(lesson);
     }
+    break;
+  case "unplan":
+    for (const lesson of args) {
+      if (!board.planned.includes(lesson)) fail(`"${lesson}" is not planned.`);
+    }
+    board.planned = board.planned.filter((lesson) => !args.includes(lesson));
     break;
   case "start": {
     const flag = args.indexOf("--lesson");
