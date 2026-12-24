@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use num_bigint::BigInt;
 
-use crate::{ast::{BinOp, Function, Statement, TypedExpr}, pretty::{Document, Documentable}, type_::Type, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmOp}, wasm_value::WasmValueType}};
+use crate::{ast::{BinOp, Function, Statement, TypedExpr, TypedModule}, pretty::{Document, Documentable}, type_::Type, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmOp}, wasm_value::WasmValueType}};
 
 /// Numbers the blocks of one function, starting from 1, so that the output for a
 /// function does not depend on what was compiled before it.
@@ -170,7 +170,18 @@ fn function_to_op(func: &Function<Arc<Type>, TypedExpr>) -> WasmOp {
     }
 }
 
-pub fn function_to_doc<'a>(func: &Function<Arc<Type>, TypedExpr>) -> Document<'a> {
+/// The `WasmOp` tree of every function in the module, separated by blank lines.
+pub fn module_to_string(module: &TypedModule) -> String {
+    module
+        .definitions
+        .functions
+        .iter()
+        .map(|function| function_to_doc(function).to_pretty_string(80))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn function_to_doc<'a>(func: &Function<Arc<Type>, TypedExpr>) -> Document<'a> {
     function_to_op(func)
         .to_doc()
 }

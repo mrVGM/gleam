@@ -11,7 +11,7 @@ use crate::{
     type_::{PRELUDE_MODULE_NAME, build_prelude},
     uid::UniqueIdGenerator,
     warning::{TypeWarningEmitter, WarningEmitter},
-    webassembly::expr::function_to_doc,
+    webassembly::expr::module_to_string,
 };
 
 mod functions;
@@ -61,11 +61,5 @@ fn compile(src: &str) -> TypedModule {
 }
 
 pub fn compile_wasm(src: &str) -> String {
-    compile(src)
-        .definitions
-        .functions
-        .iter()
-        .map(|function| function_to_doc(function).to_pretty_string(80))
-        .collect::<Vec<_>>()
-        .join("\n\n")
+    module_to_string(&compile(src))
 }

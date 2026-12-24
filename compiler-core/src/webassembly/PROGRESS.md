@@ -27,5 +27,3 @@ None yet.
 - Block expressions (`{ 1 - 2 } * 3`) are not implemented.
 - String literals are printed without quotes or escapes, so a string containing
   spaces or parentheses is ambiguous in the output.
-- `codegen.rs` only writes the first function of the first module. The tests
-  print every function, so they do not show this.
