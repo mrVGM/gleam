@@ -93,6 +93,11 @@ pub enum WasmOp {
         right: Box<WasmOp>,
     },
 
+    /// Prints the value for debugging, and results in that same value.
+    AEcho {
+        value: Box<WasmOp>,
+    },
+
     Nop,
     Trap,
 
@@ -205,6 +210,10 @@ impl<'a> Documentable<'a> for WasmOp {
                             stack.push(Item::ToProcess(left));
                             stack.push(Item::ToProcess(right));
                         }
+                        WasmOp::AEcho { value } => {
+                            stack.push(Item::ToAssemble(wasm_op));
+                            stack.push(Item::ToProcess(value));
+                        }
                         WasmOp::Nop => {
                             computed.push(Document::eco_string("nop".into()));
                         }
@@ -302,6 +311,18 @@ impl<'a> Documentable<'a> for WasmOp {
                             let doc = doc.surround(
                                 Document::eco_string(format!["(@bin_op"].into()),
                                 Document::eco_string(format![")"].into()),
+                            );
+                            computed.push(doc);
+                        }
+                        WasmOp::AEcho { value: _ } => {
+                            let value = computed.pop().expect("@@@ Should be able to unwrap it!");
+
+                            let doc = docvec![break_("", " "), value].nest(1);
+                            let doc = docvec![doc, break_("", "")];
+
+                            let doc = doc.surround(
+                                Document::eco_string("(@echo".into()),
+                                Document::eco_string(")".into()),
                             );
                             computed.push(doc);
                         }
