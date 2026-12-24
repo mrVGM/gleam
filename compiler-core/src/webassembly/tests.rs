@@ -18,6 +18,7 @@ mod echo;
 mod functions;
 mod literals;
 mod operators;
+mod variables;
 
 /// Compiles a single module without imports and snapshots the `WasmOp` tree of
 /// each of its functions.

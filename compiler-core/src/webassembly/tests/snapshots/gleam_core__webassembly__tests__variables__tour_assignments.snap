@@ -1,0 +1,25 @@
+---
+source: compiler-core/src/webassembly/tests/variables.rs
+expression: "\npub fn main() {\n  let x = \"Original\"\n  echo x\n\n  // Assign `y` to the value of `x`\n  let y = x\n  echo y\n\n  // Assign `x` to a new value\n  let x = \"New\"\n  echo x\n\n  // The `y` still refers to the original value\n  echo y\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  let x = "Original"
+  echo x
+
+  // Assign `y` to the value of `x`
+  let y = x
+  echo y
+
+  // Assign `x` to a new value
+  let x = "New"
+  echo x
+
+  // The `y` still refers to the original value
+  echo y
+}
+
+
+----- COMPILED WASM
+(func $fn_main (result String) (block $bl_1 (@local_set $l_x (@a_const_string Original)) (@echo (local.get $l_x)) (@local_set $l_y (local.get $l_x)) (@echo (local.get $l_y)) (@local_set $l_x$1 (@a_const_string New)) (@echo (local.get $l_x$1)) (@echo (local.get $l_y))))

@@ -1,0 +1,13 @@
+---
+source: compiler-core/src/webassembly/tests/variables.rs
+expression: "\npub fn main(a: Int, b: Int) {\n  a - b\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main(a: Int, b: Int) {
+  a - b
+}
+
+
+----- COMPILED WASM
+(func $fn_main (param $arg_a Int) (param $arg_b Int) (result Int) (block $bl_1 (@bin_op sub_int (local.get $arg_a) (local.get $arg_b))))

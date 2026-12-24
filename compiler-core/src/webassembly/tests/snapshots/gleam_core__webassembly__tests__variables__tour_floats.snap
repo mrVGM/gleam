@@ -1,0 +1,31 @@
+---
+source: compiler-core/src/webassembly/tests/variables.rs
+expression: "\npub fn main() {\n  // Float arithmetic\n  echo 1.0 +. 1.5\n  echo 5.0 -. 1.5\n  echo 5.0 /. 2.5\n  echo 3.0 *. 3.5\n\n  // Float comparisons\n  let one = 1.0\n  echo 2.2 >. one\n  echo 2.2 <. one\n  echo 2.2 >=. one\n  echo 2.2 <=. one\n\n  // Equality works for any type\n  echo 3.0 == 1.5 *. 2.0\n  echo 2.1 == 1.2 +. 1.0\n\n  // Division by zero is not an error\n  echo 3.14 /. 0.0\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  // Float arithmetic
+  echo 1.0 +. 1.5
+  echo 5.0 -. 1.5
+  echo 5.0 /. 2.5
+  echo 3.0 *. 3.5
+
+  // Float comparisons
+  let one = 1.0
+  echo 2.2 >. one
+  echo 2.2 <. one
+  echo 2.2 >=. one
+  echo 2.2 <=. one
+
+  // Equality works for any type
+  echo 3.0 == 1.5 *. 2.0
+  echo 2.1 == 1.2 +. 1.0
+
+  // Division by zero is not an error
+  echo 3.14 /. 0.0
+}
+
+
+----- COMPILED WASM
+(func $fn_main (result Float) (block $bl_1 (@echo (@bin_op add_float (@a_const_float 1) (@a_const_float 1.5))) (@echo (@bin_op sub_float (@a_const_float 5) (@a_const_float 1.5))) (@echo (@bin_op div_float (@a_const_float 5) (@a_const_float 2.5))) (@echo (@bin_op mult_float (@a_const_float 3) (@a_const_float 3.5))) (@local_set $l_one (@a_const_float 1)) (@echo (@bin_op gt_float (@a_const_float 2.2) (local.get $l_one))) (@echo (@bin_op lt_float (@a_const_float 2.2) (local.get $l_one))) (@echo (@bin_op gt_eq_float (@a_const_float 2.2) (local.get $l_one))) (@echo (@bin_op lt_eq_float (@a_const_float 2.2) (local.get $l_one))) (@echo (@bin_op eq (@a_const_float 3) (@bin_op mult_float (@a_const_float 1.5) (@a_const_float 2)))) (@echo (@bin_op eq (@a_const_float 2.1) (@bin_op add_float (@a_const_float 1.2) (@a_const_float 1)))) (@echo (@bin_op div_float (@a_const_float 3.14) (@a_const_float 0)))))

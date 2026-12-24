@@ -8,10 +8,12 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Int, Float and String literals
 - Binary operators
 - `echo` without a message
+- `let` with a variable name, and reading variables and arguments
 
 ## Tour lessons used
 
 - Ints: `echo`. This also covers Number formats and Equality.
+- Floats: local variables. This also covers Assignments.
 
 ## Design decisions
 
@@ -22,6 +24,11 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   The values of the others are unused, so generating WAT will have to drop them.
 - `AEcho` results in the value it prints, because `echo` can be used inside
   other expressions.
+- `LocalSet` holds the value it stores and also results in it, because a function
+  can end with a `let`.
+- Shadowing variables get a number, `$l_x` then `$l_x$1`, because they can have
+  different types and the old value may still be needed. Arguments are read as
+  `$arg_x`.
 
 ## Known gaps
 
@@ -32,6 +39,11 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - `echo` with a message (`echo x as "..."`) and as a pipeline step are not
   implemented. `AEcho` also lacks the source location that the other targets
   print.
+- `let` with any other pattern, such as `_x` or `#(a, b)`, is not implemented.
+- Variables don't record their type, and functions don't list their variables.
+  WAT needs both to declare locals.
+- All discarded arguments are named `$arg__`, which WAT would reject when there
+  are several.
 - Block expressions (`{ 1 - 2 } * 3`) are not implemented.
 - String literals are printed without quotes or escapes, so a string containing
   spaces or parentheses is ambiguous in the output.

@@ -1,0 +1,16 @@
+---
+source: compiler-core/src/webassembly/tests/variables.rs
+expression: "\npub fn main() {\n  let x = 1\n  let x_1 = 2\n  let x = 3\n  x + x_1\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  let x = 1
+  let x_1 = 2
+  let x = 3
+  x + x_1
+}
+
+
+----- COMPILED WASM
+(func $fn_main (result Int) (block $bl_1 (@local_set $l_x (@a_const_int 1)) (@local_set $l_x_1 (@a_const_int 2)) (@local_set $l_x$1 (@a_const_int 3)) (@bin_op add_int (local.get $l_x$1) (local.get $l_x_1))))
