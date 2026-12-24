@@ -160,8 +160,11 @@ fn expression_to_op(expression: &TypedExpr, scope: &Scope) -> WasmOp {
                     stack.push(Item::ToProcess(left));
                     stack.push(Item::ToProcess(right));
                 }
-                TypedExpr::Var { constructor, name, .. } => computed.push(match constructor.variant {
+                TypedExpr::Var { constructor, name, .. } => computed.push(match &constructor.variant {
                     ValueConstructorVariant::LocalVariable { .. } => WasmOp::LocalGet(scope.get(name)),
+                    ValueConstructorVariant::Record { name, .. } if constructor.type_.is_bool() => {
+                        WasmOp::ABool(name == "True")
+                    }
                     _ => WasmOp::NotImplemented,
                 }),
                 // Without an expression it is a pipeline step, `x |> echo`.
