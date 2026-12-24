@@ -105,6 +105,7 @@ pub enum WasmOp {
     AConstString(String),
     AInt(i64),
     AFloat(f64),
+    ABool(bool),
 
     W2A(WasmValueType),
     A2W(WasmValueType),
@@ -235,6 +236,11 @@ impl<'a> Documentable<'a> for WasmOp {
                         WasmOp::AFloat(x) => {
                             computed.push(Document::eco_string(format![
                                 "(@a_const_float {x})"
+                            ].into()));
+                        }
+                        WasmOp::ABool(x) => {
+                            computed.push(Document::eco_string(format![
+                                "(@a_const_bool {x})"
                             ].into()));
                         }
                         WasmOp::W2A(_wasm_value_type) => {
