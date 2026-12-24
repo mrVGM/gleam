@@ -22,4 +22,4 @@ pub fn main() {
 
 
 ----- COMPILED WASM
-(func $fn_main (result String) (block $bl_1 (@local_set $l_x (@a_const_string Original)) (@echo (local.get $l_x)) (@local_set $l_y (local.get $l_x)) (@echo (local.get $l_y)) (@local_set $l_x$1 (@a_const_string New)) (@echo (local.get $l_x$1)) (@echo (local.get $l_y))))
+(func $fn_main (result String) (block $bl_1 (@local_set $l_x (@a_const_string "Original")) (@echo (local.get $l_x)) (@local_set $l_y (local.get $l_x)) (@echo (local.get $l_y)) (@local_set $l_x$1 (@a_const_string "New")) (@echo (local.get $l_x$1)) (@echo (local.get $l_y))))

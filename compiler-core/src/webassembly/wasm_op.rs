@@ -101,6 +101,7 @@ pub enum WasmOp {
     WConstBool(bool),
     WConstNil,
 
+    /// Holds the content of the string, without any escape sequences.
     AConstString(String),
     AInt(i64),
     AFloat(f64),
@@ -148,6 +149,27 @@ pub enum WasmOp {
     },
 
     NotImplemented,
+}
+
+/// A string literal in the syntax of WAT.
+fn quoted(string: &str) -> String {
+    let mut quoted = String::with_capacity(string.len() + 2);
+    quoted.push('"');
+    for char in string.chars() {
+        match char {
+            '"' => quoted.push_str("\\\""),
+            '\\' => quoted.push_str("\\\\"),
+            '\n' => quoted.push_str("\\n"),
+            '\r' => quoted.push_str("\\r"),
+            '\t' => quoted.push_str("\\t"),
+            char if char.is_control() => {
+                quoted.push_str(&format!("\\u{{{:x}}}", char as u32));
+            }
+            char => quoted.push(char),
+        }
+    }
+    quoted.push('"');
+    quoted
 }
 
 impl<'a> Documentable<'a> for WasmOp {
@@ -202,7 +224,7 @@ impl<'a> Documentable<'a> for WasmOp {
                         }
                         WasmOp::AConstString(s) => {
                             computed.push(Document::eco_string(format![
-                                "(@a_const_string {s})"
+                                "(@a_const_string {})", quoted(s)
                             ].into()));
                         }
                         WasmOp::AInt(x) => {

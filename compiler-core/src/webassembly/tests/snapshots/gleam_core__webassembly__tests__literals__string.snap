@@ -10,4 +10,4 @@ pub fn main() -> String {
 
 
 ----- COMPILED WASM
-(func $fn_main (result String) (block $bl_1 (@a_const_string Hello, Joe!)))
+(func $fn_main (result String) (block $bl_1 (@a_const_string "Hello, Joe!")))
