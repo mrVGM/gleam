@@ -76,7 +76,7 @@ In the scratchpad, make a project with only a `gleam.toml` (`name = "sample"`,
 Read `build/dev/webassembly/sample/sample.wat`. It is good enough when:
 
 - every part of the sample is represented
-- nothing says `not_implemented`
+- nothing says `NOT IMPLEMENTED`
 - order, names, types and the result value are right
 
 If not, explain what is wrong, apply a fix and go back to step 3.
