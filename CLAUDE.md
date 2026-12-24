@@ -21,12 +21,15 @@ implemented so far, and why `WasmOp` looks the way it does, is in
 
 The wasm tests run with `cargo test -p gleam-core webassembly`.
 
+A dashboard at http://localhost:3000 shows the progress of the loop. It starts
+with each session, or by hand with `bun .claude/dashboard/server.ts`.
+
 ## Rules
 
 - Claude may modify code only in the `compiler-core/src/webassembly/`
-  directory and the `compiler-core/src/webassembly.rs` file. If a task needs a
-  change anywhere else, stop and tell the user what change is needed and why,
-  instead of making it.
+  directory, the `compiler-core/src/webassembly.rs` file and the
+  `.claude/dashboard/` directory. If a task needs a change anywhere else, stop
+  and tell the user what change is needed and why, instead of making it.
 - Work happens on the `wasm_target_gen` branch. Claude may commit to it, but
   must not merge it into other branches and must not push to GitHub.
 - Agents that write code should use the LSP tool (rust-analyzer) to understand
