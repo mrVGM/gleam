@@ -12,6 +12,15 @@ able to produce WebAssembly code, as it already does with JavaScript.
 
 Focus on step 1 for now. Generating real WAT comes after it.
 
+## Development loop
+
+Work is done in small passes, described in `.claude/skills/wasm-loop/SKILL.md`.
+`/wasm-loop` runs one pass and `/loop /wasm-loop` keeps going. What is
+implemented so far, and why `WasmOp` looks the way it does, is in
+`compiler-core/src/webassembly/PROGRESS.md`.
+
+The wasm tests run with `cargo test -p gleam-core webassembly`.
+
 ## Rules
 
 - Claude may modify code only in the `compiler-core/src/webassembly/`
