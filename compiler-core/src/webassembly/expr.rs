@@ -117,6 +117,11 @@ fn expression_to_op(expression: &TypedExpr) -> WasmOp {
                     stack.push(Item::ToProcess(left));
                     stack.push(Item::ToProcess(right));
                 }
+                // Without an expression it is a pipeline step, `x |> echo`.
+                TypedExpr::Echo { expression: Some(value), message: None, .. } => {
+                    stack.push(Item::ToAssemble(expr));
+                    stack.push(Item::ToProcess(value));
+                }
                 _ => computed.push(WasmOp::NotImplemented),
             },
             Item::ToAssemble(expr) => match expr {
@@ -128,6 +133,10 @@ fn expression_to_op(expression: &TypedExpr) -> WasmOp {
                         left: Box::new(left),
                         right: Box::new(right),
                     });
+                }
+                TypedExpr::Echo { .. } => {
+                    let value = computed.pop().expect("echoed value should already be computed");
+                    computed.push(WasmOp::AEcho { value: Box::new(value) });
                 }
                 _ => unreachable!("only compound expressions push ToAssemble items"),
             },
