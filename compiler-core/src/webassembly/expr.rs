@@ -2,7 +2,25 @@ use std::sync::Arc;
 
 use num_bigint::BigInt;
 
-use crate::{ast::{BinOp, Function, Statement, TypedExpr}, pretty::{Document, Documentable}, type_::Type, webassembly::{get_block_id, wasm_op::{ABinOpKind, WasmFunctionArg, WasmOp}, wasm_value::WasmValueType}};
+use crate::{ast::{BinOp, Function, Statement, TypedExpr}, pretty::{Document, Documentable}, type_::Type, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmOp}, wasm_value::WasmValueType}};
+
+/// Numbers the blocks of one function, starting from 1, so that the output for a
+/// function does not depend on what was compiled before it.
+struct BlockIds {
+    next: usize,
+}
+
+impl BlockIds {
+    fn new() -> Self {
+        Self { next: 1 }
+    }
+
+    fn next(&mut self) -> usize {
+        let id = self.next;
+        self.next += 1;
+        id
+    }
+}
 
 pub fn to_int(value: &BigInt) -> i64 {
     let val_str = value.to_string();
@@ -119,13 +137,13 @@ fn expression_to_op(expression: &TypedExpr) -> WasmOp {
     computed.pop().expect("expression_to_op should produce exactly one WasmOp")
 }
 
-fn body_to_op(func: &Function<Arc<Type>, TypedExpr>) -> WasmOp {
+fn body_to_op(func: &Function<Arc<Type>, TypedExpr>, block_ids: &mut BlockIds) -> WasmOp {
     let ops = func.body.iter().map(|statement| {
         statement_to_op(statement)
     });
 
     WasmOp::Block {
-        id: get_block_id(),
+        id: block_ids.next(),
         ops: ops.collect()
     }
 }
@@ -143,7 +161,7 @@ fn function_to_op(func: &Function<Arc<Type>, TypedExpr>) -> WasmOp {
         }
     }).collect();
 
-    let body = body_to_op(func);
+    let body = body_to_op(func, &mut BlockIds::new());
     WasmOp::Function {
         name: name.to_string(),
         arguments,

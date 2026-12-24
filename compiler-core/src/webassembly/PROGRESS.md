@@ -14,7 +14,9 @@ None yet.
 
 ## Design decisions
 
-None yet.
+- Blocks are numbered per function, starting from 1 (`BlockIds` in `expr.rs`).
+  A counter shared by the whole process made the output depend on what else was
+  compiled before, so snapshots could change between test runs.
 
 ## Known gaps
 
