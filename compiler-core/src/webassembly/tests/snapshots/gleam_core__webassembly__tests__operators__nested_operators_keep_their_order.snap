@@ -1,0 +1,11 @@
+---
+source: compiler-core/src/webassembly/tests/operators.rs
+expression: "\npub fn main() { 1 - 2 * 3 - 4 }\n"
+---
+----- SOURCE CODE
+
+pub fn main() { 1 - 2 * 3 - 4 }
+
+
+----- COMPILED WASM
+(func $fn_main (result Int) (block $bl_1 (@bin_op sub_int (@bin_op sub_int (@a_const_int 1) (@bin_op mult_int (@a_const_int 2) (@a_const_int 3))) (@a_const_int 4))))

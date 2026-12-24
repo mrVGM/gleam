@@ -1,0 +1,13 @@
+---
+source: compiler-core/src/webassembly/tests/literals.rs
+expression: "\npub fn main() -> String {\n  \"Hello, Joe!\"\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() -> String {
+  "Hello, Joe!"
+}
+
+
+----- COMPILED WASM
+(func $fn_main (result String) (block $bl_1 (@a_const_string Hello, Joe!)))

@@ -1,0 +1,14 @@
+---
+source: compiler-core/src/webassembly/tests/operators.rs
+expression: "\npub fn equal() { 1 == 2 }\npub fn not_equal() { 1 != 2 }\n"
+---
+----- SOURCE CODE
+
+pub fn equal() { 1 == 2 }
+pub fn not_equal() { 1 != 2 }
+
+
+----- COMPILED WASM
+(func $fn_equal (result Bool) (block $bl_1 (@bin_op eq (@a_const_int 1) (@a_const_int 2))))
+
+(func $fn_not_equal (result Bool) (block $bl_1 (@bin_op not_eq (@a_const_int 1) (@a_const_int 2))))

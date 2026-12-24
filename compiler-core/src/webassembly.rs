@@ -10,6 +10,9 @@ pub mod wasm_op;
 pub mod expr;
 pub mod expr_scratch;
 
+#[cfg(test)]
+mod tests;
+
 static BLOCK_COUNTER: Mutex<usize> = Mutex::new(1);
 
 fn get_block_id() -> usize {

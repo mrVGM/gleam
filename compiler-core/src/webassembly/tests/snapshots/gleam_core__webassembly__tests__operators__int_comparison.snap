@@ -1,0 +1,20 @@
+---
+source: compiler-core/src/webassembly/tests/operators.rs
+expression: "\npub fn less() { 1 < 2 }\npub fn less_or_equal() { 1 <= 2 }\npub fn greater() { 1 > 2 }\npub fn greater_or_equal() { 1 >= 2 }\n"
+---
+----- SOURCE CODE
+
+pub fn less() { 1 < 2 }
+pub fn less_or_equal() { 1 <= 2 }
+pub fn greater() { 1 > 2 }
+pub fn greater_or_equal() { 1 >= 2 }
+
+
+----- COMPILED WASM
+(func $fn_less (result Bool) (block $bl_1 (@bin_op lt_int (@a_const_int 1) (@a_const_int 2))))
+
+(func $fn_less_or_equal (result Bool) (block $bl_1 (@bin_op lt_eq_int (@a_const_int 1) (@a_const_int 2))))
+
+(func $fn_greater (result Bool) (block $bl_1 (@bin_op gt_int (@a_const_int 1) (@a_const_int 2))))
+
+(func $fn_greater_or_equal (result Bool) (block $bl_1 (@bin_op gt_eq_int (@a_const_int 1) (@a_const_int 2))))

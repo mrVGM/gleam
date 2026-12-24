@@ -1,0 +1,20 @@
+---
+source: compiler-core/src/webassembly/tests/operators.rs
+expression: "\npub fn add() { 1.0 +. 2.0 }\npub fn subtract() { 1.0 -. 2.0 }\npub fn multiply() { 1.0 *. 2.0 }\npub fn divide() { 1.0 /. 2.0 }\n"
+---
+----- SOURCE CODE
+
+pub fn add() { 1.0 +. 2.0 }
+pub fn subtract() { 1.0 -. 2.0 }
+pub fn multiply() { 1.0 *. 2.0 }
+pub fn divide() { 1.0 /. 2.0 }
+
+
+----- COMPILED WASM
+(func $fn_add (result Float) (block $bl_1 (@bin_op add_float (@a_const_float 1) (@a_const_float 2))))
+
+(func $fn_subtract (result Float) (block $bl_1 (@bin_op sub_float (@a_const_float 1) (@a_const_float 2))))
+
+(func $fn_multiply (result Float) (block $bl_1 (@bin_op mult_float (@a_const_float 1) (@a_const_float 2))))
+
+(func $fn_divide (result Float) (block $bl_1 (@bin_op div_float (@a_const_float 1) (@a_const_float 2))))

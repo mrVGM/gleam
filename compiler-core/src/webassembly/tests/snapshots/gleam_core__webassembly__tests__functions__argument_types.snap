@@ -1,0 +1,25 @@
+---
+source: compiler-core/src/webassembly/tests/functions.rs
+expression: "\npub type Person {\n  Person(name: String)\n}\n\npub fn main(\n  a: Int,\n  b: Float,\n  c: String,\n  d: Bool,\n  e: Nil,\n  f: List(Int),\n  g: Person,\n) -> Int {\n  1\n}\n"
+---
+----- SOURCE CODE
+
+pub type Person {
+  Person(name: String)
+}
+
+pub fn main(
+  a: Int,
+  b: Float,
+  c: String,
+  d: Bool,
+  e: Nil,
+  f: List(Int),
+  g: Person,
+) -> Int {
+  1
+}
+
+
+----- COMPILED WASM
+(func $fn_main (param $arg_a Int) (param $arg_b Float) (param $arg_c String) (param $arg_d Bool) (param $arg_e Nil) (param $arg_f List) (param $arg_g Record) (result Int) (block $bl_1 (@a_const_int 1)))

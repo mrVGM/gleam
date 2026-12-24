@@ -24,3 +24,8 @@ None yet.
 - BitArray and function types in signatures make the compiler panic.
 - The `case` prototype in `webassembly.rs` does not use `WasmOp`. It is to be
   rewritten from scratch and deleted when the loop reaches `case`.
+- Block expressions (`{ 1 - 2 } * 3`) are not implemented.
+- String literals are printed without quotes or escapes, so a string containing
+  spaces or parentheses is ambiguous in the output.
+- `codegen.rs` only writes the first function of the first module. The tests
+  print every function, so they do not show this.

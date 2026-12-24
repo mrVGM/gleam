@@ -1,0 +1,13 @@
+---
+source: compiler-core/src/webassembly/tests/literals.rs
+expression: "\npub fn main() -> Float {\n  1.5\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() -> Float {
+  1.5
+}
+
+
+----- COMPILED WASM
+(func $fn_main (result Float) (block $bl_1 (@a_const_float 1.5)))

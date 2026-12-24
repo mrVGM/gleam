@@ -1,0 +1,11 @@
+---
+source: compiler-core/src/webassembly/tests/operators.rs
+expression: "\npub fn main() { \"Hello, \" <> \"Joe!\" }\n"
+---
+----- SOURCE CODE
+
+pub fn main() { "Hello, " <> "Joe!" }
+
+
+----- COMPILED WASM
+(func $fn_main (result String) (block $bl_1 (@bin_op concatenate (@a_const_string Hello, ) (@a_const_string Joe!))))
