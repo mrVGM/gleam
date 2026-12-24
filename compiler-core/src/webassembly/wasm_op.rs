@@ -62,11 +62,39 @@ impl<'a> Documentable<'a> for ABinOpKind {
     }
 }
 
+/// Something a function can read by name.
+#[derive(Debug, Clone)]
+pub enum WasmLocal {
+    Argument(String),
+    Variable {
+        name: String,
+        /// How many earlier variables of the function have the same name. Gleam
+        /// allows shadowing, but each variable needs a name of its own here.
+        shadowed: usize,
+    },
+}
+
+impl<'a> Documentable<'a> for WasmLocal {
+    fn to_doc(self) -> Document<'a> {
+        let name = match self {
+            WasmLocal::Argument(name) => format!("$arg_{name}"),
+            WasmLocal::Variable { name, shadowed: 0 } => format!("$l_{name}"),
+            // Gleam names can't contain `$`, so this can't clash with another one.
+            WasmLocal::Variable { name, shadowed } => format!("$l_{name}${shadowed}"),
+        };
+        Document::eco_string(name.into())
+    }
+}
+
 #[derive(Debug)]
 pub enum WasmOp {
     Local(String),
-    LocalSet(String),
-    LocalGet(String),
+    /// Stores the value in a variable, and results in that same value.
+    LocalSet {
+        local: WasmLocal,
+        value: Box<WasmOp>,
+    },
+    LocalGet(WasmLocal),
 
     WConstInt(i64),
     WConstFloat(f64),
@@ -140,15 +168,16 @@ impl<'a> Documentable<'a> for WasmOp {
                             let s = format!["(@local {name})"];
                             computed.push(Document::eco_string(s.into()));
                         }
-                        WasmOp::LocalSet(var) => {
-                            computed.push(
-                                Document::eco_string(format!["(local.set $l_{var})"].into())
-                            );
+                        WasmOp::LocalSet { local: _, value } => {
+                            stack.push(Item::ToAssemble(wasm_op));
+                            stack.push(Item::ToProcess(value));
                         }
-                        WasmOp::LocalGet(var) => {
-                            computed.push(Document::eco_string(format![
-                                "(local.get $l_{var})"
-                            ].into()));
+                        WasmOp::LocalGet(local) => {
+                            computed.push(docvec![
+                                Document::eco_string("(local.get ".into()),
+                                local.clone().to_doc(),
+                                Document::eco_string(")".into()),
+                            ]);
                         }
                         WasmOp::WConstInt(x) => {
                             computed.push(Document::eco_string(format![
@@ -311,6 +340,24 @@ impl<'a> Documentable<'a> for WasmOp {
                             let doc = doc.surround(
                                 Document::eco_string(format!["(@bin_op"].into()),
                                 Document::eco_string(format![")"].into()),
+                            );
+                            computed.push(doc);
+                        }
+                        WasmOp::LocalSet { local, value: _ } => {
+                            let value = computed.pop().expect("@@@ Should be able to unwrap it!");
+
+                            let doc = docvec![
+                                break_("", " "),
+                                local.clone().to_doc(),
+                                break_("", " "),
+                                value,
+                            ];
+                            let doc = doc.nest(1);
+                            let doc = docvec![doc, break_("", "")];
+
+                            let doc = doc.surround(
+                                Document::eco_string("(@local_set".into()),
+                                Document::eco_string(")".into()),
                             );
                             computed.push(doc);
                         }
