@@ -1,0 +1,13 @@
+---
+source: compiler-core/src/webassembly/tests/echo.rs
+expression: "\npub fn main() {\n  1 + echo 2\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  1 + echo 2
+}
+
+
+----- COMPILED WASM
+(func $fn_main (result Int) (block $bl_1 (@bin_op add_int (@a_const_int 1) (@echo (@a_const_int 2)))))

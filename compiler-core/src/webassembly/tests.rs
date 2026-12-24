@@ -14,6 +14,7 @@ use crate::{
     webassembly::expr::module_to_string,
 };
 
+mod echo;
 mod functions;
 mod literals;
 mod operators;

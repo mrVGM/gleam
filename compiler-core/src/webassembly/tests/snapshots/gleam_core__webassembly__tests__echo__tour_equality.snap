@@ -1,0 +1,14 @@
+---
+source: compiler-core/src/webassembly/tests/echo.rs
+expression: "\npub fn main() {\n  echo 100 == 50 + 50\n  echo 1.5 != 0.1 *. 10.0\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  echo 100 == 50 + 50
+  echo 1.5 != 0.1 *. 10.0
+}
+
+
+----- COMPILED WASM
+(func $fn_main (result Bool) (block $bl_1 (@echo (@bin_op eq (@a_const_int 100) (@bin_op add_int (@a_const_int 50) (@a_const_int 50)))) (@echo (@bin_op not_eq (@a_const_float 1.5) (@bin_op mult_float (@a_const_float 0.1) (@a_const_float 10))))))

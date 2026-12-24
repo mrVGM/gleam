@@ -7,16 +7,21 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Function signatures with Int, Float, String, Bool, Nil, List and record types
 - Int, Float and String literals
 - Binary operators
+- `echo` without a message
 
 ## Tour lessons used
 
-None yet.
+- Ints: `echo`. This also covers Number formats and Equality.
 
 ## Design decisions
 
 - Blocks are numbered per function, starting from 1 (`BlockIds` in `expr.rs`).
   A counter shared by the whole process made the output depend on what else was
   compiled before, so snapshots could change between test runs.
+- A `Block` lists one op per statement and results in the value of the last one.
+  The values of the others are unused, so generating WAT will have to drop them.
+- `AEcho` results in the value it prints, because `echo` can be used inside
+  other expressions.
 
 ## Known gaps
 
@@ -24,6 +29,9 @@ None yet.
 - BitArray and function types in signatures make the compiler panic.
 - The `case` prototype in `webassembly.rs` does not use `WasmOp`. It is to be
   rewritten from scratch and deleted when the loop reaches `case`.
+- `echo` with a message (`echo x as "..."`) and as a pipeline step are not
+  implemented. `AEcho` also lacks the source location that the other targets
+  print.
 - Block expressions (`{ 1 - 2 } * 3`) are not implemented.
 - String literals are printed without quotes or escapes, so a string containing
   spaces or parentheses is ambiguous in the output.
