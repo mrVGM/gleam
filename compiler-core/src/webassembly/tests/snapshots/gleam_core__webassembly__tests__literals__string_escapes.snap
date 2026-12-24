@@ -1,0 +1,13 @@
+---
+source: compiler-core/src/webassembly/tests/literals.rs
+expression: "\npub fn main() {\n  \"a\\\\n b\\n c\\t d\\r e\\f f\\u{0} (g)\"\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  "a\\n b\n c\t d\r e\f f\u{0} (g)"
+}
+
+
+----- COMPILED WASM
+(func $fn_main (result String) (block $bl_1 (@a_const_string "a\\n b\n c\t d\r e\u{c} f\u{0} (g)")))

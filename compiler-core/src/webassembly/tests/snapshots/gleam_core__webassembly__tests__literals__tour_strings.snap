@@ -1,0 +1,24 @@
+---
+source: compiler-core/src/webassembly/tests/literals.rs
+expression: "\npub fn main() {\n  // String literals\n  echo \"👩‍💻 こんにちは Gleam 🏳️‍🌈\"\n  echo \"multi\n    line\n    string\"\n  echo \"\\u{1F600}\"\n\n  // Double quote can be escaped\n  echo \"\\\"X\\\" marks the spot\"\n\n  // String concatenation\n  echo \"One \" <> \"Two\"\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  // String literals
+  echo "👩‍💻 こんにちは Gleam 🏳️‍🌈"
+  echo "multi
+    line
+    string"
+  echo "\u{1F600}"
+
+  // Double quote can be escaped
+  echo "\"X\" marks the spot"
+
+  // String concatenation
+  echo "One " <> "Two"
+}
+
+
+----- COMPILED WASM
+(func $fn_main (result String) (block $bl_1 (@echo (@a_const_string "👩‍💻 こんにちは Gleam 🏳️‍🌈")) (@echo (@a_const_string "multi\n    line\n    string")) (@echo (@a_const_string "😀")) (@echo (@a_const_string "\"X\" marks the spot")) (@echo (@bin_op concatenate (@a_const_string "One ") (@a_const_string "Two")))))

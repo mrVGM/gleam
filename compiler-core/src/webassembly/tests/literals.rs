@@ -32,3 +32,37 @@ pub fn main() -> String {
 "#
     );
 }
+
+// https://tour.gleam.run/basics/strings/
+#[test]
+fn tour_strings() {
+    assert_wasm!(
+        r#"
+pub fn main() {
+  // String literals
+  echo "👩‍💻 こんにちは Gleam 🏳️‍🌈"
+  echo "multi
+    line
+    string"
+  echo "\u{1F600}"
+
+  // Double quote can be escaped
+  echo "\"X\" marks the spot"
+
+  // String concatenation
+  echo "One " <> "Two"
+}
+"#
+    );
+}
+
+#[test]
+fn string_escapes() {
+    assert_wasm!(
+        r#"
+pub fn main() {
+  "a\\n b\n c\t d\r e\f f\u{0} (g)"
+}
+"#
+    );
+}

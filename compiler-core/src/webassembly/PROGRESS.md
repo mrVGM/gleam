@@ -5,7 +5,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 ## Implemented
 
 - Function signatures with Int, Float, String, Bool, Nil, List and record types
-- Int, Float and String literals
+- Int, Float and String literals, including string escapes
 - Binary operators
 - `echo` without a message
 - `let` with a variable name, and reading variables and arguments
@@ -14,6 +14,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 
 - Ints: `echo`. This also covers Number formats and Equality.
 - Floats: local variables. This also covers Assignments.
+- Strings: string escapes.
 
 ## Design decisions
 
@@ -29,6 +30,8 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Shadowing variables get a number, `$l_x` then `$l_x$1`, because they can have
   different types and the old value may still be needed. Arguments are read as
   `$arg_x`.
+- `AConstString` holds the content of the string, with escapes already decoded.
+  They are added back, in WAT syntax, only when printing.
 
 ## Known gaps
 
@@ -45,5 +48,3 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - All discarded arguments are named `$arg__`, which WAT would reject when there
   are several.
 - Block expressions (`{ 1 - 2 } * 3`) are not implemented.
-- String literals are printed without quotes or escapes, so a string containing
-  spaces or parentheses is ambiguous in the output.
