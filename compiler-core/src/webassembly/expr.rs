@@ -1,8 +1,9 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
+use ecow::EcoString;
 use num_bigint::BigInt;
 
-use crate::{ast::{BinOp, Function, Statement, TypedExpr, TypedModule}, pretty::{Document, Documentable}, type_::Type, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmOp}, wasm_value::WasmValueType}};
+use crate::{ast::{BinOp, Function, Pattern, Statement, TypedAssignment, TypedExpr, TypedModule}, pretty::{Document, Documentable}, type_::{Type, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp}, wasm_value::WasmValueType}};
 
 /// Numbers the blocks of one function, starting from 1, so that the output for a
 /// function does not depend on what was compiled before it.
@@ -19,6 +20,35 @@ impl BlockIds {
         let id = self.next;
         self.next += 1;
         id
+    }
+}
+
+/// The arguments and variables that are visible at some point in a function.
+struct Scope {
+    visible: HashMap<EcoString, WasmLocal>,
+    /// How many variables of each name the function has so far.
+    defined: HashMap<EcoString, usize>,
+}
+
+impl Scope {
+    fn new(func: &Function<Arc<Type>, TypedExpr>) -> Self {
+        let visible = func.arguments.iter()
+            .filter_map(|arg| arg.names.get_variable_name())
+            .map(|name| (name.clone(), WasmLocal::Argument(name.to_string())))
+            .collect();
+        Self { visible, defined: HashMap::new() }
+    }
+
+    fn define(&mut self, name: &EcoString) -> WasmLocal {
+        let count = self.defined.entry(name.clone()).or_insert(0);
+        let local = WasmLocal::Variable { name: name.to_string(), shadowed: *count };
+        *count += 1;
+        let _ = self.visible.insert(name.clone(), local.clone());
+        local
+    }
+
+    fn get(&self, name: &EcoString) -> WasmLocal {
+        self.visible.get(name).expect("a local variable must be defined before it is used").clone()
     }
 }
 
@@ -55,11 +85,24 @@ fn wasm_value_type_of(type_: &Type) -> WasmValueType {
     }
 }
 
-fn statement_to_op(statement: &Statement<Arc<Type>, TypedExpr>) -> WasmOp {
+fn assignment_to_op(assignment: &TypedAssignment, scope: &mut Scope) -> WasmOp {
+    match &assignment.pattern {
+        Pattern::Variable { name, .. } => {
+            // The value comes first, because it can use a variable that the new
+            // one shadows: `let x = x + 1`.
+            let value = Box::new(expression_to_op(&assignment.value, scope));
+            WasmOp::LocalSet { local: scope.define(name), value }
+        }
+        _ => WasmOp::NotImplemented,
+    }
+}
+
+fn statement_to_op(statement: &Statement<Arc<Type>, TypedExpr>, scope: &mut Scope) -> WasmOp {
     match statement {
         Statement::Expression(expression) => {
-            expression_to_op(expression)
+            expression_to_op(expression, scope)
         }
+        Statement::Assignment(assignment) => assignment_to_op(assignment, scope),
         _ => WasmOp::NotImplemented
     }
 }
@@ -91,7 +134,7 @@ fn binop_to_kind(op: &BinOp) -> ABinOpKind {
     }
 }
 
-fn expression_to_op(expression: &TypedExpr) -> WasmOp {
+fn expression_to_op(expression: &TypedExpr, scope: &Scope) -> WasmOp {
     enum Item<'a> {
         ToProcess(&'a TypedExpr),
         ToAssemble(&'a TypedExpr),
@@ -117,6 +160,10 @@ fn expression_to_op(expression: &TypedExpr) -> WasmOp {
                     stack.push(Item::ToProcess(left));
                     stack.push(Item::ToProcess(right));
                 }
+                TypedExpr::Var { constructor, name, .. } => computed.push(match constructor.variant {
+                    ValueConstructorVariant::LocalVariable { .. } => WasmOp::LocalGet(scope.get(name)),
+                    _ => WasmOp::NotImplemented,
+                }),
                 // Without an expression it is a pipeline step, `x |> echo`.
                 TypedExpr::Echo { expression: Some(value), message: None, .. } => {
                     stack.push(Item::ToAssemble(expr));
@@ -147,8 +194,9 @@ fn expression_to_op(expression: &TypedExpr) -> WasmOp {
 }
 
 fn body_to_op(func: &Function<Arc<Type>, TypedExpr>, block_ids: &mut BlockIds) -> WasmOp {
+    let mut scope = Scope::new(func);
     let ops = func.body.iter().map(|statement| {
-        statement_to_op(statement)
+        statement_to_op(statement, &mut scope)
     });
 
     WasmOp::Block {
