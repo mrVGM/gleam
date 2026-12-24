@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use ecow::EcoString;
 use num_bigint::BigInt;
 
-use crate::{ast::{BinOp, Function, Pattern, Statement, TypedAssignment, TypedExpr, TypedModule}, pretty::{Document, Documentable}, type_::{Type, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp}, wasm_value::WasmValueType}};
+use crate::{ast::{BinOp, Function, Pattern, Statement, TypedAssignment, TypedExpr, TypedModule}, pretty::{Document, Documentable}, strings::convert_string_escape_chars, type_::{Type, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp}, wasm_value::WasmValueType}};
 
 /// Numbers the blocks of one function, starting from 1, so that the output for a
 /// function does not depend on what was compiled before it.
@@ -153,7 +153,7 @@ fn expression_to_op(expression: &TypedExpr, scope: &Scope) -> WasmOp {
                     computed.push(WasmOp::AFloat(float_value.value()));
                 }
                 TypedExpr::String { value, .. } => {
-                    computed.push(WasmOp::AConstString(value.into()));
+                    computed.push(WasmOp::AConstString(convert_string_escape_chars(value).into()));
                 }
                 TypedExpr::BinOp { left, right, .. } => {
                     stack.push(Item::ToAssemble(expr));
