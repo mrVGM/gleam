@@ -1,0 +1,17 @@
+---
+source: compiler-core/src/webassembly/tests/literals.rs
+expression: "\npub fn main() {\n  // Bool operators\n  echo True && False\n  echo True && True\n  echo False || False\n  echo False || True\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  // Bool operators
+  echo True && False
+  echo True && True
+  echo False || False
+  echo False || True
+}
+
+
+----- COMPILED WASM
+(func $fn_main (result Bool) (block $bl_1 (@echo (@bin_op and (@a_const_bool true) (@a_const_bool false))) (@echo (@bin_op and (@a_const_bool true) (@a_const_bool true))) (@echo (@bin_op or (@a_const_bool false) (@a_const_bool false))) (@echo (@bin_op or (@a_const_bool false) (@a_const_bool true)))))

@@ -6,6 +6,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 
 - Function signatures with Int, Float, String, Bool, Nil, List and record types
 - Int, Float and String literals, including string escapes
+- `True` and `False`
 - Binary operators
 - `echo` without a message
 - `let` with a variable name, and reading variables and arguments
@@ -15,6 +16,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Ints: `echo`. This also covers Number formats and Equality.
 - Floats: local variables. This also covers Assignments.
 - Strings: string escapes.
+- Bools: `True` and `False`.
 
 ## Design decisions
 
@@ -32,6 +34,8 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   `$arg_x`.
 - `AConstString` holds the content of the string, with escapes already decoded.
   They are added back, in WAT syntax, only when printing.
+- `ABinOp` lists both operands of `&&` and `||`, but the right one must only run
+  when the left one doesn't decide the result. Generating WAT has to respect that.
 
 ## Known gaps
 
