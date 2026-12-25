@@ -1,0 +1,30 @@
+---
+source: compiler-core/src/webassembly/tests/externals.rs
+expression: "\n@external(erlang, \"lists\", \"reverse\")\npub fn reverse_list(items: List(e)) -> List(e) {\n  tail_recursive_reverse(items, [])\n}\n\nfn tail_recursive_reverse(items: List(e), reversed: List(e)) -> List(e) {\n  case items {\n    [] -> reversed\n    [first, ..rest] -> tail_recursive_reverse(rest, [first, ..reversed])\n  }\n}\n\npub fn main() {\n  echo reverse_list([1, 2, 3, 4, 5])\n  echo reverse_list([\"a\", \"b\", \"c\", \"d\", \"e\"])\n}\n"
+---
+----- SOURCE CODE
+
+@external(erlang, "lists", "reverse")
+pub fn reverse_list(items: List(e)) -> List(e) {
+  tail_recursive_reverse(items, [])
+}
+
+fn tail_recursive_reverse(items: List(e), reversed: List(e)) -> List(e) {
+  case items {
+    [] -> reversed
+    [first, ..rest] -> tail_recursive_reverse(rest, [first, ..reversed])
+  }
+}
+
+pub fn main() {
+  echo reverse_list([1, 2, 3, 4, 5])
+  echo reverse_list(["a", "b", "c", "d", "e"])
+}
+
+
+----- COMPILED WASM
+(func $fn_tail_recursive_reverse (param $arg_items List) (param $arg_reversed List) (result List) (block $bl_1 (block $bl_2 (@if (@list_is_empty (local.get $arg_items)) (then (local.get $arg_reversed)) (else (block $bl_3 (@local_set $l__part (@list_first (local.get $arg_items))) (@local_set $l__part$1 (@list_rest (local.get $arg_items))) (block $bl_4 (@local_set $l_first (local.get $l__part)) (@local_set $l_rest (local.get $l__part$1)) (return_call $fn_tail_recursive_reverse (local.get $l_rest) (@list (local.get $l_first) (@tail (local.get $arg_reversed)))))))))))
+
+(func $fn_reverse_list (param $arg_items List) (result List) (block $bl_1 (return_call $fn_tail_recursive_reverse (local.get $arg_items) (@list))))
+
+(func $fn_main (result List) (block $bl_1 (@echo (call $fn_reverse_list (@list (@a_const_int 1) (@a_const_int 2) (@a_const_int 3) (@a_const_int 4) (@a_const_int 5)))) (@echo (call $fn_reverse_list (@list (@a_const_string "a") (@a_const_string "b") (@a_const_string "c") (@a_const_string "d") (@a_const_string "e"))))))

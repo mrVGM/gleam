@@ -58,6 +58,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Custom types: records. This also covers Records, Record accessors, Record pattern
   matching, Record updates, Generic custom types and Results.
 - Bit arrays: bit array expressions.
+- External gleam fallbacks: needed nothing new.
 - Bool assert: assert.
 - Let assert: let assert.
 - Todo: todo and panic. This also covers Panic.
@@ -158,6 +159,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   error.
 - `echo` with a message (`echo x as "..."`) is not implemented. `AEcho` also lacks
   the source location that the other targets print.
+- Functions without a body, which only have externals, make the compiler panic.
 - A failed `let assert` doesn't report the value that didn't match, and a failed
   `assert` doesn't report the operands or arguments of its condition.
 - Variables don't record their type, and functions don't list their variables.

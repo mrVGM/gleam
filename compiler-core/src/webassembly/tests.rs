@@ -23,6 +23,7 @@ mod closures;
 mod constants;
 mod echo;
 mod function_values;
+mod externals;
 mod functions;
 mod guards;
 mod let_assert;
