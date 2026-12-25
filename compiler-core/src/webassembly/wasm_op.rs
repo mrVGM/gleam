@@ -62,6 +62,48 @@ impl<'a> Documentable<'a> for ABinOpKind {
     }
 }
 
+/// How the value of a bit array segment is turned into bits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WasmSegmentKind {
+    Int,
+    Float,
+    /// The bits of another bit array.
+    Bits,
+    Utf8,
+    Utf16,
+    Utf32,
+    Utf8Codepoint,
+    Utf16Codepoint,
+    Utf32Codepoint,
+}
+
+impl<'a> Documentable<'a> for WasmSegmentKind {
+    fn to_doc(self) -> Document<'a> {
+        match self {
+            WasmSegmentKind::Int => "int",
+            WasmSegmentKind::Float => "float",
+            WasmSegmentKind::Bits => "bits",
+            WasmSegmentKind::Utf8 => "utf8",
+            WasmSegmentKind::Utf16 => "utf16",
+            WasmSegmentKind::Utf32 => "utf32",
+            WasmSegmentKind::Utf8Codepoint => "utf8_codepoint",
+            WasmSegmentKind::Utf16Codepoint => "utf16_codepoint",
+            WasmSegmentKind::Utf32Codepoint => "utf32_codepoint",
+        }
+        .to_doc()
+    }
+}
+
+#[derive(Debug)]
+pub struct WasmSegment {
+    pub kind: WasmSegmentKind,
+    pub is_little_endian: bool,
+    pub value: WasmOp,
+    /// The number of bits, or `None` to use all those of the value. It is always
+    /// there for ints and floats, and never for text.
+    pub size: Option<WasmOp>,
+}
+
 /// One of the variants of a custom type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WasmVariant {
@@ -166,6 +208,9 @@ pub enum WasmOp {
         record: Box<WasmOp>,
         index: u64,
     },
+
+    /// A bit array made of the segments, one after the other.
+    ABitArray(Vec<WasmSegment>),
 
     ABinOp {
         kind: ABinOpKind,
@@ -420,6 +465,13 @@ impl<'a> Documentable<'a> for WasmOp {
                         WasmOp::ARecordIsVariant { record, .. } | WasmOp::ARecordGet { record, .. } => {
                             stack.push(Item::ToAssemble(wasm_op));
                             stack.push(Item::ToProcess(record));
+                        }
+                        WasmOp::ABitArray(segments) => {
+                            stack.push(Item::ToAssemble(wasm_op));
+                            for segment in segments {
+                                stack.push(Item::ToProcess(&segment.value));
+                                stack.extend(segment.size.as_ref().map(Item::ToProcess));
+                            }
                         }
                         WasmOp::ATupleGet { tuple, .. } => {
                             stack.push(Item::ToAssemble(wasm_op));
@@ -707,6 +759,28 @@ impl<'a> Documentable<'a> for WasmOp {
                             ];
                             let doc = docvec![doc.nest(1), break_("", "")];
                             computed.push(doc.surround("(@record_get", ")"));
+                        }
+                        WasmOp::ABitArray(segments) => {
+                            let mut items = vec![];
+                            for segment in segments {
+                                let value = computed.pop().expect("segment value should already be printed");
+                                let size = segment.size.as_ref().map(|_| {
+                                    computed.pop().expect("segment size should already be printed")
+                                });
+
+                                let mut doc = docvec!["(@segment ", segment.kind.to_doc()];
+                                if segment.is_little_endian {
+                                    doc = doc.append(" little");
+                                }
+                                doc = doc.append(" ").append(value);
+                                if let Some(size) = size {
+                                    doc = doc.append(size.surround(" (@size ", ")"));
+                                }
+                                items.push(break_("", " "));
+                                items.push(doc.append(")"));
+                            }
+                            let doc = docvec![docvec![items].nest(1), break_("", "")];
+                            computed.push(doc.surround("(@bit_array", ")"));
                         }
                         WasmOp::ATupleGet { index, .. } => {
                             let tuple = computed.pop().expect("tuple should already be printed");
