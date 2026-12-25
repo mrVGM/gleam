@@ -1,0 +1,27 @@
+---
+source: compiler-core/src/webassembly/tests/nil.rs
+expression: "\npub fn main() {\n  echo old_function()\n  echo new_function()\n}\n\n@deprecated(\"Use new_function instead\")\nfn old_function() {\n  Nil\n}\n\nfn new_function() {\n  Nil\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  echo old_function()
+  echo new_function()
+}
+
+@deprecated("Use new_function instead")
+fn old_function() {
+  Nil
+}
+
+fn new_function() {
+  Nil
+}
+
+
+----- COMPILED WASM
+(func $fn_new_function (result Nil) (block $bl_1 (@a_const_nil)))
+
+(func $fn_old_function (result Nil) (block $bl_1 (@a_const_nil)))
+
+(func $fn_main (result Nil) (block $bl_1 (@echo (call $fn_old_function)) (@echo (call $fn_new_function))))

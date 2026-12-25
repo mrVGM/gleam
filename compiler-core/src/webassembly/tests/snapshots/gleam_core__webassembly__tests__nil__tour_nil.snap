@@ -1,0 +1,29 @@
+---
+source: compiler-core/src/webassembly/tests/nil.rs
+expression: "\nconst nothing = Nil\n\npub fn main() {\n  let x = Nil\n  echo x\n\n  // let y: List(String) = Nil\n\n  let result = ignore(\"Hello!\")\n  echo result == nothing\n}\n\nfn ignore(_message: String) -> Nil {\n  Nil\n}\n"
+---
+----- SOURCE CODE
+
+const nothing = Nil
+
+pub fn main() {
+  let x = Nil
+  echo x
+
+  // let y: List(String) = Nil
+
+  let result = ignore("Hello!")
+  echo result == nothing
+}
+
+fn ignore(_message: String) -> Nil {
+  Nil
+}
+
+
+----- COMPILED WASM
+(global $c_nothing Nil (@a_const_nil))
+
+(func $fn_ignore (param $arg__ String) (result Nil) (block $bl_1 (@a_const_nil)))
+
+(func $fn_main (result Bool) (block $bl_1 (@local_set $l_x (@a_const_nil)) (@echo (local.get $l_x)) (@local_set $l_result (call $fn_ignore (@a_const_string "Hello!"))) (@echo (@bin_op eq (local.get $l_result) (global.get $c_nothing)))))

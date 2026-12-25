@@ -1,0 +1,48 @@
+use crate::webassembly::tests::assert_wasm;
+
+// https://tour.gleam.run/functions/deprecations/
+#[test]
+fn tour_deprecations() {
+    assert_wasm!(
+        r#"
+pub fn main() {
+  echo old_function()
+  echo new_function()
+}
+
+@deprecated("Use new_function instead")
+fn old_function() {
+  Nil
+}
+
+fn new_function() {
+  Nil
+}
+"#
+    );
+}
+
+// Simplified from https://tour.gleam.run/data-types/nil/
+// `io.println` is replaced with a function of the module.
+#[test]
+fn tour_nil() {
+    assert_wasm!(
+        r#"
+const nothing = Nil
+
+pub fn main() {
+  let x = Nil
+  echo x
+
+  // let y: List(String) = Nil
+
+  let result = ignore("Hello!")
+  echo result == nothing
+}
+
+fn ignore(_message: String) -> Nil {
+  Nil
+}
+"#
+    );
+}

@@ -7,7 +7,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Function signatures with Int, Float, String, Bool, Nil, List, function, record
   and generic types
 - Int, Float and String literals, including string escapes
-- `True` and `False`
+- `True`, `False` and `Nil`
 - Binary operators
 - `echo` without a message, also as a pipeline step
 - `let` with a variable name, and reading variables and arguments
@@ -35,6 +35,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Anonymous functions: closures. This also covers Function captures.
 - Generic functions: the `Generic` value type.
 - Pipelines: pipelines and `|> echo`.
+- Deprecations: `Nil`. This also covers the Nil lesson.
 
 ## Design decisions
 

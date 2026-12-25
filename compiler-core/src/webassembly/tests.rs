@@ -24,6 +24,7 @@ mod functions;
 mod lists;
 mod generics;
 mod literals;
+mod nil;
 mod operators;
 mod pipelines;
 mod variables;
