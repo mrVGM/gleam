@@ -67,6 +67,7 @@ impl<'a> Documentable<'a> for ABinOpKind {
 pub enum WasmPanicKind {
     Todo,
     Panic,
+    LetAssert,
 }
 
 impl<'a> Documentable<'a> for WasmPanicKind {
@@ -74,6 +75,7 @@ impl<'a> Documentable<'a> for WasmPanicKind {
         match self {
             WasmPanicKind::Todo => "todo",
             WasmPanicKind::Panic => "panic",
+            WasmPanicKind::LetAssert => "let_assert",
         }
         .to_doc()
     }
