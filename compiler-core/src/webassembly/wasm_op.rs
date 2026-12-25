@@ -68,6 +68,7 @@ pub enum WasmPanicKind {
     Todo,
     Panic,
     LetAssert,
+    Assert,
 }
 
 impl<'a> Documentable<'a> for WasmPanicKind {
@@ -76,6 +77,7 @@ impl<'a> Documentable<'a> for WasmPanicKind {
             WasmPanicKind::Todo => "todo",
             WasmPanicKind::Panic => "panic",
             WasmPanicKind::LetAssert => "let_assert",
+            WasmPanicKind::Assert => "assert",
         }
         .to_doc()
     }
