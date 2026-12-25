@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use ecow::EcoString;
 use num_bigint::BigInt;
 
-use crate::{ast::{BinOp, Constant, Function, Pattern, Statement, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp}, wasm_value::WasmValueType}};
+use crate::{ast::{BinOp, Constant, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp}, wasm_value::WasmValueType}};
 
 /// Numbers the blocks of one function, starting from 1, so that the output for a
 /// function does not depend on what was compiled before it.
@@ -25,30 +25,57 @@ impl BlockIds {
 
 /// The arguments and variables that are visible at some point in a function.
 struct Scope {
-    visible: HashMap<EcoString, WasmLocal>,
-    /// How many variables of each name the function has so far.
+    visible: HashMap<EcoString, Visible>,
+    /// How many variables of each name the function has so far. Its anonymous
+    /// functions are included, so that their variables can't clash with captures.
     defined: HashMap<EcoString, usize>,
+    /// What each of the anonymous functions being lowered captures, from the
+    /// outermost to the innermost.
+    captures: Vec<Vec<WasmLocal>>,
+}
+
+#[derive(Clone)]
+struct Visible {
+    local: WasmLocal,
+    /// How many anonymous functions surround the definition.
+    depth: usize,
 }
 
 impl Scope {
-    fn new(func: &Function<Arc<Type>, TypedExpr>) -> Self {
-        let visible = func.arguments.iter()
-            .filter_map(|arg| arg.names.get_variable_name())
-            .map(|name| (name.clone(), WasmLocal::Argument(name.to_string())))
-            .collect();
-        Self { visible, defined: HashMap::new() }
+    fn new() -> Self {
+        Self { visible: HashMap::new(), defined: HashMap::new(), captures: vec![] }
+    }
+
+    fn show(&mut self, name: &EcoString, local: WasmLocal) {
+        let depth = self.captures.len();
+        let _ = self.visible.insert(name.clone(), Visible { local, depth });
+    }
+
+    fn define_arguments(&mut self, arguments: &[TypedArg]) {
+        for name in arguments.iter().filter_map(|arg| arg.get_variable_name()) {
+            self.show(name, WasmLocal::Argument(name.to_string()));
+        }
     }
 
     fn define(&mut self, name: &EcoString) -> WasmLocal {
         let count = self.defined.entry(name.clone()).or_insert(0);
         let local = WasmLocal::Variable { name: name.to_string(), shadowed: *count };
         *count += 1;
-        let _ = self.visible.insert(name.clone(), local.clone());
+        self.show(name, local.clone());
         local
     }
 
-    fn get(&self, name: &EcoString) -> WasmLocal {
-        self.visible.get(name).expect("a local variable must be defined before it is used").clone()
+    fn get(&mut self, name: &EcoString) -> WasmLocal {
+        let Visible { local, depth } = self.visible.get(name)
+            .expect("a local variable must be defined before it is used")
+            .clone();
+        // Every function between the definition and this use has to pass it on.
+        for captures in self.captures.iter_mut().skip(depth) {
+            if !captures.contains(&local) {
+                captures.push(local.clone());
+            }
+        }
+        local
     }
 }
 
@@ -189,6 +216,9 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                     }
                     _ => WasmOp::NotImplemented,
                 }),
+                TypedExpr::Fn { arguments, body, type_, .. } => {
+                    computed.push(closure_to_op(arguments, body, type_, scope, block_ids));
+                }
                 TypedExpr::Block { statements, .. } => {
                     computed.push(block_to_op(statements, scope, block_ids));
                 }
@@ -265,27 +295,49 @@ fn block_to_op(statements: &[Statement<Arc<Type>, TypedExpr>], scope: &mut Scope
     WasmOp::Block { id, ops }
 }
 
-fn body_to_op(func: &Function<Arc<Type>, TypedExpr>, block_ids: &mut BlockIds) -> WasmOp {
-    block_to_op(&func.body, &mut Scope::new(func), block_ids)
+fn arguments_to_wasm(arguments: &[TypedArg]) -> Vec<WasmFunctionArg> {
+    arguments.iter().map(|arg| {
+        let name = arg.get_variable_name()
+            .map(|n| n.to_string())
+            .unwrap_or_else(|| "_".to_string());
+        WasmFunctionArg { name, type_: wasm_value_type_of(&arg.type_) }
+    }).collect()
+}
+
+fn closure_to_op(
+    arguments: &[TypedArg],
+    body: &[Statement<Arc<Type>, TypedExpr>],
+    type_: &Type,
+    scope: &mut Scope,
+    block_ids: &mut BlockIds,
+) -> WasmOp {
+    let (_, return_type) = type_.fn_types().expect("an anonymous function must have a function type");
+
+    let visible_outside = scope.visible.clone();
+    scope.captures.push(vec![]);
+    scope.define_arguments(arguments);
+    let body = block_to_op(body, scope, block_ids);
+    let captures = scope.captures.pop().expect("the captures of this function were pushed above");
+    scope.visible = visible_outside;
+
+    WasmOp::Closure {
+        captures,
+        arguments: arguments_to_wasm(arguments),
+        return_type: wasm_value_type_of(&return_type),
+        body: Box::new(body),
+    }
 }
 
 fn function_to_op(func: &Function<Arc<Type>, TypedExpr>) -> WasmOp {
     let (_, name) = func.name.as_ref().expect("A module's function must be named");
 
-    let arguments = func.arguments.iter().map(|arg| {
-        let arg_name = arg.names.get_variable_name()
-            .map(|n| n.to_string())
-            .unwrap_or_else(|| "_".to_string());
-        WasmFunctionArg {
-            name: arg_name,
-            type_: wasm_value_type_of(&arg.type_),
-        }
-    }).collect();
+    let mut scope = Scope::new();
+    scope.define_arguments(&func.arguments);
+    let body = block_to_op(&func.body, &mut scope, &mut BlockIds::new());
 
-    let body = body_to_op(func, &mut BlockIds::new());
     WasmOp::Function {
         name: name.to_string(),
-        arguments,
+        arguments: arguments_to_wasm(&func.arguments),
         return_type: wasm_value_type_of(&func.return_type),
         body: Box::new(body),
     }
