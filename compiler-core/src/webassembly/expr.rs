@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use ecow::EcoString;
 use num_bigint::BigInt;
 
-use crate::{ast::{PIPE_VARIABLE, BinOp, Constant, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp}, wasm_value::WasmValueType}};
+use crate::{ast::{PIPE_VARIABLE, BinOp, Constant, TypedClause, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp}, wasm_value::WasmValueType}};
 
 /// Numbers the blocks of one function, starting from 1, so that the output for a
 /// function does not depend on what was compiled before it.
@@ -225,6 +225,9 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                 TypedExpr::Block { statements, .. } => {
                     computed.push(block_to_op(statements, scope, block_ids));
                 }
+                TypedExpr::Case { subjects, clauses, compiled_case, .. } => {
+                    computed.push(case_to_op(subjects, clauses, compiled_case, scope, block_ids));
+                }
                 TypedExpr::Pipeline { first_value, assignments, finally, .. } => {
                     let steps = std::iter::once(first_value)
                         .chain(assignments.iter().map(|(assignment, _)| assignment));
@@ -330,6 +333,139 @@ fn pipeline_to_op<'a>(
     scope.visible = visible_outside;
 
     WasmOp::Block { id, ops }
+}
+
+/// Names the variable that holds a subject. Variables written in Gleam can't
+/// start with an underscore, so it can't clash with them.
+const SUBJECT_VARIABLE: &str = "_subject";
+
+/// Follows the decision tree that the compiler made from the patterns.
+struct CaseLowering<'a> {
+    clauses: &'a [TypedClause],
+    /// Where each variable of the decision tree is stored, by its id.
+    locals: HashMap<usize, WasmLocal>,
+}
+
+fn case_to_op(
+    subjects: &[TypedExpr],
+    clauses: &[TypedClause],
+    compiled_case: &CompiledCase,
+    scope: &mut Scope,
+    block_ids: &mut BlockIds,
+) -> WasmOp {
+    let id = block_ids.next();
+    let visible_outside = scope.visible.clone();
+    let mut ops = vec![];
+    let mut locals = HashMap::new();
+    for (subject, variable) in subjects.iter().zip(&compiled_case.subject_variables) {
+        let local = match expression_to_op(subject, scope, block_ids) {
+            // It already is in a variable, and variables never change.
+            WasmOp::LocalGet(local) => local,
+            value => {
+                let local = scope.define(&SUBJECT_VARIABLE.into());
+                ops.push(WasmOp::LocalSet { local: local.clone(), value: Box::new(value) });
+                local
+            }
+        };
+        let _ = locals.insert(variable.id, local);
+    }
+    let case = CaseLowering { clauses, locals };
+    ops.push(case.decision_to_op(&compiled_case.tree, scope, block_ids));
+    scope.visible = visible_outside;
+
+    WasmOp::Block { id, ops }
+}
+
+impl CaseLowering<'_> {
+    fn local(&self, variable: &Variable) -> WasmLocal {
+        self.locals.get(&variable.id).expect("a variable must be stored before it is matched on").clone()
+    }
+
+    fn decision_to_op(&self, decision: &Decision, scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
+        match decision {
+            Decision::Run { body } => self.body_to_op(body, scope, block_ids),
+            Decision::Switch { var, choices, fallback, fallback_check } => {
+                if let FallbackCheck::RuntimeCheck { check } = fallback_check.as_ref()
+                    && !is_plain_value(check, var)
+                {
+                    return WasmOp::NotImplemented;
+                }
+                let mut branches = vec![];
+                for (check, decision) in choices {
+                    let Some(condition) = self.check_to_op(check, var) else {
+                        return WasmOp::NotImplemented;
+                    };
+                    branches.push((condition, self.decision_to_op(decision, scope, block_ids)));
+                }
+                // One of the patterns always matches, so the last one isn't checked.
+                let fallback = self.decision_to_op(fallback, scope, block_ids);
+                branches.into_iter().rev().fold(fallback, |else_, (condition, then)| WasmOp::AIf {
+                    condition: Box::new(condition),
+                    then: Box::new(then),
+                    else_: Box::new(else_),
+                })
+            }
+            Decision::Guard { .. } => WasmOp::NotImplemented,
+            // The type checker rejects a `case` that doesn't cover every value.
+            Decision::Fail => WasmOp::Trap,
+        }
+    }
+
+    /// Whether the variable passes the check, or `None` if that isn't implemented.
+    fn check_to_op(&self, check: &RuntimeCheck, variable: &Variable) -> Option<WasmOp> {
+        if !is_plain_value(check, variable) {
+            return None;
+        }
+        let expected = match check {
+            RuntimeCheck::Int { int_value } => WasmOp::AInt(to_int(int_value)),
+            RuntimeCheck::Float { float_value } => WasmOp::AFloat(float_value.value()),
+            RuntimeCheck::String { value } => {
+                WasmOp::AConstString(convert_string_escape_chars(value).into())
+            }
+            // `True` is the first variant of `Bool`.
+            RuntimeCheck::Variant { index, .. } => WasmOp::ABool(*index == 0),
+            _ => return None,
+        };
+        Some(WasmOp::ABinOp {
+            kind: ABinOpKind::Eq,
+            left: Box::new(WasmOp::LocalGet(self.local(variable))),
+            right: Box::new(expected),
+        })
+    }
+
+    /// Stores the variables of the pattern and runs the code of the clause.
+    fn body_to_op(&self, body: &Body, scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
+        let clause = self.clauses.get(body.clause_index).expect("a decision must lead to an existing clause");
+        if body.bindings.is_empty() {
+            return expression_to_op(&clause.then, scope, block_ids);
+        }
+
+        let id = block_ids.next();
+        let visible_outside = scope.visible.clone();
+        let mut ops: Vec<WasmOp> = body.bindings.iter().map(|(name, value)| match value {
+            BoundValue::Variable(variable) => WasmOp::LocalSet {
+                value: Box::new(WasmOp::LocalGet(self.local(variable))),
+                local: scope.define(name),
+            },
+            _ => {
+                let _ = scope.define(name);
+                WasmOp::NotImplemented
+            }
+        }).collect();
+        ops.push(expression_to_op(&clause.then, scope, block_ids));
+        scope.visible = visible_outside;
+
+        WasmOp::Block { id, ops }
+    }
+}
+
+/// Whether the check compares with one value that holds no others.
+fn is_plain_value(check: &RuntimeCheck, variable: &Variable) -> bool {
+    match check {
+        RuntimeCheck::Int { .. } | RuntimeCheck::Float { .. } | RuntimeCheck::String { .. } => true,
+        RuntimeCheck::Variant { .. } => variable.type_.is_bool() || variable.type_.is_nil(),
+        _ => false,
+    }
 }
 
 fn arguments_to_wasm(arguments: &[TypedArg]) -> Vec<WasmFunctionArg> {
