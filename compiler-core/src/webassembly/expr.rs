@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use ecow::EcoString;
 use num_bigint::BigInt;
 
-use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, BitArrayOption, BitArraySegment, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, TypedCallArg, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp, WasmSegment, WasmSegmentKind, WasmVariant}, wasm_value::WasmValueType}};
+use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, BitArrayOption, BitArraySegment, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, TypedCallArg, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp, WasmPanicKind, WasmSegment, WasmSegmentKind, WasmVariant}, wasm_value::WasmValueType}};
 
 /// Numbers the blocks of one function, starting from 1, so that the output for a
 /// function does not depend on what was compiled before it.
@@ -424,6 +424,21 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                     stack.push(Item::ToAssemble(expr));
                     stack.push(Item::ToProcess(value));
                 }
+                TypedExpr::Todo { message: Some(message), .. } | TypedExpr::Panic { message: Some(message), .. } => {
+                    stack.push(Item::ToAssemble(expr));
+                    stack.push(Item::ToProcess(message));
+                }
+                // The default messages are the same as in JavaScript.
+                TypedExpr::Todo { message: None, .. } => computed.push(WasmOp::APanic {
+                    kind: WasmPanicKind::Todo,
+                    message: Box::new(WasmOp::AConstString(
+                        "`todo` expression evaluated. This code has not yet been implemented.".into(),
+                    )),
+                }),
+                TypedExpr::Panic { message: None, .. } => computed.push(WasmOp::APanic {
+                    kind: WasmPanicKind::Panic,
+                    message: Box::new(WasmOp::AConstString("`panic` expression evaluated.".into())),
+                }),
                 _ => computed.push(WasmOp::NotImplemented),
             },
             Item::ToAssemble(expr) => match expr {
@@ -482,6 +497,14 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                 TypedExpr::Echo { .. } => {
                     let value = computed.pop().expect("echoed value should already be computed");
                     computed.push(WasmOp::AEcho { value: Box::new(value) });
+                }
+                TypedExpr::Todo { .. } | TypedExpr::Panic { .. } => {
+                    let message = computed.pop().expect("message should already be computed");
+                    let kind = match expr {
+                        TypedExpr::Todo { .. } => WasmPanicKind::Todo,
+                        _ => WasmPanicKind::Panic,
+                    };
+                    computed.push(WasmOp::APanic { kind, message: Box::new(message) });
                 }
                 _ => unreachable!("only compound expressions push ToAssemble items"),
             },
