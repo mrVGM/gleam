@@ -1,0 +1,27 @@
+---
+source: compiler-core/src/webassembly/tests/use_.rs
+expression: "\npub fn main(x: Int) -> Int {\n  use <- run\n  use #(a, _), b <- both(#(x, 2))\n  a + b + x\n}\n\nfn run(f: fn() -> a) -> a {\n  f()\n}\n\nfn both(pair: #(Int, Int), f: fn(#(Int, Int), Int) -> Int) -> Int {\n  f(pair, 3)\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main(x: Int) -> Int {
+  use <- run
+  use #(a, _), b <- both(#(x, 2))
+  a + b + x
+}
+
+fn run(f: fn() -> a) -> a {
+  f()
+}
+
+fn both(pair: #(Int, Int), f: fn(#(Int, Int), Int) -> Int) -> Int {
+  f(pair, 3)
+}
+
+
+----- COMPILED WASM
+(func $fn_both (param $arg_pair Tuple) (param $arg_f Function) (result Int) (block $bl_1 (@return_call_value (local.get $arg_f) (local.get $arg_pair) (@a_const_int 3))))
+
+(func $fn_run (param $arg_f Function) (result Generic) (block $bl_1 (@return_call_value (local.get $arg_f))))
+
+(func $fn_main (param $arg_x Int) (result Int) (block $bl_1 (return_call $fn_run (@closure (@captures $arg_x) (result Int) (block $bl_2 (return_call $fn_both (@tuple (local.get $arg_x) (@a_const_int 2)) (@closure (@captures $arg_x) (param $arg__use0 Tuple) (param $arg_b Int) (result Int) (block $bl_3 (block $bl_4 (@local_set $l__part (@tuple_get (local.get $arg__use0) 0)) (@local_set $l_a (local.get $l__part)) (local.get $arg__use0)) (@bin_op add_int (@bin_op add_int (local.get $l_a) (local.get $arg_b)) (local.get $arg_x))))))))))

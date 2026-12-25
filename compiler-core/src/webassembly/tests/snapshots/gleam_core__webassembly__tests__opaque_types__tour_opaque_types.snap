@@ -1,0 +1,38 @@
+---
+source: compiler-core/src/webassembly/tests/opaque_types.rs
+expression: "\npub fn main() {\n  let positive = new(1)\n  let zero = new(0)\n  let negative = new(-1)\n\n  echo to_int(positive)\n  echo to_int(zero)\n  echo to_int(negative)\n}\n\npub opaque type PositiveInt {\n  PositiveInt(inner: Int)\n}\n\npub fn new(i: Int) -> PositiveInt {\n  case i >= 0 {\n    True -> PositiveInt(i)\n    False -> PositiveInt(0)\n  }\n}\n\npub fn to_int(i: PositiveInt) -> Int {\n  i.inner\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  let positive = new(1)
+  let zero = new(0)
+  let negative = new(-1)
+
+  echo to_int(positive)
+  echo to_int(zero)
+  echo to_int(negative)
+}
+
+pub opaque type PositiveInt {
+  PositiveInt(inner: Int)
+}
+
+pub fn new(i: Int) -> PositiveInt {
+  case i >= 0 {
+    True -> PositiveInt(i)
+    False -> PositiveInt(0)
+  }
+}
+
+pub fn to_int(i: PositiveInt) -> Int {
+  i.inner
+}
+
+
+----- COMPILED WASM
+(func $fn_to_int (param $arg_i Record) (result Int) (block $bl_1 (@record_get (local.get $arg_i) 0)))
+
+(func $fn_new (param $arg_i Int) (result Record) (block $bl_1 (block $bl_2 (@local_set $l__subject (@bin_op gt_eq_int (local.get $arg_i) (@a_const_int 0))) (@if (@bin_op eq (local.get $l__subject) (@a_const_bool true)) (then (@record PositiveInt 0 (local.get $arg_i))) (else (@record PositiveInt 0 (@a_const_int 0)))))))
+
+(func $fn_main (result Int) (block $bl_1 (@local_set $l_positive (call $fn_new (@a_const_int 1))) (@local_set $l_zero (call $fn_new (@a_const_int 0))) (@local_set $l_negative (call $fn_new (@a_const_int -1))) (@echo (call $fn_to_int (local.get $l_positive))) (@echo (call $fn_to_int (local.get $l_zero))) (@echo (call $fn_to_int (local.get $l_negative)))))

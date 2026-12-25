@@ -29,12 +29,14 @@ mod lists;
 mod generics;
 mod literals;
 mod nil;
+mod opaque_types;
 mod operators;
 mod pipelines;
 mod records;
 mod string_patterns;
 mod tail_calls;
 mod tuples;
+mod use_;
 mod variables;
 
 /// Compiles a single module without imports and snapshots the `WasmOp` tree of

@@ -1,0 +1,71 @@
+---
+source: compiler-core/src/webassembly/tests/use_.rs
+expression: "\npub fn main() {\n  let _ = echo with_use()\n  let _ = echo without_use()\n}\n\npub fn with_use() -> Result(String, Nil) {\n  use username <- try(get_username())\n  use password <- try(get_password())\n  use greeting <- map(log_in(username, password))\n  greeting <> \", \" <> username\n}\n\npub fn without_use() -> Result(String, Nil) {\n  try(get_username(), fn(username) {\n    try(get_password(), fn(password) {\n      map(log_in(username, password), fn(greeting) {\n        greeting <> \", \" <> username\n      })\n    })\n  })\n}\n\nfn try(result: Result(a, e), f: fn(a) -> Result(b, e)) -> Result(b, e) {\n  case result {\n    Ok(x) -> f(x)\n    Error(e) -> Error(e)\n  }\n}\n\nfn map(result: Result(a, e), f: fn(a) -> b) -> Result(b, e) {\n  case result {\n    Ok(x) -> Ok(f(x))\n    Error(e) -> Error(e)\n  }\n}\n\nfn get_username() -> Result(String, Nil) {\n  Ok(\"alice\")\n}\n\nfn get_password() -> Result(String, Nil) {\n  Ok(\"hunter2\")\n}\n\nfn log_in(_username: String, _password: String) -> Result(String, Nil) {\n  Ok(\"Welcome\")\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  let _ = echo with_use()
+  let _ = echo without_use()
+}
+
+pub fn with_use() -> Result(String, Nil) {
+  use username <- try(get_username())
+  use password <- try(get_password())
+  use greeting <- map(log_in(username, password))
+  greeting <> ", " <> username
+}
+
+pub fn without_use() -> Result(String, Nil) {
+  try(get_username(), fn(username) {
+    try(get_password(), fn(password) {
+      map(log_in(username, password), fn(greeting) {
+        greeting <> ", " <> username
+      })
+    })
+  })
+}
+
+fn try(result: Result(a, e), f: fn(a) -> Result(b, e)) -> Result(b, e) {
+  case result {
+    Ok(x) -> f(x)
+    Error(e) -> Error(e)
+  }
+}
+
+fn map(result: Result(a, e), f: fn(a) -> b) -> Result(b, e) {
+  case result {
+    Ok(x) -> Ok(f(x))
+    Error(e) -> Error(e)
+  }
+}
+
+fn get_username() -> Result(String, Nil) {
+  Ok("alice")
+}
+
+fn get_password() -> Result(String, Nil) {
+  Ok("hunter2")
+}
+
+fn log_in(_username: String, _password: String) -> Result(String, Nil) {
+  Ok("Welcome")
+}
+
+
+----- COMPILED WASM
+(func $fn_log_in (param $arg__ String) (param $arg__ String) (result Record) (block $bl_1 (@record Ok 0 (@a_const_string "Welcome"))))
+
+(func $fn_map (param $arg_result Record) (param $arg_f Function) (result Record) (block $bl_1 (block $bl_2 (@if (@record_is_variant (local.get $arg_result) Ok 0) (then (block $bl_3 (@local_set $l__part (@record_get (local.get $arg_result) 0)) (block $bl_4 (@local_set $l_x (local.get $l__part)) (@record Ok 0 (@call_value (local.get $arg_f) (local.get $l_x)))))) (else (block $bl_5 (@local_set $l__part$1 (@record_get (local.get $arg_result) 0)) (block $bl_6 (@local_set $l_e (local.get $l__part$1)) (@record Error 1 (local.get $l_e)))))))))
+
+(func $fn_get_password (result Record) (block $bl_1 (@record Ok 0 (@a_const_string "hunter2"))))
+
+(func $fn_try (param $arg_result Record) (param $arg_f Function) (result Record) (block $bl_1 (block $bl_2 (@if (@record_is_variant (local.get $arg_result) Ok 0) (then (block $bl_3 (@local_set $l__part (@record_get (local.get $arg_result) 0)) (block $bl_4 (@local_set $l_x (local.get $l__part)) (@return_call_value (local.get $arg_f) (local.get $l_x))))) (else (block $bl_5 (@local_set $l__part$1 (@record_get (local.get $arg_result) 0)) (block $bl_6 (@local_set $l_e (local.get $l__part$1)) (@record Error 1 (local.get $l_e)))))))))
+
+(func $fn_get_username (result Record) (block $bl_1 (@record Ok 0 (@a_const_string "alice"))))
+
+(func $fn_without_use (result Record) (block $bl_1 (return_call $fn_try (call $fn_get_username) (@closure (param $arg_username String) (result Record) (block $bl_2 (return_call $fn_try (call $fn_get_password) (@closure (@captures $arg_username) (param $arg_password String) (result Record) (block $bl_3 (return_call $fn_map (call $fn_log_in (local.get $arg_username) (local.get $arg_password)) (@closure (@captures $arg_username) (param $arg_greeting String) (result String) (block $bl_4 (@bin_op concatenate (@bin_op concatenate (local.get $arg_greeting) (@a_const_string ", ")) (local.get $arg_username)))))))))))))
+
+(func $fn_with_use (result Record) (block $bl_1 (return_call $fn_try (call $fn_get_username) (@closure (param $arg_username String) (result Record) (block $bl_2 (return_call $fn_try (call $fn_get_password) (@closure (@captures $arg_username) (param $arg_password String) (result Record) (block $bl_3 (return_call $fn_map (call $fn_log_in (local.get $arg_username) (local.get $arg_password)) (@closure (@captures $arg_username) (param $arg_greeting String) (result String) (block $bl_4 (@bin_op concatenate (@bin_op concatenate (local.get $arg_greeting) (@a_const_string ", ")) (local.get $arg_username)))))))))))))
+
+(func $fn_main (result Record) (block $bl_1 (@echo (call $fn_with_use)) (@echo (call $fn_without_use))))

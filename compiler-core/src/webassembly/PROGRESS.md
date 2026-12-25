@@ -23,6 +23,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   prefixes, lists, tuples and records, also with guards
 - Tuples and `.0` access
 - Bit array expressions
+- `use`
 - Records of custom types, with field access and updates, and constructors as
   functions
 - `let` with a pattern that always matches, such as `#(a, b)`
@@ -54,6 +55,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Custom types: records. This also covers Records, Record accessors, Record pattern
   matching, Record updates, Generic custom types and Results.
 - Bit arrays: bit array expressions.
+- Use: use expressions. Opaque types needed nothing new.
 - Guards: guards. No lesson uses `!x` and `-x`, which were added along with them.
 
 ## Design decisions
