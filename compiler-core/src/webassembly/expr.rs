@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use ecow::EcoString;
 use num_bigint::BigInt;
 
-use crate::{ast::{BinOp, Constant, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp}, wasm_value::WasmValueType}};
+use crate::{ast::{PIPE_VARIABLE, BinOp, Constant, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp}, wasm_value::WasmValueType}};
 
 /// Numbers the blocks of one function, starting from 1, so that the output for a
 /// function does not depend on what was compiled before it.
@@ -224,6 +224,11 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                 TypedExpr::Block { statements, .. } => {
                     computed.push(block_to_op(statements, scope, block_ids));
                 }
+                TypedExpr::Pipeline { first_value, assignments, finally, .. } => {
+                    let steps = std::iter::once(first_value)
+                        .chain(assignments.iter().map(|(assignment, _)| assignment));
+                    computed.push(pipeline_to_op(steps, finally, scope, block_ids));
+                }
                 TypedExpr::List { elements, tail, .. } => {
                     // Pushed in reverse, so that they are processed in source order.
                     stack.push(Item::ToAssemble(expr));
@@ -238,7 +243,11 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                         stack.push(Item::ToProcess(fun));
                     }
                 }
-                // Without an expression it is a pipeline step, `x |> echo`.
+                // The pipeline step `x |> echo`, which prints the value of the last step.
+                TypedExpr::Echo { expression: None, message: None, .. } => {
+                    let value = WasmOp::LocalGet(scope.get(&PIPE_VARIABLE.into()));
+                    computed.push(WasmOp::AEcho { value: Box::new(value) });
+                }
                 TypedExpr::Echo { expression: Some(value), message: None, .. } => {
                     stack.push(Item::ToAssemble(expr));
                     stack.push(Item::ToProcess(value));
@@ -292,6 +301,31 @@ fn block_to_op(statements: &[Statement<Arc<Type>, TypedExpr>], scope: &mut Scope
     let ops = statements.iter()
         .map(|statement| statement_to_op(statement, scope, block_ids))
         .collect();
+    scope.visible = visible_outside;
+
+    WasmOp::Block { id, ops }
+}
+
+/// The type checker turns the steps into assignments to a variable, which each
+/// step shadows and the next one reads.
+fn pipeline_to_op<'a>(
+    steps: impl Iterator<Item = &'a TypedPipelineAssignment>,
+    finally: &TypedExpr,
+    scope: &mut Scope,
+    block_ids: &mut BlockIds,
+) -> WasmOp {
+    let id = block_ids.next();
+    let visible_outside = scope.visible.clone();
+    let mut ops = vec![];
+    for step in steps {
+        let value = expression_to_op(&step.value, scope, block_ids);
+        ops.push(match step.value.as_ref() {
+            // It results in the value of the step before, which stays in its variable.
+            TypedExpr::Echo { expression: None, .. } => value,
+            _ => WasmOp::LocalSet { local: scope.define(&step.name), value: Box::new(value) },
+        });
+    }
+    ops.push(expression_to_op(finally, scope, block_ids));
     scope.visible = visible_outside;
 
     WasmOp::Block { id, ops }
