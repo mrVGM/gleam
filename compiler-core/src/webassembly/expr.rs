@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use ecow::EcoString;
 use num_bigint::BigInt;
 
-use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp}, wasm_value::WasmValueType}};
+use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp, WasmVariant}, wasm_value::WasmValueType}};
 
 /// Numbers the blocks of one function, starting from 1, so that the output for a
 /// function does not depend on what was compiled before it.
@@ -150,7 +150,7 @@ fn destructuring_to_op(assignment: &TypedAssignment, scope: &mut Scope, block_id
     let mut decision = tree;
     while let Decision::Switch { var, choices, fallback, fallback_check } = decision {
         let check = match fallback_check.as_ref() {
-            FallbackCheck::RuntimeCheck { check } if choices.is_empty() && is_implemented(check, var) => check,
+            FallbackCheck::RuntimeCheck { check } if choices.is_empty() && is_implemented(check) => check,
             _ => return WasmOp::NotImplemented,
         };
         ops.extend(case.used_parts_to_ops(check, var, fallback, scope));
@@ -222,6 +222,44 @@ fn not(value: WasmOp) -> WasmOp {
     }
 }
 
+/// The variant that the expression constructs, if it is a constructor.
+fn constructed_variant(expression: &TypedExpr) -> Option<WasmVariant> {
+    match expression {
+        TypedExpr::Var { constructor, .. } => variant_of(&constructor.variant),
+        _ => None,
+    }
+}
+
+fn variant_of(constructor: &ValueConstructorVariant) -> Option<WasmVariant> {
+    match constructor {
+        ValueConstructorVariant::Record { name, variant_index, .. } => Some(WasmVariant {
+            name: name.to_string(),
+            index: *variant_index as usize,
+        }),
+        _ => None,
+    }
+}
+
+/// A constructor that isn't called. Without fields it is a record, and otherwise a
+/// function that makes one.
+fn constructor_to_op(variant: WasmVariant, type_: &Type) -> WasmOp {
+    let Some((field_types, return_type)) = type_.fn_types() else {
+        return WasmOp::ARecord { variant, fields: vec![] };
+    };
+    let arguments: Vec<_> = field_types.iter().enumerate()
+        .map(|(index, type_)| WasmFunctionArg { name: index.to_string(), type_: wasm_value_type_of(type_) })
+        .collect();
+    let fields = arguments.iter()
+        .map(|argument| WasmOp::LocalGet(WasmLocal::Argument(argument.name.clone())))
+        .collect();
+    WasmOp::Closure {
+        captures: vec![],
+        arguments,
+        return_type: wasm_value_type_of(&return_type),
+        body: Box::new(WasmOp::ARecord { variant, fields }),
+    }
+}
+
 fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
     enum Item<'a> {
         ToProcess(&'a TypedExpr),
@@ -256,6 +294,10 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                         WasmOp::ABool(name == "True")
                     }
                     ValueConstructorVariant::Record { .. } if constructor.type_.is_nil() => WasmOp::ANil,
+                    ValueConstructorVariant::Record { .. } => {
+                        let variant = variant_of(&constructor.variant).expect("a record constructor must have a variant");
+                        constructor_to_op(variant, &constructor.type_)
+                    }
                     ValueConstructorVariant::ModuleConstant { name, .. } => {
                         WasmOp::ConstantGet(name.to_string())
                     }
@@ -301,7 +343,7 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                     // Pushed in reverse, so that they are processed in source order.
                     stack.push(Item::ToAssemble(expr));
                     stack.extend(arguments.iter().rev().map(|argument| Item::ToProcess(&argument.value)));
-                    if module_function_name(fun).is_none() {
+                    if module_function_name(fun).is_none() && constructed_variant(fun).is_none() {
                         stack.push(Item::ToProcess(fun));
                     }
                 }
@@ -355,9 +397,10 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                 }
                 TypedExpr::Call { fun, arguments, .. } => {
                     let arguments = computed.split_off(computed.len() - arguments.len());
-                    let call = match module_function_name(fun) {
-                        Some(name) => WasmOp::Call { function: name.to_string(), arguments, is_tail: false },
-                        None => {
+                    let call = match (module_function_name(fun), constructed_variant(fun)) {
+                        (_, Some(variant)) => WasmOp::ARecord { variant, fields: arguments },
+                        (Some(name), None) => WasmOp::Call { function: name.to_string(), arguments, is_tail: false },
+                        (None, None) => {
                             let function = computed.pop().expect("called function should already be computed");
                             WasmOp::CallValue { function: Box::new(function), arguments, is_tail: false }
                         }
@@ -480,7 +523,7 @@ impl CaseLowering<'_> {
                     FallbackCheck::RuntimeCheck { check } => Some(check),
                     FallbackCheck::InfiniteCatchAll | FallbackCheck::CatchAll { .. } => None,
                 };
-                if !choices.iter().map(|(check, _)| check).chain(last_check).all(|check| is_implemented(check, var)) {
+                if !choices.iter().map(|(check, _)| check).chain(last_check).all(|check| is_implemented(check)) {
                     return WasmOp::NotImplemented;
                 }
                 let mut branches = vec![];
@@ -577,6 +620,9 @@ impl CaseLowering<'_> {
             RuntimeCheck::Tuple { elements, .. } => elements.iter().zip(0..)
                 .map(|(element, index)| (element, WasmOp::ATupleGet { tuple: value(), index }))
                 .collect(),
+            RuntimeCheck::Variant { fields, .. } => fields.iter().zip(0..)
+                .map(|(field, index)| (field, WasmOp::ARecordGet { record: value(), index }))
+                .collect(),
             RuntimeCheck::NonEmptyList { first, rest } => vec![
                 (first, WasmOp::AListFirst(value())),
                 (rest, WasmOp::AListRest(value())),
@@ -600,6 +646,10 @@ impl CaseLowering<'_> {
             }
             // `True` is the first variant of `Bool`.
             RuntimeCheck::Variant { index, .. } if variable.type_.is_bool() => WasmOp::ABool(*index == 0),
+            RuntimeCheck::Variant { match_, index, .. } => return WasmOp::ARecordIsVariant {
+                record: value,
+                variant: WasmVariant { name: match_.name().to_string(), index: *index },
+            },
             RuntimeCheck::StringPrefix { prefix, .. } => return WasmOp::AStringStartsWith {
                 string: value,
                 prefix: convert_string_escape_chars(prefix).into(),
@@ -667,17 +717,17 @@ fn guard_to_op(guard: &TypedClauseGuard, scope: &mut Scope) -> WasmOp {
     }
 }
 
-fn is_implemented(check: &RuntimeCheck, variable: &Variable) -> bool {
+fn is_implemented(check: &RuntimeCheck) -> bool {
     match check {
         RuntimeCheck::Int { .. }
         | RuntimeCheck::Float { .. }
         | RuntimeCheck::String { .. }
         | RuntimeCheck::StringPrefix { .. }
         | RuntimeCheck::Tuple { .. }
+        | RuntimeCheck::Variant { .. }
         | RuntimeCheck::EmptyList
         | RuntimeCheck::NonEmptyList { .. } => true,
-        RuntimeCheck::Variant { .. } => variable.type_.is_bool() || variable.type_.is_nil(),
-        _ => false,
+        RuntimeCheck::BitArray { .. } => false,
     }
 }
 
@@ -773,6 +823,16 @@ fn constant_value_to_op(constant: &TypedConstant) -> WasmOp {
         },
         Constant::Record { name, type_, .. } if type_.is_bool() => WasmOp::ABool(name == "True"),
         Constant::Record { type_, .. } if type_.is_nil() => WasmOp::ANil,
+        Constant::Record { record_constructor: Some(constructor), arguments, type_, .. } => {
+            match (variant_of(&constructor.variant), arguments) {
+                (Some(variant), Some(arguments)) => WasmOp::ARecord {
+                    variant,
+                    fields: arguments.iter().map(|argument| constant_value_to_op(&argument.value)).collect(),
+                },
+                (Some(variant), None) => constructor_to_op(variant, type_),
+                (None, _) => WasmOp::NotImplemented,
+            }
+        }
         Constant::Var { constructor: Some(constructor), .. } => match &constructor.variant {
             ValueConstructorVariant::ModuleConstant { name, .. } => {
                 WasmOp::ConstantGet(name.to_string())
