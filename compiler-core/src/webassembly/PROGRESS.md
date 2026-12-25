@@ -20,10 +20,13 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Anonymous functions, including the variables they capture, and function captures
 - Pipelines
 - `case` with Int, Float, String, Bool, Nil and variable patterns, string
-  prefixes, lists and tuples, also with guards
+  prefixes, lists, tuples and records, also with guards
 - Tuples and `.0` access
+- Records of custom types, with field access and updates, and constructors as
+  functions
 - `let` with a pattern that always matches, such as `#(a, b)`
-- Module constants holding literals, functions, lists, tuples or other constants
+- Module constants holding literals, functions, lists, tuples, records or other
+  constants
 
 ## Tour lessons used
 
@@ -47,6 +50,8 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   Multiple subjects, Alternative patterns and Pattern aliases.
 - Tail calls: marking them.
 - Tuples: tuples and `let` with a pattern.
+- Custom types: records. This also covers Records, Record accessors, Record pattern
+  matching, Record updates, Generic custom types and Results.
 - Guards: guards. No lesson uses `!x` and `-x`, which were added along with them.
 
 ## Design decisions
@@ -103,6 +108,10 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   `echo` can tell them apart.
 - `let` with a pattern lowers to a `Block` that stores the variables, which stay
   visible after it, and results in the whole value.
+- A record holds its variant and its fields in order. Labels are gone, because the
+  type checker turns them into positions. `Result` is a custom type like any other,
+  but `Bool` and `Nil` have ops of their own.
+- A constructor used as a function lowers to a `Closure` that makes the record.
 - `!x` lowers to `x == False` and `-x` to `0 - x`, so they need no ops.
 - A clause that the tree reaches in several places is lowered once for each.
 - Operands are lowered left to right, so numbering follows the source.
@@ -122,13 +131,13 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   arguments and the result of `twice(10, add_one)`. If the two are stored
   differently, WAT needs a conversion there. A call whose result has to be
   converted can't be a tail call.
-- Constants holding records or bit arrays are not implemented.
+- Constants holding bit arrays are not implemented.
+- Records don't hold the labels of their fields, which `echo` may want to print.
 - `ConstantGet` and `Call` have only a name, so they can't refer to another module.
 - The `case` prototype in `webassembly.rs` and `WasmOp::If` are replaced by the
   lowering in `expr.rs` and `AIf`. They can't be deleted yet, because the dead
   `if false` block in `codegen.rs` uses them, and the loop may not edit that file.
-- `case` with patterns of records or bit arrays, and guards that read a field of a
-  record, are not implemented.
+- `case` with patterns of bit arrays is not implemented.
 - Blocks and `AIf` don't record the type they result in, which WAT needs.
 - `echo` with a message (`echo x as "..."`) is not implemented. `AEcho` also lacks
   the source location that the other targets print.

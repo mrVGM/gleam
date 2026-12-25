@@ -1,0 +1,22 @@
+---
+source: compiler-core/src/webassembly/tests/records.rs
+expression: "\npub type Person {\n  Person(name: String, age: Int, needs_glasses: Bool)\n}\n\npub fn main() {\n  let amy = Person(\"Amy\", 26, True)\n  let jared = Person(name: \"Jared\", age: 31, needs_glasses: True)\n  let tom = Person(\"Tom\", 28, needs_glasses: False)\n\n  let friends = [amy, jared, tom]\n  echo friends\n}\n"
+---
+----- SOURCE CODE
+
+pub type Person {
+  Person(name: String, age: Int, needs_glasses: Bool)
+}
+
+pub fn main() {
+  let amy = Person("Amy", 26, True)
+  let jared = Person(name: "Jared", age: 31, needs_glasses: True)
+  let tom = Person("Tom", 28, needs_glasses: False)
+
+  let friends = [amy, jared, tom]
+  echo friends
+}
+
+
+----- COMPILED WASM
+(func $fn_main (result List) (block $bl_1 (@local_set $l_amy (@record Person 0 (@a_const_string "Amy") (@a_const_int 26) (@a_const_bool true))) (@local_set $l_jared (@record Person 0 (@a_const_string "Jared") (@a_const_int 31) (@a_const_bool true))) (@local_set $l_tom (@record Person 0 (@a_const_string "Tom") (@a_const_int 28) (@a_const_bool false))) (@local_set $l_friends (@list (local.get $l_amy) (local.get $l_jared) (local.get $l_tom))) (@echo (local.get $l_friends))))

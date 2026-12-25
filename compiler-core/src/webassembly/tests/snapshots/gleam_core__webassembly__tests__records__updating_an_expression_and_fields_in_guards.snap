@@ -1,0 +1,26 @@
+---
+source: compiler-core/src/webassembly/tests/records.rs
+expression: "\npub type Point {\n  Point(Float, x: Int, y: Int)\n}\n\npub fn main(point: Point) {\n  case point {\n    p if p.x == 1 -> Point(..move(p), y: p.y + 1)\n    _ -> point\n  }\n}\n\nfn move(point: Point) -> Point {\n  Point(..point, x: 0)\n}\n"
+---
+----- SOURCE CODE
+
+pub type Point {
+  Point(Float, x: Int, y: Int)
+}
+
+pub fn main(point: Point) {
+  case point {
+    p if p.x == 1 -> Point(..move(p), y: p.y + 1)
+    _ -> point
+  }
+}
+
+fn move(point: Point) -> Point {
+  Point(..point, x: 0)
+}
+
+
+----- COMPILED WASM
+(func $fn_move (param $arg_point Record) (result Record) (block $bl_1 (@record Point 0 (@record_get (local.get $arg_point) 0) (@a_const_int 0) (@record_get (local.get $arg_point) 2))))
+
+(func $fn_main (param $arg_point Record) (result Record) (block $bl_1 (block $bl_2 (block $bl_3 (@local_set $l_p (local.get $arg_point)) (@if (@bin_op eq (@record_get (local.get $l_p) 1) (@a_const_int 1)) (then (block $bl_4 (@local_set $l__record (call $fn_move (local.get $l_p))) (@record Point 0 (@record_get (local.get $l__record) 0) (@record_get (local.get $l__record) 1) (@bin_op add_int (@record_get (local.get $l_p) 2) (@a_const_int 1))))) (else (local.get $arg_point)))))))

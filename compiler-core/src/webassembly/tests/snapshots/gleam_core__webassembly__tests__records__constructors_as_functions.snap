@@ -1,0 +1,22 @@
+---
+source: compiler-core/src/webassembly/tests/records.rs
+expression: "\npub type Pair {\n  Pair(first: Int, second: String)\n}\n\nconst make = Pair\n\npub fn main() {\n  let f = Pair\n  #(f(1, \"a\"), make(2, \"b\"), 3 |> Pair(\"c\"))\n}\n"
+---
+----- SOURCE CODE
+
+pub type Pair {
+  Pair(first: Int, second: String)
+}
+
+const make = Pair
+
+pub fn main() {
+  let f = Pair
+  #(f(1, "a"), make(2, "b"), 3 |> Pair("c"))
+}
+
+
+----- COMPILED WASM
+(global $c_make Function (@closure (param $arg_0 Int) (param $arg_1 String) (result Record) (@record Pair 0 (local.get $arg_0) (local.get $arg_1))))
+
+(func $fn_main (result Tuple) (block $bl_1 (@local_set $l_f (@closure (param $arg_0 Int) (param $arg_1 String) (result Record) (@record Pair 0 (local.get $arg_0) (local.get $arg_1)))) (@tuple (@call_value (local.get $l_f) (@a_const_int 1) (@a_const_string "a")) (@call_value (global.get $c_make) (@a_const_int 2) (@a_const_string "b")) (block $bl_2 (@local_set $l__pipe (@a_const_int 3)) (@record Pair 0 (local.get $l__pipe) (@a_const_string "c"))))))

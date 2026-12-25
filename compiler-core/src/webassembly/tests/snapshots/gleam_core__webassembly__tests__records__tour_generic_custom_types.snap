@@ -1,0 +1,22 @@
+---
+source: compiler-core/src/webassembly/tests/records.rs
+expression: "\npub type Option(inner) {\n  Some(inner)\n  None\n}\n\n// An option of string\npub const name: Option(String) = Some(\"Annah\")\n\n// An option of int\npub const level: Option(Int) = Some(10)\n"
+---
+----- SOURCE CODE
+
+pub type Option(inner) {
+  Some(inner)
+  None
+}
+
+// An option of string
+pub const name: Option(String) = Some("Annah")
+
+// An option of int
+pub const level: Option(Int) = Some(10)
+
+
+----- COMPILED WASM
+(global $c_name Record (@record Some 0 (@a_const_string "Annah")))
+
+(global $c_level Record (@record Some 0 (@a_const_int 10)))

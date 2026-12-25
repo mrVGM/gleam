@@ -1,0 +1,23 @@
+---
+source: compiler-core/src/webassembly/tests/records.rs
+expression: "\npub type SchoolPerson {\n  Teacher(name: String, subject: String)\n  Student(name: String)\n}\n\npub fn main() {\n  let teacher = Teacher(\"Mr Schofield\", \"Physics\")\n  let student = Student(\"Koushiar\")\n\n  echo teacher.name\n  echo student.name\n  // echo student.subject\n}\n"
+---
+----- SOURCE CODE
+
+pub type SchoolPerson {
+  Teacher(name: String, subject: String)
+  Student(name: String)
+}
+
+pub fn main() {
+  let teacher = Teacher("Mr Schofield", "Physics")
+  let student = Student("Koushiar")
+
+  echo teacher.name
+  echo student.name
+  // echo student.subject
+}
+
+
+----- COMPILED WASM
+(func $fn_main (result String) (block $bl_1 (@local_set $l_teacher (@record Teacher 0 (@a_const_string "Mr Schofield") (@a_const_string "Physics"))) (@local_set $l_student (@record Student 1 (@a_const_string "Koushiar"))) (@echo (@record_get (local.get $l_teacher) 0)) (@echo (@record_get (local.get $l_student) 0))))

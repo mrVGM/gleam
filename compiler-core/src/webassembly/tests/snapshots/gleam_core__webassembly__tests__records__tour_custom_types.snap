@@ -1,0 +1,32 @@
+---
+source: compiler-core/src/webassembly/tests/records.rs
+expression: "\npub type Season {\n  Spring\n  Summer\n  Autumn\n  Winter\n}\n\npub fn main() {\n  echo weather(Spring)\n  echo weather(Autumn)\n}\n\nfn weather(season: Season) -> String {\n  case season {\n    Spring -> \"Mild\"\n    Summer -> \"Hot\"\n    Autumn -> \"Windy\"\n    Winter -> \"Cold\"\n  }\n}\n"
+---
+----- SOURCE CODE
+
+pub type Season {
+  Spring
+  Summer
+  Autumn
+  Winter
+}
+
+pub fn main() {
+  echo weather(Spring)
+  echo weather(Autumn)
+}
+
+fn weather(season: Season) -> String {
+  case season {
+    Spring -> "Mild"
+    Summer -> "Hot"
+    Autumn -> "Windy"
+    Winter -> "Cold"
+  }
+}
+
+
+----- COMPILED WASM
+(func $fn_weather (param $arg_season Record) (result String) (block $bl_1 (block $bl_2 (@if (@record_is_variant (local.get $arg_season) Spring 0) (then (@a_const_string "Mild")) (else (@if (@record_is_variant (local.get $arg_season) Summer 1) (then (@a_const_string "Hot")) (else (@if (@record_is_variant (local.get $arg_season) Autumn 2) (then (@a_const_string "Windy")) (else (@a_const_string "Cold"))))))))))
+
+(func $fn_main (result String) (block $bl_1 (@echo (call $fn_weather (@record Spring 0))) (@echo (call $fn_weather (@record Autumn 2)))))

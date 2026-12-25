@@ -1,0 +1,23 @@
+---
+source: compiler-core/src/webassembly/tests/records.rs
+expression: "\npub type SchoolPerson {\n  Teacher(name: String, subject: String, floor: Int, room: Int)\n}\n\npub fn main() {\n  let teacher1 = Teacher(name: \"Mr Dodd\", subject: \"ICT\", floor: 2, room: 2)\n\n  // Use the update syntax\n  let teacher2 = Teacher(..teacher1, subject: \"PE\", room: 6)\n\n  echo teacher1\n  echo teacher2\n}\n"
+---
+----- SOURCE CODE
+
+pub type SchoolPerson {
+  Teacher(name: String, subject: String, floor: Int, room: Int)
+}
+
+pub fn main() {
+  let teacher1 = Teacher(name: "Mr Dodd", subject: "ICT", floor: 2, room: 2)
+
+  // Use the update syntax
+  let teacher2 = Teacher(..teacher1, subject: "PE", room: 6)
+
+  echo teacher1
+  echo teacher2
+}
+
+
+----- COMPILED WASM
+(func $fn_main (result Record) (block $bl_1 (@local_set $l_teacher1 (@record Teacher 0 (@a_const_string "Mr Dodd") (@a_const_string "ICT") (@a_const_int 2) (@a_const_int 2))) (@local_set $l_teacher2 (@record Teacher 0 (@record_get (local.get $l_teacher1) 0) (@a_const_string "PE") (@record_get (local.get $l_teacher1) 2) (@a_const_int 6))) (@echo (local.get $l_teacher1)) (@echo (local.get $l_teacher2))))

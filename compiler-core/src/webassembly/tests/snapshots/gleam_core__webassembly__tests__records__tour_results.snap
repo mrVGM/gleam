@@ -1,0 +1,32 @@
+---
+source: compiler-core/src/webassembly/tests/records.rs
+expression: "\npub fn main() {\n  let _ = echo buy_pastry(10, 1)\n  let _ = echo buy_pastry(3, 0)\n}\n\npub type PurchaseError {\n  NotEnoughMoney(required: Int)\n  NotLuckyEnough\n}\n\nfn buy_pastry(money: Int, luck: Int) -> Result(Int, PurchaseError) {\n  case money >= 5 {\n    True ->\n      case luck == 0 {\n        True -> Error(NotLuckyEnough)\n        False -> Ok(money - 5)\n      }\n    False -> Error(NotEnoughMoney(required: 5))\n  }\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  let _ = echo buy_pastry(10, 1)
+  let _ = echo buy_pastry(3, 0)
+}
+
+pub type PurchaseError {
+  NotEnoughMoney(required: Int)
+  NotLuckyEnough
+}
+
+fn buy_pastry(money: Int, luck: Int) -> Result(Int, PurchaseError) {
+  case money >= 5 {
+    True ->
+      case luck == 0 {
+        True -> Error(NotLuckyEnough)
+        False -> Ok(money - 5)
+      }
+    False -> Error(NotEnoughMoney(required: 5))
+  }
+}
+
+
+----- COMPILED WASM
+(func $fn_buy_pastry (param $arg_money Int) (param $arg_luck Int) (result Record) (block $bl_1 (block $bl_2 (@local_set $l__subject (@bin_op gt_eq_int (local.get $arg_money) (@a_const_int 5))) (@if (@bin_op eq (local.get $l__subject) (@a_const_bool true)) (then (block $bl_3 (@local_set $l__subject$1 (@bin_op eq (local.get $arg_luck) (@a_const_int 0))) (@if (@bin_op eq (local.get $l__subject$1) (@a_const_bool true)) (then (@record Error 1 (@record NotLuckyEnough 1))) (else (@record Ok 0 (@bin_op sub_int (local.get $arg_money) (@a_const_int 5))))))) (else (@record Error 1 (@record NotEnoughMoney 0 (@a_const_int 5))))))))
+
+(func $fn_main (result Record) (block $bl_1 (@echo (call $fn_buy_pastry (@a_const_int 10) (@a_const_int 1))) (@echo (call $fn_buy_pastry (@a_const_int 3) (@a_const_int 0)))))

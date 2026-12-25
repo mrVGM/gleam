@@ -30,6 +30,7 @@ mod literals;
 mod nil;
 mod operators;
 mod pipelines;
+mod records;
 mod string_patterns;
 mod tail_calls;
 mod tuples;

@@ -1,0 +1,41 @@
+---
+source: compiler-core/src/webassembly/tests/records.rs
+expression: "\npub type Fish {\n  Starfish(name: String, favourite_colour: String)\n  Jellyfish(name: String, jiggly: Bool)\n}\n\npub type IceCream {\n  IceCream(flavour: String)\n}\n\npub fn main() {\n  handle_fish(Starfish(\"Lucy\", \"Pink\"))\n  handle_ice_cream(IceCream(\"strawberry\"))\n}\n\nfn handle_fish(fish: Fish) {\n  case fish {\n    Starfish(_, favourite_colour) -> echo favourite_colour\n    Jellyfish(name, ..) -> echo name\n  }\n}\n\nfn handle_ice_cream(ice_cream: IceCream) {\n  // if the custom type has a single variant you can\n  // destructure it using `let` instead of a case expression!\n  let IceCream(flavour) = ice_cream\n  echo flavour\n}\n"
+---
+----- SOURCE CODE
+
+pub type Fish {
+  Starfish(name: String, favourite_colour: String)
+  Jellyfish(name: String, jiggly: Bool)
+}
+
+pub type IceCream {
+  IceCream(flavour: String)
+}
+
+pub fn main() {
+  handle_fish(Starfish("Lucy", "Pink"))
+  handle_ice_cream(IceCream("strawberry"))
+}
+
+fn handle_fish(fish: Fish) {
+  case fish {
+    Starfish(_, favourite_colour) -> echo favourite_colour
+    Jellyfish(name, ..) -> echo name
+  }
+}
+
+fn handle_ice_cream(ice_cream: IceCream) {
+  // if the custom type has a single variant you can
+  // destructure it using `let` instead of a case expression!
+  let IceCream(flavour) = ice_cream
+  echo flavour
+}
+
+
+----- COMPILED WASM
+(func $fn_handle_ice_cream (param $arg_ice_cream Record) (result String) (block $bl_1 (block $bl_2 (@local_set $l__part (@record_get (local.get $arg_ice_cream) 0)) (@local_set $l_flavour (local.get $l__part)) (local.get $arg_ice_cream)) (@echo (local.get $l_flavour))))
+
+(func $fn_handle_fish (param $arg_fish Record) (result String) (block $bl_1 (block $bl_2 (@if (@record_is_variant (local.get $arg_fish) Starfish 0) (then (block $bl_3 (@local_set $l__part (@record_get (local.get $arg_fish) 1)) (block $bl_4 (@local_set $l_favourite_colour (local.get $l__part)) (@echo (local.get $l_favourite_colour))))) (else (block $bl_5 (@local_set $l__part$1 (@record_get (local.get $arg_fish) 0)) (block $bl_6 (@local_set $l_name (local.get $l__part$1)) (@echo (local.get $l_name)))))))))
+
+(func $fn_main (result String) (block $bl_1 (call $fn_handle_fish (@record Starfish 0 (@a_const_string "Lucy") (@a_const_string "Pink"))) (return_call $fn_handle_ice_cream (@record IceCream 0 (@a_const_string "strawberry")))))
