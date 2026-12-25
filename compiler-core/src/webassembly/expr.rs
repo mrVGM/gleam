@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use ecow::EcoString;
 use num_bigint::BigInt;
 
-use crate::{ast::{PIPE_VARIABLE, BinOp, Constant, TypedClause, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp}, wasm_value::WasmValueType}};
+use crate::{ast::{PIPE_VARIABLE, BinOp, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp}, wasm_value::WasmValueType}};
 
 /// Numbers the blocks of one function, starting from 1, so that the output for a
 /// function does not depend on what was compiled before it.
@@ -432,7 +432,32 @@ impl CaseLowering<'_> {
                     else_: Box::new(else_),
                 })
             }
-            Decision::Guard { .. } => WasmOp::NotImplemented,
+            Decision::Guard { guard, if_true, if_false } => {
+                let clause = self.clause(*guard);
+                let guard = clause.guard.as_ref().expect("a clause with a guard decision must have a guard");
+
+                // The guard can use the variables of the pattern, but what runs
+                // when it is false belongs to other clauses.
+                let id = (!if_true.bindings.is_empty()).then(|| block_ids.next());
+                let visible_outside = scope.visible.clone();
+                let mut ops = self.bindings_to_ops(if_true, scope);
+                let condition = guard_to_op(guard, scope);
+                let then = expression_to_op(&clause.then, scope, block_ids);
+                scope.visible = visible_outside;
+                let else_ = self.decision_to_op(if_false, scope, block_ids);
+                let if_ = WasmOp::AIf {
+                    condition: Box::new(condition),
+                    then: Box::new(then),
+                    else_: Box::new(else_),
+                };
+                match id {
+                    Some(id) => {
+                        ops.push(if_);
+                        WasmOp::Block { id, ops }
+                    }
+                    None => if_,
+                }
+            }
             // The type checker rejects a `case` that doesn't cover every value.
             Decision::Fail => WasmOp::Trap,
         }
@@ -507,33 +532,56 @@ impl CaseLowering<'_> {
         WasmOp::ABinOp { kind: ABinOpKind::Eq, left: value, right: Box::new(expected) }
     }
 
+    fn clause(&self, index: usize) -> &TypedClause {
+        self.clauses.get(index).expect("a decision must lead to an existing clause")
+    }
+
+    /// Stores the variables of the pattern.
+    fn bindings_to_ops(&self, body: &Body, scope: &mut Scope) -> Vec<WasmOp> {
+        body.bindings.iter().map(|(name, value)| {
+            let value = match value {
+                BoundValue::Variable(variable) => WasmOp::LocalGet(self.local(variable)),
+                BoundValue::LiteralString(value) => {
+                    WasmOp::AConstString(convert_string_escape_chars(value).into())
+                }
+                _ => WasmOp::NotImplemented,
+            };
+            WasmOp::LocalSet { local: scope.define(name), value: Box::new(value) }
+        }).collect()
+    }
+
     /// Stores the variables of the pattern and runs the code of the clause.
     fn body_to_op(&self, body: &Body, scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
-        let clause = self.clauses.get(body.clause_index).expect("a decision must lead to an existing clause");
+        let then = &self.clause(body.clause_index).then;
         if body.bindings.is_empty() {
-            return expression_to_op(&clause.then, scope, block_ids);
+            return expression_to_op(then, scope, block_ids);
         }
 
         let id = block_ids.next();
         let visible_outside = scope.visible.clone();
-        let mut ops: Vec<WasmOp> = body.bindings.iter().map(|(name, value)| match value {
-            BoundValue::Variable(variable) => WasmOp::LocalSet {
-                value: Box::new(WasmOp::LocalGet(self.local(variable))),
-                local: scope.define(name),
-            },
-            BoundValue::LiteralString(value) => WasmOp::LocalSet {
-                value: Box::new(WasmOp::AConstString(convert_string_escape_chars(value).into())),
-                local: scope.define(name),
-            },
-            _ => {
-                let _ = scope.define(name);
-                WasmOp::NotImplemented
-            }
-        }).collect();
-        ops.push(expression_to_op(&clause.then, scope, block_ids));
+        let mut ops = self.bindings_to_ops(body, scope);
+        ops.push(expression_to_op(then, scope, block_ids));
         scope.visible = visible_outside;
 
         WasmOp::Block { id, ops }
+    }
+}
+
+fn guard_to_op(guard: &TypedClauseGuard, scope: &mut Scope) -> WasmOp {
+    match guard {
+        ClauseGuard::Block { value, .. } => guard_to_op(value, scope),
+        ClauseGuard::BinaryOperator { operator, left, right, .. } => WasmOp::ABinOp {
+            kind: binop_to_kind(operator),
+            left: Box::new(guard_to_op(left, scope)),
+            right: Box::new(guard_to_op(right, scope)),
+        },
+        ClauseGuard::Not { expression, .. } => not(guard_to_op(expression, scope)),
+        ClauseGuard::Var { name, .. } => WasmOp::LocalGet(scope.get(name)),
+        ClauseGuard::Constant(constant) => constant_value_to_op(constant),
+        ClauseGuard::TupleIndex { .. }
+        | ClauseGuard::FieldAccess { .. }
+        | ClauseGuard::ModuleSelect { .. }
+        | ClauseGuard::Invalid { .. } => WasmOp::NotImplemented,
     }
 }
 
