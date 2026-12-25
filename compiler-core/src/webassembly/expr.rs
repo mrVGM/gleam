@@ -210,6 +210,7 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                     ValueConstructorVariant::Record { name, .. } if constructor.type_.is_bool() => {
                         WasmOp::ABool(name == "True")
                     }
+                    ValueConstructorVariant::Record { .. } if constructor.type_.is_nil() => WasmOp::ANil,
                     ValueConstructorVariant::ModuleConstant { name, .. } => {
                         WasmOp::ConstantGet(name.to_string())
                     }
@@ -396,6 +397,7 @@ fn constant_value_to_op(constant: &TypedConstant) -> WasmOp {
             right: Box::new(constant_value_to_op(right)),
         },
         Constant::Record { name, type_, .. } if type_.is_bool() => WasmOp::ABool(name == "True"),
+        Constant::Record { type_, .. } if type_.is_nil() => WasmOp::ANil,
         Constant::Var { constructor: Some(constructor), .. } => match &constructor.variant {
             ValueConstructorVariant::ModuleConstant { name, .. } => {
                 WasmOp::ConstantGet(name.to_string())
