@@ -9,6 +9,7 @@ pub enum WasmValueType {
     List,
     Record,
     Bool,
+    Function,
 }
 
 impl WasmValueType {
@@ -21,6 +22,7 @@ impl WasmValueType {
             WasmValueType::List => 4,
             WasmValueType::Record => 5,
             WasmValueType::Bool => 6,
+            WasmValueType::Function => 7,
         }
     }
 }
@@ -35,6 +37,7 @@ impl<'a> Documentable<'a> for WasmValueType {
             WasmValueType::List => "List",
             WasmValueType::Record => "Record",
             WasmValueType::Bool => "Bool",
+            WasmValueType::Function => "Function",
         }
         .to_doc()
     }

@@ -160,6 +160,15 @@ pub enum WasmOp {
         arguments: Vec<WasmOp>,
     },
 
+    /// A function of the module, used as a value.
+    FunctionRef(String),
+    /// Calls the function that a value holds. The function is evaluated first,
+    /// and then the arguments in order.
+    CallValue {
+        function: Box<WasmOp>,
+        arguments: Vec<WasmOp>,
+    },
+
     /// A constant of the module. It is evaluated only once.
     Constant {
         name: String,
@@ -322,6 +331,16 @@ impl<'a> Documentable<'a> for WasmOp {
                             stack.push(Item::ToAssemble(wasm_op));
                             stack.extend(arguments.iter().map(Item::ToProcess));
                         }
+                        WasmOp::FunctionRef(name) => {
+                            computed.push(Document::eco_string(format![
+                                "(ref.func $fn_{name})"
+                            ].into()));
+                        }
+                        WasmOp::CallValue { function, arguments } => {
+                            stack.push(Item::ToAssemble(wasm_op));
+                            stack.push(Item::ToProcess(function));
+                            stack.extend(arguments.iter().map(Item::ToProcess));
+                        }
                         WasmOp::Constant { value, .. } => {
                             stack.push(Item::ToAssemble(wasm_op));
                             stack.push(Item::ToProcess(value));
@@ -451,6 +470,17 @@ impl<'a> Documentable<'a> for WasmOp {
                                 Document::eco_string(format!["(call $fn_{function}"].into()),
                                 ")",
                             ));
+                        }
+                        WasmOp::CallValue { function: _, arguments } => {
+                            let mut items = vec![];
+                            // The function comes before the arguments.
+                            for _ in 0..arguments.len() + 1 {
+                                items.push(break_("", " "));
+                                items.push(computed.pop().expect("operand should already be printed"));
+                            }
+
+                            let doc = docvec![docvec![items].nest(1), break_("", "")];
+                            computed.push(doc.surround("(@call_value", ")"));
                         }
                         WasmOp::Constant { name, type_, value: _ } => {
                             let value = computed.pop().expect("constant value should already be printed");
