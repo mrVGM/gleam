@@ -12,6 +12,15 @@ able to produce WebAssembly code, as it already does with JavaScript.
 
 Focus on step 1 for now. Generating real WAT comes after it.
 
+## Not resolved yet
+
+- **External functions.** It is not decided how `@external` works on the
+  WebAssembly target: import the function of `@external(javascript, ...)`, or add
+  `@external(webassembly, ...)` to the language, which needs changes outside the
+  wasm files. Until then, a function with only externals and no Gleam body makes
+  the compiler panic. Skip the tour lessons "Externals" and "Multi target
+  externals", and don't implement this without asking the user.
+
 ## Development loop
 
 Work is done in small passes, described in `.claude/skills/wasm-loop/SKILL.md`.
