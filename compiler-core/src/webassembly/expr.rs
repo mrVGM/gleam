@@ -127,15 +127,16 @@ fn assignment_to_op(assignment: &TypedAssignment, scope: &mut Scope, block_ids: 
         // There is no variable to store, but the value can have side effects and
         // is the result when the `let` ends a block.
         Pattern::Discard { .. } => expression_to_op(&assignment.value, scope, block_ids),
-        _ => match assignment.kind {
-            AssignmentKind::Let | AssignmentKind::Generated => destructuring_to_op(assignment, scope, block_ids),
-            AssignmentKind::Assert { .. } => WasmOp::NotImplemented,
-        },
+        _ => destructuring_to_op(assignment, scope, block_ids),
     }
 }
 
-/// A `let` with a pattern that always matches, but gives access to parts of the
-/// value. The variables stay visible after the block that stores them.
+/// A `let` with a pattern that gives access to parts of the value. The variables
+/// stay visible after the block that stores them.
+///
+/// There is only one pattern, so at most one path through the decision tree leads
+/// to a match. The checks on it run one after the other, and stop the program when
+/// one fails, which only `let assert` allows.
 fn destructuring_to_op(assignment: &TypedAssignment, scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
     let CompiledCase { tree, subject_variables } = &assignment.compiled_case;
     let [subject] = subject_variables.as_slice() else {
@@ -149,21 +150,81 @@ fn destructuring_to_op(assignment: &TypedAssignment, scope: &mut Scope, block_id
 
     let mut decision = tree;
     while let Decision::Switch { var, choices, fallback, fallback_check } = decision {
-        let check = match fallback_check.as_ref() {
-            FallbackCheck::RuntimeCheck { check } if choices.is_empty() && is_implemented(check) => check,
-            _ => return WasmOp::NotImplemented,
+        let last_check = match fallback_check.as_ref() {
+            FallbackCheck::RuntimeCheck { check } => Some(check),
+            FallbackCheck::InfiniteCatchAll | FallbackCheck::CatchAll { .. } => None,
         };
-        ops.extend(case.used_parts_to_ops(check, var, fallback, scope));
-        decision = fallback;
+        if !choices.iter().map(|(check, _)| check).chain(last_check).all(is_implemented) {
+            return WasmOp::NotImplemented;
+        }
+
+        let matching = choices.iter().find(|(_, decision)| can_match(decision));
+        let (check, next) = match matching {
+            Some((check, next)) => (Some(check), next),
+            None => (last_check, fallback.as_ref()),
+        };
+        if !can_match(next) {
+            break;
+        }
+        let condition = match (matching, check) {
+            (Some((check, _)), _) if can_match(fallback) => {
+                unreachable!("one pattern can't match both with and without {check:?}")
+            }
+            // Every value that gets here matches.
+            (None, _) if choices.is_empty() => None,
+            (_, Some(check)) => Some(case.check_to_op(check, var)),
+            (_, None) => return WasmOp::NotImplemented,
+        };
+        if let Some(condition) = condition {
+            ops.push(WasmOp::AIf {
+                condition: Box::new(condition),
+                then: Box::new(WasmOp::Nop),
+                else_: Box::new(failed_match_to_op(assignment, scope, block_ids)),
+            });
+        }
+        if let Some(check) = check {
+            ops.extend(case.used_parts_to_ops(check, var, next, scope));
+        }
+        decision = next;
     }
-    let Decision::Run { body } = decision else {
-        return WasmOp::NotImplemented;
-    };
-    ops.extend(case.bindings_to_ops(body, scope));
-    // The result of a `let` is the whole value.
-    ops.push(WasmOp::LocalGet(local));
+    if let Decision::Run { body } = decision {
+        ops.extend(case.bindings_to_ops(body, scope));
+        // The result of a `let` is the whole value.
+        ops.push(WasmOp::LocalGet(local));
+    } else {
+        // The pattern never matches. The code after it can't run, but it can still
+        // name the variables.
+        ops.push(failed_match_to_op(assignment, scope, block_ids));
+        for variable in assignment.pattern.bound_variables() {
+            let _ = scope.define(&variable.name());
+        }
+    }
 
     WasmOp::Block { id, ops }
+}
+
+/// Whether the decision tree has a path that leads to a match.
+fn can_match(decision: &Decision) -> bool {
+    match decision {
+        Decision::Run { .. } | Decision::Guard { .. } => true,
+        Decision::Switch { choices, fallback, .. } => {
+            choices.iter().any(|(_, decision)| can_match(decision)) || can_match(fallback)
+        }
+        Decision::Fail => false,
+    }
+}
+
+fn failed_match_to_op(assignment: &TypedAssignment, scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
+    let AssignmentKind::Assert { message, .. } = &assignment.kind else {
+        // The type checker rejects a `let` with a pattern that can fail.
+        return WasmOp::Trap;
+    };
+    let message = match message {
+        Some(message) => expression_to_op(message, scope, block_ids),
+        // The same as in JavaScript.
+        None => WasmOp::AConstString("Pattern match failed, no pattern matched the value.".into()),
+    };
+    WasmOp::APanic { kind: WasmPanicKind::LetAssert, message: Box::new(message) }
 }
 
 fn statement_to_op(statement: &Statement<Arc<Type>, TypedExpr>, scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
