@@ -1,0 +1,21 @@
+---
+source: compiler-core/src/webassembly/tests/bit_arrays.rs
+expression: "\nconst magic = <<1, 2:size(16)-little, \"a\">>\n\npub fn main(x: BitArray, n: Int) -> BitArray {\n  echo <<>>\n  echo <<1:little-size(n), 2:size(n)-unit(8), 1.5, 2.5:32-float-little>>\n  echo <<x:bits-size(n), x:bits-size(3)-unit(8), { n + 1 }:4>>\n  echo <<\"a\", \"b\":utf16, \"c\":utf32-little>>\n  magic\n}\n"
+---
+----- SOURCE CODE
+
+const magic = <<1, 2:size(16)-little, "a">>
+
+pub fn main(x: BitArray, n: Int) -> BitArray {
+  echo <<>>
+  echo <<1:little-size(n), 2:size(n)-unit(8), 1.5, 2.5:32-float-little>>
+  echo <<x:bits-size(n), x:bits-size(3)-unit(8), { n + 1 }:4>>
+  echo <<"a", "b":utf16, "c":utf32-little>>
+  magic
+}
+
+
+----- COMPILED WASM
+(global $c_magic BitArray (@bit_array (@segment int (@a_const_int 1) (@size (@a_const_int 8))) (@segment int little (@a_const_int 2) (@size (@a_const_int 16))) (@segment utf8 (@a_const_string "a"))))
+
+(func $fn_main (param $arg_x BitArray) (param $arg_n Int) (result BitArray) (block $bl_1 (@echo (@bit_array)) (@echo (@bit_array (@segment int little (@a_const_int 1) (@size (local.get $arg_n))) (@segment int (@a_const_int 2) (@size (@bin_op mult_int (local.get $arg_n) (@a_const_int 8)))) (@segment float (@a_const_float 1.5) (@size (@a_const_int 64))) (@segment float little (@a_const_float 2.5) (@size (@a_const_int 32))))) (@echo (@bit_array (@segment bits (local.get $arg_x) (@size (local.get $arg_n))) (@segment bits (local.get $arg_x) (@size (@a_const_int 24))) (@segment int (block $bl_2 (@bin_op add_int (local.get $arg_n) (@a_const_int 1))) (@size (@a_const_int 4))))) (@echo (@bit_array (@segment utf8 (@a_const_string "a")) (@segment utf16 (@a_const_string "b")) (@segment utf32 little (@a_const_string "c")))) (global.get $c_magic)))

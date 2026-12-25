@@ -1,0 +1,26 @@
+---
+source: compiler-core/src/webassembly/tests/bit_arrays.rs
+expression: "\npub fn main() {\n  // 8 bit int. In binary: 00000011\n  echo <<3>>\n  echo <<3>> == <<3:size(8)>>\n\n  // 16 bit int. In binary: 0001100000000011\n  echo <<6147:size(16)>>\n\n  // A bit array of UTF8 data\n  echo <<\"Hello, Joe!\":utf8>>\n\n  // Concatenation\n  let first = <<4>>\n  let second = <<2>>\n  echo <<first:bits, second:bits>>\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  // 8 bit int. In binary: 00000011
+  echo <<3>>
+  echo <<3>> == <<3:size(8)>>
+
+  // 16 bit int. In binary: 0001100000000011
+  echo <<6147:size(16)>>
+
+  // A bit array of UTF8 data
+  echo <<"Hello, Joe!":utf8>>
+
+  // Concatenation
+  let first = <<4>>
+  let second = <<2>>
+  echo <<first:bits, second:bits>>
+}
+
+
+----- COMPILED WASM
+(func $fn_main (result BitArray) (block $bl_1 (@echo (@bit_array (@segment int (@a_const_int 3) (@size (@a_const_int 8))))) (@echo (@bin_op eq (@bit_array (@segment int (@a_const_int 3) (@size (@a_const_int 8)))) (@bit_array (@segment int (@a_const_int 3) (@size (@a_const_int 8)))))) (@echo (@bit_array (@segment int (@a_const_int 6147) (@size (@a_const_int 16))))) (@echo (@bit_array (@segment utf8 (@a_const_string "Hello, Joe!")))) (@local_set $l_first (@bit_array (@segment int (@a_const_int 4) (@size (@a_const_int 8))))) (@local_set $l_second (@bit_array (@segment int (@a_const_int 2) (@size (@a_const_int 8))))) (@echo (@bit_array (@segment bits (local.get $l_first)) (@segment bits (local.get $l_second))))))

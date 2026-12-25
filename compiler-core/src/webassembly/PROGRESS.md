@@ -22,11 +22,12 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - `case` with Int, Float, String, Bool, Nil and variable patterns, string
   prefixes, lists, tuples and records, also with guards
 - Tuples and `.0` access
+- Bit array expressions
 - Records of custom types, with field access and updates, and constructors as
   functions
 - `let` with a pattern that always matches, such as `#(a, b)`
-- Module constants holding literals, functions, lists, tuples, records or other
-  constants
+- Module constants holding literals, functions, lists, tuples, records, bit arrays or
+  other constants
 
 ## Tour lessons used
 
@@ -52,6 +53,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Tuples: tuples and `let` with a pattern.
 - Custom types: records. This also covers Records, Record accessors, Record pattern
   matching, Record updates, Generic custom types and Results.
+- Bit arrays: bit array expressions.
 - Guards: guards. No lesson uses `!x` and `-x`, which were added along with them.
 
 ## Design decisions
@@ -112,6 +114,8 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   type checker turns them into positions. `Result` is a custom type like any other,
   but `Bool` and `Nil` have ops of their own.
 - A constructor used as a function lowers to a `Closure` that makes the record.
+- The segments of a bit array hold their size in bits, with the unit and the
+  default size already applied.
 - `!x` lowers to `x == False` and `-x` to `0 - x`, so they need no ops.
 - A clause that the tree reaches in several places is lowered once for each.
 - Operands are lowered left to right, so numbering follows the source.
@@ -126,12 +130,10 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 ## Known gaps
 
 - Int literals must fit in 64 bits. Larger ones make the compiler panic.
-- The BitArray type in signatures and constants makes the compiler panic.
 - Nothing marks where a value goes between a known type and `Generic`, such as the
   arguments and the result of `twice(10, add_one)`. If the two are stored
   differently, WAT needs a conversion there. A call whose result has to be
   converted can't be a tail call.
-- Constants holding bit arrays are not implemented.
 - Records don't hold the labels of their fields, which `echo` may want to print.
 - `ConstantGet` and `Call` have only a name, so they can't refer to another module.
 - The `case` prototype in `webassembly.rs` and `WasmOp::If` are replaced by the
