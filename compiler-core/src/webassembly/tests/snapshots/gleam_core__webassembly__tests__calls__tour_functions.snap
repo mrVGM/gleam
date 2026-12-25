@@ -20,6 +20,6 @@ fn multiply(a: Int, b: Int) -> Int {
 ----- COMPILED WASM
 (func $fn_multiply (param $arg_a Int) (param $arg_b Int) (result Int) (block $bl_1 (@bin_op mult_int (local.get $arg_a) (local.get $arg_b))))
 
-(func $fn_double (param $arg_a Int) (result Int) (block $bl_1 (call $fn_multiply (local.get $arg_a) (@a_const_int 2))))
+(func $fn_double (param $arg_a Int) (result Int) (block $bl_1 (return_call $fn_multiply (local.get $arg_a) (@a_const_int 2))))
 
 (func $fn_main (result Int) (block $bl_1 (@echo (call $fn_double (@a_const_int 10)))))

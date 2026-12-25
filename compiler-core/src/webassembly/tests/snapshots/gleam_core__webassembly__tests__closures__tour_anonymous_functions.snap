@@ -24,6 +24,6 @@ fn twice(argument: Int, my_function: fn(Int) -> Int) -> Int {
 
 
 ----- COMPILED WASM
-(func $fn_twice (param $arg_argument Int) (param $arg_my_function Function) (result Int) (block $bl_1 (@call_value (local.get $arg_my_function) (@call_value (local.get $arg_my_function) (local.get $arg_argument)))))
+(func $fn_twice (param $arg_argument Int) (param $arg_my_function Function) (result Int) (block $bl_1 (@return_call_value (local.get $arg_my_function) (@call_value (local.get $arg_my_function) (local.get $arg_argument)))))
 
 (func $fn_main (result Int) (block $bl_1 (@local_set $l_add_one (@closure (param $arg_a Int) (result Int) (block $bl_2 (@bin_op add_int (local.get $arg_a) (@a_const_int 1))))) (@echo (call $fn_twice (@a_const_int 1) (local.get $l_add_one))) (@echo (call $fn_twice (@a_const_int 1) (@closure (param $arg_a Int) (result Int) (block $bl_3 (@bin_op mult_int (local.get $arg_a) (@a_const_int 2)))))) (@local_set $l_secret_number (@a_const_int 42)) (@local_set $l_secret (@closure (@captures $l_secret_number) (result Int) (block $bl_4 (local.get $l_secret_number)))) (@echo (@call_value (local.get $l_secret)))))

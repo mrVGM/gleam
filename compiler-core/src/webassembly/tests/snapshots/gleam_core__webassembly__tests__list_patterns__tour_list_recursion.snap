@@ -18,6 +18,6 @@ fn sum_list(list: List(Int), total: Int) -> Int {
 
 
 ----- COMPILED WASM
-(func $fn_sum_list (param $arg_list List) (param $arg_total Int) (result Int) (block $bl_1 (block $bl_2 (@if (@list_is_empty (local.get $arg_list)) (then (local.get $arg_total)) (else (block $bl_3 (@local_set $l__part (@list_first (local.get $arg_list))) (@local_set $l__part$1 (@list_rest (local.get $arg_list))) (block $bl_4 (@local_set $l_first (local.get $l__part)) (@local_set $l_rest (local.get $l__part$1)) (call $fn_sum_list (local.get $l_rest) (@bin_op add_int (local.get $arg_total) (local.get $l_first))))))))))
+(func $fn_sum_list (param $arg_list List) (param $arg_total Int) (result Int) (block $bl_1 (block $bl_2 (@if (@list_is_empty (local.get $arg_list)) (then (local.get $arg_total)) (else (block $bl_3 (@local_set $l__part (@list_first (local.get $arg_list))) (@local_set $l__part$1 (@list_rest (local.get $arg_list))) (block $bl_4 (@local_set $l_first (local.get $l__part)) (@local_set $l_rest (local.get $l__part$1)) (return_call $fn_sum_list (local.get $l_rest) (@bin_op add_int (local.get $arg_total) (local.get $l_first))))))))))
 
 (func $fn_main (result Int) (block $bl_1 (@local_set $l_sum (call $fn_sum_list (@list (@a_const_int 18) (@a_const_int 56) (@a_const_int 35) (@a_const_int 85) (@a_const_int 91)) (@a_const_int 0))) (@echo (local.get $l_sum))))

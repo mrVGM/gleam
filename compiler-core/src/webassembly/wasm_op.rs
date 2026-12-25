@@ -182,6 +182,7 @@ pub enum WasmOp {
     Call {
         function: String,
         arguments: Vec<WasmOp>,
+        is_tail: bool,
     },
 
     /// A function of the module, used as a value.
@@ -200,6 +201,7 @@ pub enum WasmOp {
     CallValue {
         function: Box<WasmOp>,
         arguments: Vec<WasmOp>,
+        is_tail: bool,
     },
 
     /// A constant of the module. It is evaluated only once.
@@ -211,6 +213,25 @@ pub enum WasmOp {
     ConstantGet(String),
 
     NotImplemented,
+}
+
+impl WasmOp {
+    /// Marks the calls that are the last thing the body of a function does. They
+    /// can reuse its stack frame, so recursion doesn't overflow the stack.
+    pub fn mark_tail_calls(&mut self) {
+        let mut in_tail_position = vec![self];
+        while let Some(op) = in_tail_position.pop() {
+            match op {
+                WasmOp::Block { ops, .. } => in_tail_position.extend(ops.last_mut()),
+                WasmOp::AIf { then, else_, .. } => {
+                    in_tail_position.push(then);
+                    in_tail_position.push(else_);
+                }
+                WasmOp::Call { is_tail, .. } | WasmOp::CallValue { is_tail, .. } => *is_tail = true,
+                _ => {}
+            }
+        }
+    }
 }
 
 /// A string literal in the syntax of WAT.
@@ -391,7 +412,7 @@ impl<'a> Documentable<'a> for WasmOp {
                             stack.push(Item::ToAssemble(wasm_op));
                             stack.push(Item::ToProcess(body));
                         }
-                        WasmOp::Call { function: _, arguments } => {
+                        WasmOp::Call { arguments, .. } => {
                             stack.push(Item::ToAssemble(wasm_op));
                             stack.extend(arguments.iter().map(Item::ToProcess));
                         }
@@ -404,7 +425,7 @@ impl<'a> Documentable<'a> for WasmOp {
                             stack.push(Item::ToAssemble(wasm_op));
                             stack.push(Item::ToProcess(body));
                         }
-                        WasmOp::CallValue { function, arguments } => {
+                        WasmOp::CallValue { function, arguments, .. } => {
                             stack.push(Item::ToAssemble(wasm_op));
                             stack.push(Item::ToProcess(function));
                             stack.extend(arguments.iter().map(Item::ToProcess));
@@ -526,7 +547,7 @@ impl<'a> Documentable<'a> for WasmOp {
                             let doc = docvec![doc, break_("", "")];
                             computed.push(doc.surround("(@list", ")"));
                         }
-                        WasmOp::Call { function, arguments } => {
+                        WasmOp::Call { function, arguments, is_tail } => {
                             let mut items = vec![];
                             for _ in arguments {
                                 items.push(break_("", " "));
@@ -534,8 +555,9 @@ impl<'a> Documentable<'a> for WasmOp {
                             }
 
                             let doc = docvec![docvec![items].nest(1), break_("", "")];
+                            let call = if *is_tail { "return_call" } else { "call" };
                             computed.push(doc.surround(
-                                Document::eco_string(format!["(call $fn_{function}"].into()),
+                                Document::eco_string(format!["({call} $fn_{function}"].into()),
                                 ")",
                             ));
                         }
@@ -560,7 +582,7 @@ impl<'a> Documentable<'a> for WasmOp {
                             let doc = docvec![docvec![items].nest(1), break_("", "")];
                             computed.push(doc.surround("(@closure", ")"));
                         }
-                        WasmOp::CallValue { function: _, arguments } => {
+                        WasmOp::CallValue { arguments, is_tail, .. } => {
                             let mut items = vec![];
                             // The function comes before the arguments.
                             for _ in 0..arguments.len() + 1 {
@@ -569,7 +591,8 @@ impl<'a> Documentable<'a> for WasmOp {
                             }
 
                             let doc = docvec![docvec![items].nest(1), break_("", "")];
-                            computed.push(doc.surround("(@call_value", ")"));
+                            let call = if *is_tail { "(@return_call_value" } else { "(@call_value" };
+                            computed.push(doc.surround(call, ")"));
                         }
                         WasmOp::Constant { name, type_, value: _ } => {
                             let value = computed.pop().expect("constant value should already be printed");

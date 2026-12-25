@@ -16,4 +16,4 @@ fn increment(x: Int) -> Int {
 ----- COMPILED WASM
 (func $fn_increment (param $arg_x Int) (result Int) (block $bl_1 (@bin_op add_int (local.get $arg_x) (@a_const_int 1))))
 
-(func $fn_main (result Int) (block $bl_1 (block $bl_2 (@local_set $l__pipe (@a_const_int 1)) (@echo (local.get $l__pipe)) (@local_set $l__pipe$1 (call $fn_increment (local.get $l__pipe))) (@echo (local.get $l__pipe$1)) (call $fn_increment (local.get $l__pipe$1)))))
+(func $fn_main (result Int) (block $bl_1 (block $bl_2 (@local_set $l__pipe (@a_const_int 1)) (@echo (local.get $l__pipe)) (@local_set $l__pipe$1 (call $fn_increment (local.get $l__pipe))) (@echo (local.get $l__pipe$1)) (return_call $fn_increment (local.get $l__pipe$1)))))

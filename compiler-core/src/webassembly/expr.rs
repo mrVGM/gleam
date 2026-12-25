@@ -278,10 +278,10 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                 TypedExpr::Call { fun, arguments, .. } => {
                     let arguments = computed.split_off(computed.len() - arguments.len());
                     let call = match module_function_name(fun) {
-                        Some(name) => WasmOp::Call { function: name.to_string(), arguments },
+                        Some(name) => WasmOp::Call { function: name.to_string(), arguments, is_tail: false },
                         None => {
                             let function = computed.pop().expect("called function should already be computed");
-                            WasmOp::CallValue { function: Box::new(function), arguments }
+                            WasmOp::CallValue { function: Box::new(function), arguments, is_tail: false }
                         }
                     };
                     computed.push(call);
@@ -572,7 +572,8 @@ fn closure_to_op(
     let visible_outside = scope.visible.clone();
     scope.captures.push(vec![]);
     scope.define_arguments(arguments);
-    let body = block_to_op(body, scope, block_ids);
+    let mut body = block_to_op(body, scope, block_ids);
+    body.mark_tail_calls();
     let captures = scope.captures.pop().expect("the captures of this function were pushed above");
     scope.visible = visible_outside;
 
@@ -589,7 +590,8 @@ fn function_to_op(func: &Function<Arc<Type>, TypedExpr>) -> WasmOp {
 
     let mut scope = Scope::new();
     scope.define_arguments(&func.arguments);
-    let body = block_to_op(&func.body, &mut scope, &mut BlockIds::new());
+    let mut body = block_to_op(&func.body, &mut scope, &mut BlockIds::new());
+    body.mark_tail_calls();
 
     WasmOp::Function {
         name: name.to_string(),

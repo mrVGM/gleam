@@ -25,6 +25,6 @@ fn twice(argument: value, my_function: fn(value) -> value) -> value {
 
 
 ----- COMPILED WASM
-(func $fn_twice (param $arg_argument Generic) (param $arg_my_function Function) (result Generic) (block $bl_1 (@call_value (local.get $arg_my_function) (@call_value (local.get $arg_my_function) (local.get $arg_argument)))))
+(func $fn_twice (param $arg_argument Generic) (param $arg_my_function Function) (result Generic) (block $bl_1 (@return_call_value (local.get $arg_my_function) (@call_value (local.get $arg_my_function) (local.get $arg_argument)))))
 
 (func $fn_main (result String) (block $bl_1 (@local_set $l_add_one (@closure (param $arg_x Int) (result Int) (block $bl_2 (@bin_op add_int (local.get $arg_x) (@a_const_int 1))))) (@local_set $l_exclaim (@closure (param $arg_x String) (result String) (block $bl_3 (@bin_op concatenate (local.get $arg_x) (@a_const_string "!"))))) (@echo (call $fn_twice (@a_const_int 10) (local.get $l_add_one))) (@echo (call $fn_twice (@a_const_string "Hello") (local.get $l_exclaim)))))

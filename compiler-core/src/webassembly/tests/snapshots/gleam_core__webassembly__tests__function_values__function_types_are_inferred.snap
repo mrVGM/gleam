@@ -22,4 +22,4 @@ fn negate(x: Int) -> Int {
 
 (func $fn_apply (param $arg_function Function) (param $arg_argument Int) (result Int) (block $bl_1 (@bin_op add_int (@call_value (local.get $arg_function) (@bin_op add_int (local.get $arg_argument) (@a_const_int 1))) (@a_const_int 1))))
 
-(func $fn_main (result Int) (block $bl_1 (call $fn_apply (ref.func $fn_negate) (@a_const_int 1))))
+(func $fn_main (result Int) (block $bl_1 (return_call $fn_apply (ref.func $fn_negate) (@a_const_int 1))))

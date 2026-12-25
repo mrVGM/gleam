@@ -22,4 +22,4 @@ fn zero() -> Int {
 
 (func $fn_add (param $arg_a Int) (param $arg_b Int) (result Int) (block $bl_1 (@bin_op add_int (local.get $arg_a) (local.get $arg_b))))
 
-(func $fn_main (param $arg_x Int) (result Int) (block $bl_1 (call $fn_add (call $fn_add (local.get $arg_x) (@a_const_int 1)) (block $bl_2 (@bin_op mult_int (call $fn_zero) (@a_const_int 2))))))
+(func $fn_main (param $arg_x Int) (result Int) (block $bl_1 (return_call $fn_add (call $fn_add (local.get $arg_x) (@a_const_int 1)) (block $bl_2 (@bin_op mult_int (call $fn_zero) (@a_const_int 2))))))
