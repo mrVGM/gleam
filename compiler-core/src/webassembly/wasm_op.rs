@@ -62,6 +62,21 @@ impl<'a> Documentable<'a> for ABinOpKind {
     }
 }
 
+/// One of the variants of a custom type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WasmVariant {
+    pub name: String,
+    /// The position among the variants of the type, counted from 0. It tells them
+    /// apart, and the name is for printing.
+    pub index: usize,
+}
+
+impl<'a> Documentable<'a> for &WasmVariant {
+    fn to_doc(self) -> Document<'a> {
+        Document::eco_string(format!["{} {}", self.name, self.index].into())
+    }
+}
+
 /// Something a function can read by name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WasmLocal {
@@ -133,6 +148,22 @@ pub enum WasmOp {
     /// The element of a tuple at an index, counted from 0.
     ATupleGet {
         tuple: Box<WasmOp>,
+        index: u64,
+    },
+
+    /// A value of a custom type, with its fields in the order of the definition.
+    ARecord {
+        variant: WasmVariant,
+        fields: Vec<WasmOp>,
+    },
+    /// Whether a value of a custom type is of the variant.
+    ARecordIsVariant {
+        record: Box<WasmOp>,
+        variant: WasmVariant,
+    },
+    /// The field of a record at an index, counted from 0.
+    ARecordGet {
+        record: Box<WasmOp>,
         index: u64,
     },
 
@@ -381,6 +412,14 @@ impl<'a> Documentable<'a> for WasmOp {
                         WasmOp::ATuple(elements) => {
                             stack.push(Item::ToAssemble(wasm_op));
                             stack.extend(elements.iter().map(Item::ToProcess));
+                        }
+                        WasmOp::ARecord { fields, .. } => {
+                            stack.push(Item::ToAssemble(wasm_op));
+                            stack.extend(fields.iter().map(Item::ToProcess));
+                        }
+                        WasmOp::ARecordIsVariant { record, .. } | WasmOp::ARecordGet { record, .. } => {
+                            stack.push(Item::ToAssemble(wasm_op));
+                            stack.push(Item::ToProcess(record));
                         }
                         WasmOp::ATupleGet { tuple, .. } => {
                             stack.push(Item::ToAssemble(wasm_op));
@@ -642,6 +681,32 @@ impl<'a> Documentable<'a> for WasmOp {
                             }
                             let doc = docvec![docvec![items].nest(1), break_("", "")];
                             computed.push(doc.surround("(@tuple", ")"));
+                        }
+                        WasmOp::ARecord { variant, fields } => {
+                            let mut items = vec![break_("", " "), variant.to_doc()];
+                            for _ in fields {
+                                items.push(break_("", " "));
+                                items.push(computed.pop().expect("field should already be printed"));
+                            }
+                            let doc = docvec![docvec![items].nest(1), break_("", "")];
+                            computed.push(doc.surround("(@record", ")"));
+                        }
+                        WasmOp::ARecordIsVariant { variant, .. } => {
+                            let record = computed.pop().expect("record should already be printed");
+                            let doc = docvec![break_("", " "), record, break_("", " "), variant.to_doc()];
+                            let doc = docvec![doc.nest(1), break_("", "")];
+                            computed.push(doc.surround("(@record_is_variant", ")"));
+                        }
+                        WasmOp::ARecordGet { index, .. } => {
+                            let record = computed.pop().expect("record should already be printed");
+                            let doc = docvec![
+                                break_("", " "),
+                                record,
+                                break_("", " "),
+                                Document::eco_string(format!["{index}"].into()),
+                            ];
+                            let doc = docvec![doc.nest(1), break_("", "")];
+                            computed.push(doc.surround("(@record_get", ")"));
                         }
                         WasmOp::ATupleGet { index, .. } => {
                             let tuple = computed.pop().expect("tuple should already be printed");
