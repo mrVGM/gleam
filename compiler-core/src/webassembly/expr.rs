@@ -177,6 +177,14 @@ fn module_function_name(expression: &TypedExpr) -> Option<&EcoString> {
     }
 }
 
+fn not(value: WasmOp) -> WasmOp {
+    WasmOp::ABinOp {
+        kind: ABinOpKind::Eq,
+        left: Box::new(value),
+        right: Box::new(WasmOp::ABool(false)),
+    }
+}
+
 fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
     enum Item<'a> {
         ToProcess(&'a TypedExpr),
@@ -219,6 +227,10 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                     }
                     _ => WasmOp::NotImplemented,
                 }),
+                TypedExpr::NegateBool { value, .. } | TypedExpr::NegateInt { value, .. } => {
+                    stack.push(Item::ToAssemble(expr));
+                    stack.push(Item::ToProcess(value));
+                }
                 TypedExpr::Fn { arguments, body, type_, .. } => {
                     computed.push(closure_to_op(arguments, body, type_, scope, block_ids));
                 }
@@ -266,6 +278,18 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                         kind: binop_to_kind(operator),
                         left: Box::new(left),
                         right: Box::new(right),
+                    });
+                }
+                TypedExpr::NegateBool { .. } => {
+                    let value = computed.pop().expect("negated value should already be computed");
+                    computed.push(not(value));
+                }
+                TypedExpr::NegateInt { .. } => {
+                    let value = computed.pop().expect("negated value should already be computed");
+                    computed.push(WasmOp::ABinOp {
+                        kind: ABinOpKind::SubInt,
+                        left: Box::new(WasmOp::AInt(0)),
+                        right: Box::new(value),
                     });
                 }
                 TypedExpr::List { elements, tail, .. } => {
@@ -477,11 +501,7 @@ impl CaseLowering<'_> {
                 prefix: convert_string_escape_chars(prefix).into(),
             },
             RuntimeCheck::EmptyList => return WasmOp::AListIsEmpty(value),
-            RuntimeCheck::NonEmptyList { .. } => return WasmOp::ABinOp {
-                kind: ABinOpKind::Eq,
-                left: Box::new(WasmOp::AListIsEmpty(value)),
-                right: Box::new(WasmOp::ABool(false)),
-            },
+            RuntimeCheck::NonEmptyList { .. } => return not(WasmOp::AListIsEmpty(value)),
             _ => return WasmOp::NotImplemented,
         };
         WasmOp::ABinOp { kind: ABinOpKind::Eq, left: value, right: Box::new(expected) }

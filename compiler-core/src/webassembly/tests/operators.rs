@@ -86,3 +86,17 @@ pub fn main() { 1 - 2 * 3 - 4 }
 "#
     );
 }
+
+#[test]
+fn negation() {
+    assert_wasm!(
+        r#"
+pub fn main(x: Int, y: Bool) {
+  echo -x
+  echo -{ x + 1 } * 2
+  echo !y
+  !{ y || x > 1 }
+}
+"#
+    );
+}

@@ -1,0 +1,16 @@
+---
+source: compiler-core/src/webassembly/tests/operators.rs
+expression: "\npub fn main(x: Int, y: Bool) {\n  echo -x\n  echo -{ x + 1 } * 2\n  echo !y\n  !{ y || x > 1 }\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main(x: Int, y: Bool) {
+  echo -x
+  echo -{ x + 1 } * 2
+  echo !y
+  !{ y || x > 1 }
+}
+
+
+----- COMPILED WASM
+(func $fn_main (param $arg_x Int) (param $arg_y Bool) (result Bool) (block $bl_1 (@echo (@bin_op sub_int (@a_const_int 0) (local.get $arg_x))) (@echo (@bin_op mult_int (@bin_op sub_int (@a_const_int 0) (block $bl_2 (@bin_op add_int (local.get $arg_x) (@a_const_int 1)))) (@a_const_int 2))) (@echo (@bin_op eq (local.get $arg_y) (@a_const_bool false))) (@bin_op eq (block $bl_3 (@bin_op or (local.get $arg_y) (@bin_op gt_int (local.get $arg_x) (@a_const_int 1)))) (@a_const_bool false))))
