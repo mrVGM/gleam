@@ -147,6 +147,12 @@ pub enum WasmOp {
         else_: Box<WasmOp>,
     },
     BreakIf(usize),
+    /// Results in the value of one branch, and runs only that one.
+    AIf {
+        condition: Box<WasmOp>,
+        then: Box<WasmOp>,
+        else_: Box<WasmOp>,
+    },
 
     Function {
         name: String,
@@ -341,6 +347,12 @@ impl<'a> Documentable<'a> for WasmOp {
                         }
                         WasmOp::If { id: _, then, else_ } => {
                             stack.push(Item::ToAssemble(wasm_op));
+                            stack.push(Item::ToProcess(then));
+                            stack.push(Item::ToProcess(else_));
+                        }
+                        WasmOp::AIf { condition, then, else_ } => {
+                            stack.push(Item::ToAssemble(wasm_op));
+                            stack.push(Item::ToProcess(condition));
                             stack.push(Item::ToProcess(then));
                             stack.push(Item::ToProcess(else_));
                         }
@@ -559,6 +571,22 @@ impl<'a> Documentable<'a> for WasmOp {
                                 Document::eco_string(")".into()),
                             );
                             computed.push(doc);
+                        }
+                        WasmOp::AIf { .. } => {
+                            let condition = computed.pop().expect("condition should already be printed");
+                            let then = computed.pop().expect("then branch should already be printed");
+                            let else_ = computed.pop().expect("else branch should already be printed");
+
+                            let doc = docvec![
+                                break_("", " "),
+                                condition,
+                                break_("", " "),
+                                then.surround("(then ", ")"),
+                                break_("", " "),
+                                else_.surround("(else ", ")"),
+                            ];
+                            let doc = docvec![doc.nest(1), break_("", "")];
+                            computed.push(doc.surround("(@if", ")"));
                         }
                         WasmOp::If { id, then: _, else_: _ } => {
                             let then = computed.pop().expect("@@@ Should be able to unwrap it!");
