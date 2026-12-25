@@ -1,0 +1,19 @@
+---
+source: compiler-core/src/webassembly/tests/closures.rs
+expression: "\npub fn main(a: Int) {\n  let x = 1\n  let f = fn(a: Int) {\n    let y = x\n    let x = a\n    x + y\n  }\n  f(a) + x\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main(a: Int) {
+  let x = 1
+  let f = fn(a: Int) {
+    let y = x
+    let x = a
+    x + y
+  }
+  f(a) + x
+}
+
+
+----- COMPILED WASM
+(func $fn_main (param $arg_a Int) (result Int) (block $bl_1 (@local_set $l_x (@a_const_int 1)) (@local_set $l_f (@closure (@captures $l_x) (param $arg_a Int) (result Int) (block $bl_2 (@local_set $l_y (local.get $l_x)) (@local_set $l_x$1 (local.get $arg_a)) (@bin_op add_int (local.get $l_x$1) (local.get $l_y))))) (@bin_op add_int (@call_value (local.get $l_f) (local.get $arg_a)) (local.get $l_x))))

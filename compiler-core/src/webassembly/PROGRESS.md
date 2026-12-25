@@ -16,6 +16,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - List literals, also with a tail: `[1, 2, ..rest]`
 - Calls of functions of the same module, also with labelled arguments
 - Functions of the module as values, and calls of functions held in values
+- Anonymous functions, including the variables they capture, and function captures
 - Module constants holding literals, functions, lists or other constants
 
 ## Tour lessons used
@@ -30,6 +31,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Constants: module constants.
 - Functions: calls. This also covers Labelled arguments and Label shorthand syntax.
 - Higher order functions: functions as values.
+- Anonymous functions: closures. This also covers Function captures.
 
 ## Design decisions
 
@@ -57,8 +59,13 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - `Call` names a function of the module. Labels need nothing here, because the type
   checker already puts the arguments in the order of the parameters.
 - `CallValue` calls a function held in a value. It is separate from `Call` because
-  a direct call is cheaper, and a value may later hold a closure with captured
+  a direct call is cheaper, and a value may hold a closure with captured
   variables. How a function value is stored is left open.
+- `Closure` stays in the tree where the function is written and lists the locals it
+  captures. Generating WAT has to move the body to a function of its own. A
+  function between a variable and its use captures it too, to pass it on.
+- Blocks and variables of anonymous functions are numbered together with those of
+  the function around them, so a captured variable keeps its name in the body.
 - Operands are lowered left to right, so numbering follows the source.
 - Shadowing variables get a number, `$l_x` then `$l_x$1`, because they can have
   different types and the old value may still be needed. Arguments are read as

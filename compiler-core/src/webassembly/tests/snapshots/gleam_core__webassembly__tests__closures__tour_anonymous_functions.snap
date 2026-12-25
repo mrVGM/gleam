@@ -1,0 +1,29 @@
+---
+source: compiler-core/src/webassembly/tests/closures.rs
+expression: "\npub fn main() {\n  // Assign an anonymous function to a variable\n  let add_one = fn(a) { a + 1 }\n  echo twice(1, add_one)\n\n  // Pass an anonymous function as an argument\n  echo twice(1, fn(a) { a * 2 })\n\n  let secret_number = 42\n  // This anonymous function always returns 42\n  let secret = fn() { secret_number }\n  echo secret()\n}\n\nfn twice(argument: Int, my_function: fn(Int) -> Int) -> Int {\n  my_function(my_function(argument))\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  // Assign an anonymous function to a variable
+  let add_one = fn(a) { a + 1 }
+  echo twice(1, add_one)
+
+  // Pass an anonymous function as an argument
+  echo twice(1, fn(a) { a * 2 })
+
+  let secret_number = 42
+  // This anonymous function always returns 42
+  let secret = fn() { secret_number }
+  echo secret()
+}
+
+fn twice(argument: Int, my_function: fn(Int) -> Int) -> Int {
+  my_function(my_function(argument))
+}
+
+
+----- COMPILED WASM
+(func $fn_twice (param $arg_argument Int) (param $arg_my_function Function) (result Int) (block $bl_1 (@call_value (local.get $arg_my_function) (@call_value (local.get $arg_my_function) (local.get $arg_argument)))))
+
+(func $fn_main (result Int) (block $bl_1 (@local_set $l_add_one (@closure (param $arg_a Int) (result Int) (block $bl_2 (@bin_op add_int (local.get $arg_a) (@a_const_int 1))))) (@echo (call $fn_twice (@a_const_int 1) (local.get $l_add_one))) (@echo (call $fn_twice (@a_const_int 1) (@closure (param $arg_a Int) (result Int) (block $bl_3 (@bin_op mult_int (local.get $arg_a) (@a_const_int 2)))))) (@local_set $l_secret_number (@a_const_int 42)) (@local_set $l_secret (@closure (@captures $l_secret_number) (result Int) (block $bl_4 (local.get $l_secret_number)))) (@echo (@call_value (local.get $l_secret)))))

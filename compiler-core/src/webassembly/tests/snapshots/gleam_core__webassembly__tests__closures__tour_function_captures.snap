@@ -1,0 +1,24 @@
+---
+source: compiler-core/src/webassembly/tests/closures.rs
+expression: "\npub fn main() {\n  // These two statements are equivalent\n  let add_one_v1 = fn(x) { add(1, x) }\n  let add_one_v2 = add(1, _)\n\n  echo add_one_v1(10)\n  echo add_one_v2(10)\n}\n\nfn add(a: Int, b: Int) -> Int {\n  a + b\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  // These two statements are equivalent
+  let add_one_v1 = fn(x) { add(1, x) }
+  let add_one_v2 = add(1, _)
+
+  echo add_one_v1(10)
+  echo add_one_v2(10)
+}
+
+fn add(a: Int, b: Int) -> Int {
+  a + b
+}
+
+
+----- COMPILED WASM
+(func $fn_add (param $arg_a Int) (param $arg_b Int) (result Int) (block $bl_1 (@bin_op add_int (local.get $arg_a) (local.get $arg_b))))
+
+(func $fn_main (result Int) (block $bl_1 (@local_set $l_add_one_v1 (@closure (param $arg_x Int) (result Int) (block $bl_2 (call $fn_add (@a_const_int 1) (local.get $arg_x))))) (@local_set $l_add_one_v2 (@closure (param $arg__capture Int) (result Int) (block $bl_3 (call $fn_add (@a_const_int 1) (local.get $arg__capture))))) (@echo (@call_value (local.get $l_add_one_v1) (@a_const_int 10))) (@echo (@call_value (local.get $l_add_one_v2) (@a_const_int 10)))))
