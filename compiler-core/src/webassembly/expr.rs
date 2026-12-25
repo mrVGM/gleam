@@ -339,6 +339,9 @@ fn pipeline_to_op<'a>(
 /// start with an underscore, so it can't clash with them.
 const SUBJECT_VARIABLE: &str = "_subject";
 
+/// Names the variables that hold a part of a subject, such as the rest of a string.
+const PART_VARIABLE: &str = "_part";
+
 /// Follows the decision tree that the compiler made from the patterns.
 struct CaseLowering<'a> {
     clauses: &'a [TypedClause],
@@ -369,7 +372,7 @@ fn case_to_op(
         };
         let _ = locals.insert(variable.id, local);
     }
-    let case = CaseLowering { clauses, locals };
+    let mut case = CaseLowering { clauses, locals };
     ops.push(case.decision_to_op(&compiled_case.tree, scope, block_ids));
     scope.visible = visible_outside;
 
@@ -381,24 +384,24 @@ impl CaseLowering<'_> {
         self.locals.get(&variable.id).expect("a variable must be stored before it is matched on").clone()
     }
 
-    fn decision_to_op(&self, decision: &Decision, scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
+    fn decision_to_op(&mut self, decision: &Decision, scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
         match decision {
             Decision::Run { body } => self.body_to_op(body, scope, block_ids),
             Decision::Switch { var, choices, fallback, fallback_check } => {
-                if let FallbackCheck::RuntimeCheck { check } = fallback_check.as_ref()
-                    && !is_plain_value(check, var)
-                {
+                let last_check = match fallback_check.as_ref() {
+                    FallbackCheck::RuntimeCheck { check } => Some(check),
+                    FallbackCheck::InfiniteCatchAll | FallbackCheck::CatchAll { .. } => None,
+                };
+                if !choices.iter().map(|(check, _)| check).chain(last_check).all(|check| is_implemented(check, var)) {
                     return WasmOp::NotImplemented;
                 }
                 let mut branches = vec![];
                 for (check, decision) in choices {
-                    let Some(condition) = self.check_to_op(check, var) else {
-                        return WasmOp::NotImplemented;
-                    };
-                    branches.push((condition, self.decision_to_op(decision, scope, block_ids)));
+                    let condition = self.check_to_op(check, var);
+                    branches.push((condition, self.branch_to_op(Some(check), var, decision, scope, block_ids)));
                 }
                 // One of the patterns always matches, so the last one isn't checked.
-                let fallback = self.decision_to_op(fallback, scope, block_ids);
+                let fallback = self.branch_to_op(last_check, var, fallback, scope, block_ids);
                 branches.into_iter().rev().fold(fallback, |else_, (condition, then)| WasmOp::AIf {
                     condition: Box::new(condition),
                     then: Box::new(then),
@@ -411,11 +414,51 @@ impl CaseLowering<'_> {
         }
     }
 
-    /// Whether the variable passes the check, or `None` if that isn't implemented.
-    fn check_to_op(&self, check: &RuntimeCheck, variable: &Variable) -> Option<WasmOp> {
-        if !is_plain_value(check, variable) {
-            return None;
+    /// The rest of the tree after the variable passed the check. The parts of the
+    /// value that it uses are stored first.
+    fn branch_to_op(
+        &mut self,
+        check: Option<&RuntimeCheck>,
+        variable: &Variable,
+        decision: &Decision,
+        scope: &mut Scope,
+        block_ids: &mut BlockIds,
+    ) -> WasmOp {
+        let mut parts = check.map(|check| self.parts_of(check, variable)).unwrap_or_default();
+        parts.retain(|(part, _)| uses_variable(decision, part));
+        if parts.is_empty() {
+            return self.decision_to_op(decision, scope, block_ids);
         }
+
+        let id = block_ids.next();
+        let visible_outside = scope.visible.clone();
+        let mut ops = vec![];
+        for (part, value) in parts {
+            let local = scope.define(&PART_VARIABLE.into());
+            let _ = self.locals.insert(part.id, local.clone());
+            ops.push(WasmOp::LocalSet { local, value: Box::new(value) });
+        }
+        ops.push(self.decision_to_op(decision, scope, block_ids));
+        scope.visible = visible_outside;
+
+        WasmOp::Block { id, ops }
+    }
+
+    /// The parts that a value is known to have once it passed the check, and how
+    /// to get them.
+    fn parts_of<'c>(&self, check: &'c RuntimeCheck, variable: &Variable) -> Vec<(&'c Variable, WasmOp)> {
+        match check {
+            RuntimeCheck::StringPrefix { prefix, rest } => vec![(rest, WasmOp::AStringAfterPrefix {
+                string: Box::new(WasmOp::LocalGet(self.local(variable))),
+                prefix: convert_string_escape_chars(prefix).into(),
+            })],
+            _ => vec![],
+        }
+    }
+
+    /// Whether the variable passes the check.
+    fn check_to_op(&self, check: &RuntimeCheck, variable: &Variable) -> WasmOp {
+        let value = Box::new(WasmOp::LocalGet(self.local(variable)));
         let expected = match check {
             RuntimeCheck::Int { int_value } => WasmOp::AInt(to_int(int_value)),
             RuntimeCheck::Float { float_value } => WasmOp::AFloat(float_value.value()),
@@ -423,14 +466,14 @@ impl CaseLowering<'_> {
                 WasmOp::AConstString(convert_string_escape_chars(value).into())
             }
             // `True` is the first variant of `Bool`.
-            RuntimeCheck::Variant { index, .. } => WasmOp::ABool(*index == 0),
-            _ => return None,
+            RuntimeCheck::Variant { index, .. } if variable.type_.is_bool() => WasmOp::ABool(*index == 0),
+            RuntimeCheck::StringPrefix { prefix, .. } => return WasmOp::AStringStartsWith {
+                string: value,
+                prefix: convert_string_escape_chars(prefix).into(),
+            },
+            _ => return WasmOp::NotImplemented,
         };
-        Some(WasmOp::ABinOp {
-            kind: ABinOpKind::Eq,
-            left: Box::new(WasmOp::LocalGet(self.local(variable))),
-            right: Box::new(expected),
-        })
+        WasmOp::ABinOp { kind: ABinOpKind::Eq, left: value, right: Box::new(expected) }
     }
 
     /// Stores the variables of the pattern and runs the code of the clause.
@@ -447,6 +490,10 @@ impl CaseLowering<'_> {
                 value: Box::new(WasmOp::LocalGet(self.local(variable))),
                 local: scope.define(name),
             },
+            BoundValue::LiteralString(value) => WasmOp::LocalSet {
+                value: Box::new(WasmOp::AConstString(convert_string_escape_chars(value).into())),
+                local: scope.define(name),
+            },
             _ => {
                 let _ = scope.define(name);
                 WasmOp::NotImplemented
@@ -459,12 +506,35 @@ impl CaseLowering<'_> {
     }
 }
 
-/// Whether the check compares with one value that holds no others.
-fn is_plain_value(check: &RuntimeCheck, variable: &Variable) -> bool {
+fn is_implemented(check: &RuntimeCheck, variable: &Variable) -> bool {
     match check {
-        RuntimeCheck::Int { .. } | RuntimeCheck::Float { .. } | RuntimeCheck::String { .. } => true,
+        RuntimeCheck::Int { .. }
+        | RuntimeCheck::Float { .. }
+        | RuntimeCheck::String { .. }
+        | RuntimeCheck::StringPrefix { .. } => true,
         RuntimeCheck::Variant { .. } => variable.type_.is_bool() || variable.type_.is_nil(),
         _ => false,
+    }
+}
+
+/// Whether the decision checks the variable or binds it to a name.
+fn uses_variable(decision: &Decision, variable: &Variable) -> bool {
+    let is_bound_by = |body: &Body| body.bindings.iter().any(|(_, value)| match value {
+        BoundValue::Variable(bound) | BoundValue::BitArraySlice { bit_array: bound, .. } => bound.id == variable.id,
+        BoundValue::LiteralString(_) | BoundValue::LiteralInt(_) | BoundValue::LiteralFloat(_) => false,
+    });
+    match decision {
+        Decision::Run { body } => is_bound_by(body),
+        Decision::Guard { if_true, if_false, .. } => is_bound_by(if_true) || uses_variable(if_false, variable),
+        Decision::Switch { var, choices, fallback, fallback_check } => {
+            // Even without choices, the only possible check can have parts to get.
+            let is_read = !choices.is_empty()
+                || matches!(fallback_check.as_ref(), FallbackCheck::RuntimeCheck { .. });
+            (var.id == variable.id && is_read)
+                || choices.iter().any(|(_, decision)| uses_variable(decision, variable))
+                || uses_variable(fallback, variable)
+        }
+        Decision::Fail => false,
     }
 }
 
