@@ -11,6 +11,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - `echo` without a message
 - `let` with a variable name, and reading variables and arguments
 - `let` with a discard pattern, `_` or `_name`
+- Block expressions
 
 ## Tour lessons used
 
@@ -19,6 +20,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Strings: string escapes.
 - Bools: `True` and `False`.
 - Discard patterns: `let _x`. This also covers Type annotations.
+- Blocks: block expressions. Type aliases needed nothing new.
 
 ## Design decisions
 
@@ -33,6 +35,10 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   can end with a `let`.
 - `let _x = value` lowers to just the value, with no op of its own. The value
   still has to run, and is the result when the `let` comes last.
+- A block expression is a nested `Block`, even with a single statement. Variables
+  defined in it are not visible after it, but their numbers are not reused, since
+  all variables of a function share one set of locals.
+- Operands are lowered left to right, so numbering follows the source.
 - Shadowing variables get a number, `$l_x` then `$l_x$1`, because they can have
   different types and the old value may still be needed. Arguments are read as
   `$arg_x`.
@@ -55,4 +61,3 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   WAT needs both to declare locals.
 - All discarded arguments are named `$arg__`, which WAT would reject when there
   are several.
-- Block expressions (`{ 1 - 2 } * 3`) are not implemented.

@@ -1,0 +1,17 @@
+---
+source: compiler-core/src/webassembly/tests/blocks.rs
+expression: "\npub fn main(x: Int) {\n  let y = {\n    let x = x + 1\n    x * 2\n  }\n  x + y\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main(x: Int) {
+  let y = {
+    let x = x + 1
+    x * 2
+  }
+  x + y
+}
+
+
+----- COMPILED WASM
+(func $fn_main (param $arg_x Int) (result Int) (block $bl_1 (@local_set $l_y (block $bl_2 (@local_set $l_x (@bin_op add_int (local.get $arg_x) (@a_const_int 1))) (@bin_op mult_int (local.get $l_x) (@a_const_int 2)))) (@bin_op add_int (local.get $arg_x) (local.get $l_y))))

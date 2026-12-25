@@ -1,0 +1,22 @@
+---
+source: compiler-core/src/webassembly/tests/blocks.rs
+expression: "\npub fn main() {\n  let fahrenheit = {\n    let degrees = 64\n    degrees\n  }\n  // echo degrees\n  //      ^^^^^^^ This will not compile\n\n  // Changing order of evaluation\n  let celsius = { fahrenheit - 32 } * 5 / 9\n  echo celsius\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  let fahrenheit = {
+    let degrees = 64
+    degrees
+  }
+  // echo degrees
+  //      ^^^^^^^ This will not compile
+
+  // Changing order of evaluation
+  let celsius = { fahrenheit - 32 } * 5 / 9
+  echo celsius
+}
+
+
+----- COMPILED WASM
+(func $fn_main (result Int) (block $bl_1 (@local_set $l_fahrenheit (block $bl_2 (@local_set $l_degrees (@a_const_int 64)) (local.get $l_degrees))) (@local_set $l_celsius (@bin_op div_int (@bin_op mult_int (block $bl_3 (@bin_op sub_int (local.get $l_fahrenheit) (@a_const_int 32))) (@a_const_int 5)) (@a_const_int 9))) (@echo (local.get $l_celsius))))
