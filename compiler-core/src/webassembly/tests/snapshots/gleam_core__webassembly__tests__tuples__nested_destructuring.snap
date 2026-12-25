@@ -1,0 +1,19 @@
+---
+source: compiler-core/src/webassembly/tests/tuples.rs
+expression: "\npub fn main(x: Int) {\n  let #(#(a, _), b) as all = #(#(x, 1), 2)\n  let x = {\n    let #(x, _) = all\n    x\n  }\n  let #(c, _) = x\n  a + b + c\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main(x: Int) {
+  let #(#(a, _), b) as all = #(#(x, 1), 2)
+  let x = {
+    let #(x, _) = all
+    x
+  }
+  let #(c, _) = x
+  a + b + c
+}
+
+
+----- COMPILED WASM
+(func $fn_main (param $arg_x Int) (result Int) (block $bl_1 (block $bl_2 (@local_set $l__subject (@tuple (@tuple (local.get $arg_x) (@a_const_int 1)) (@a_const_int 2))) (@local_set $l__part (@tuple_get (local.get $l__subject) 0)) (@local_set $l__part$1 (@tuple_get (local.get $l__subject) 1)) (@local_set $l__part$2 (@tuple_get (local.get $l__part) 0)) (@local_set $l_all (local.get $l__subject)) (@local_set $l_b (local.get $l__part$1)) (@local_set $l_a (local.get $l__part$2)) (local.get $l__subject)) (@local_set $l_x$1 (block $bl_3 (block $bl_4 (@local_set $l__part$3 (@tuple_get (local.get $l_all) 0)) (@local_set $l_x (local.get $l__part$3)) (local.get $l_all)) (local.get $l_x))) (block $bl_5 (@local_set $l__part$4 (@tuple_get (local.get $l_x$1) 0)) (@local_set $l_c (local.get $l__part$4)) (local.get $l_x$1)) (@bin_op add_int (@bin_op add_int (local.get $l_a) (local.get $l_b)) (local.get $l_c))))

@@ -1,0 +1,18 @@
+---
+source: compiler-core/src/webassembly/tests/tuples.rs
+expression: "\npub fn main() {\n  let triple = #(1, 2.2, \"three\")\n  echo triple\n\n  let #(a, _, _) = triple\n  echo a\n  echo triple.1\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  let triple = #(1, 2.2, "three")
+  echo triple
+
+  let #(a, _, _) = triple
+  echo a
+  echo triple.1
+}
+
+
+----- COMPILED WASM
+(func $fn_main (result Float) (block $bl_1 (@local_set $l_triple (@tuple (@a_const_int 1) (@a_const_float 2.2) (@a_const_string "three"))) (@echo (local.get $l_triple)) (block $bl_2 (@local_set $l__part (@tuple_get (local.get $l_triple) 0)) (@local_set $l_a (local.get $l__part)) (local.get $l_triple)) (@echo (local.get $l_a)) (@echo (@tuple_get (local.get $l_triple) 1))))

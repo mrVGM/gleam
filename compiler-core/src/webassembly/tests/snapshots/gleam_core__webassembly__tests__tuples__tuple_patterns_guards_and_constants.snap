@@ -1,0 +1,21 @@
+---
+source: compiler-core/src/webassembly/tests/tuples.rs
+expression: "\nconst origin = #(0, 0)\n\npub fn main(point: #(Int, Int)) -> #(Int, Int) {\n  case point {\n    #(0, y) -> #(y, 0)\n    #(_, _) as p if p.0 > origin.1 && p.1 == 1 -> p\n    _ -> origin\n  }\n}\n"
+---
+----- SOURCE CODE
+
+const origin = #(0, 0)
+
+pub fn main(point: #(Int, Int)) -> #(Int, Int) {
+  case point {
+    #(0, y) -> #(y, 0)
+    #(_, _) as p if p.0 > origin.1 && p.1 == 1 -> p
+    _ -> origin
+  }
+}
+
+
+----- COMPILED WASM
+(global $c_origin Tuple (@tuple (@a_const_int 0) (@a_const_int 0)))
+
+(func $fn_main (param $arg_point Tuple) (result Tuple) (block $bl_1 (block $bl_2 (block $bl_3 (@local_set $l__part (@tuple_get (local.get $arg_point) 0)) (@local_set $l__part$1 (@tuple_get (local.get $arg_point) 1)) (@if (@bin_op eq (local.get $l__part) (@a_const_int 0)) (then (block $bl_4 (@local_set $l_y (local.get $l__part$1)) (@tuple (local.get $l_y) (@a_const_int 0)))) (else (block $bl_5 (@local_set $l_p (local.get $arg_point)) (@if (@bin_op and (@bin_op gt_int (@tuple_get (local.get $l_p) 0) (@tuple_get (@tuple (@a_const_int 0) (@a_const_int 0)) 1)) (@bin_op eq (@tuple_get (local.get $l_p) 1) (@a_const_int 1))) (then (local.get $l_p)) (else (global.get $c_origin))))))))))
