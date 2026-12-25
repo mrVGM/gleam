@@ -129,6 +129,17 @@ pub enum WasmOp {
         right: Box<WasmOp>,
     },
 
+    /// Whether the string starts with the prefix.
+    AStringStartsWith {
+        string: Box<WasmOp>,
+        prefix: String,
+    },
+    /// What follows the prefix in a string that is known to start with it.
+    AStringAfterPrefix {
+        string: Box<WasmOp>,
+        prefix: String,
+    },
+
     /// Prints the value for debugging, and results in that same value.
     AEcho {
         value: Box<WasmOp>,
@@ -328,6 +339,11 @@ impl<'a> Documentable<'a> for WasmOp {
                             stack.push(Item::ToAssemble(wasm_op));
                             stack.push(Item::ToProcess(left));
                             stack.push(Item::ToProcess(right));
+                        }
+                        WasmOp::AStringStartsWith { string, .. }
+                        | WasmOp::AStringAfterPrefix { string, .. } => {
+                            stack.push(Item::ToAssemble(wasm_op));
+                            stack.push(Item::ToProcess(string));
                         }
                         WasmOp::AEcho { value } => {
                             stack.push(Item::ToAssemble(wasm_op));
@@ -559,6 +575,23 @@ impl<'a> Documentable<'a> for WasmOp {
                                 Document::eco_string(format!["(global $c_{name}"].into()),
                                 ")",
                             ));
+                        }
+                        WasmOp::AStringStartsWith { string: _, prefix }
+                        | WasmOp::AStringAfterPrefix { string: _, prefix } => {
+                            let string = computed.pop().expect("string should already be printed");
+                            let name = match wasm_op {
+                                WasmOp::AStringStartsWith { .. } => "(@string_starts_with",
+                                _ => "(@string_after_prefix",
+                            };
+
+                            let doc = docvec![
+                                break_("", " "),
+                                string,
+                                break_("", " "),
+                                Document::eco_string(quoted(prefix).into()),
+                            ];
+                            let doc = docvec![doc.nest(1), break_("", "")];
+                            computed.push(doc.surround(name, ")"));
                         }
                         WasmOp::AEcho { value: _ } => {
                             let value = computed.pop().expect("@@@ Should be able to unwrap it!");
