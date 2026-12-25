@@ -1,0 +1,14 @@
+---
+source: compiler-core/src/webassembly/tests/let_assert.rs
+expression: "\npub fn main() {\n  let assert Error(e) = Ok(10)\n  e\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  let assert Error(e) = Ok(10)
+  e
+}
+
+
+----- COMPILED WASM
+(func $fn_main (result Generic) (block $bl_1 (block $bl_2 (@local_set $l__subject (@record Ok 0 (@a_const_int 10))) (@panic let_assert (@a_const_string "Pattern match failed, no pattern matched the value."))) (local.get $l_e)))

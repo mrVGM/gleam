@@ -25,6 +25,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Bit array expressions
 - `use`
 - `todo` and `panic`
+- `let assert`
 - Records of custom types, with field access and updates, and constructors as
   functions
 - `let` with a pattern that always matches, such as `#(a, b)`
@@ -56,6 +57,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Custom types: records. This also covers Records, Record accessors, Record pattern
   matching, Record updates, Generic custom types and Results.
 - Bit arrays: bit array expressions.
+- Let assert: let assert.
 - Todo: todo and panic. This also covers Panic.
 - Use: use expressions. Opaque types needed nothing new.
 - Guards: guards. No lesson uses `!x` and `-x`, which were added along with them.
@@ -120,6 +122,9 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - A constructor used as a function lowers to a `Closure` that makes the record.
 - `APanic` always holds a message, with the same defaults as JavaScript. `Trap` stays
   for code that the type checker proved can't run.
+- A `let` has one pattern, so its checks run one after the other instead of nesting.
+  Each check of a `let assert` has its own `APanic`, which repeats the message in the
+  code, but at most one of them runs.
 - The segments of a bit array hold their size in bits, with the unit and the
   default size already applied.
 - `!x` lowers to `x == False` and `-x` to `0 - x`, so they need no ops.
@@ -151,7 +156,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   error.
 - `echo` with a message (`echo x as "..."`) is not implemented. `AEcho` also lacks
   the source location that the other targets print.
-- `let assert` is not implemented.
+- A failed `let assert` doesn't report the value that didn't match.
 - Variables don't record their type, and functions don't list their variables.
   WAT needs both to declare locals.
 - All discarded arguments are named `$arg__`, which WAT would reject when there

@@ -1,0 +1,14 @@
+---
+source: compiler-core/src/webassembly/tests/let_assert.rs
+expression: "\npub fn main(x: Result(#(Int, List(String)), Nil)) {\n  let assert Ok(#(1, [\"a\" <> rest, _])) = x\n  rest\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main(x: Result(#(Int, List(String)), Nil)) {
+  let assert Ok(#(1, ["a" <> rest, _])) = x
+  rest
+}
+
+
+----- COMPILED WASM
+(func $fn_main (param $arg_x Record) (result String) (block $bl_1 (block $bl_2 (@if (@record_is_variant (local.get $arg_x) Ok 0) (then nop) (else (@panic let_assert (@a_const_string "Pattern match failed, no pattern matched the value.")))) (@local_set $l__part (@record_get (local.get $arg_x) 0)) (@local_set $l__part$1 (@tuple_get (local.get $l__part) 0)) (@local_set $l__part$2 (@tuple_get (local.get $l__part) 1)) (@if (@bin_op eq (@list_is_empty (local.get $l__part$2)) (@a_const_bool false)) (then nop) (else (@panic let_assert (@a_const_string "Pattern match failed, no pattern matched the value.")))) (@local_set $l__part$3 (@list_first (local.get $l__part$2))) (@local_set $l__part$4 (@list_rest (local.get $l__part$2))) (@if (@bin_op eq (@list_is_empty (local.get $l__part$4)) (@a_const_bool false)) (then nop) (else (@panic let_assert (@a_const_string "Pattern match failed, no pattern matched the value.")))) (@local_set $l__part$5 (@list_rest (local.get $l__part$4))) (@if (@list_is_empty (local.get $l__part$5)) (then nop) (else (@panic let_assert (@a_const_string "Pattern match failed, no pattern matched the value.")))) (@if (@bin_op eq (local.get $l__part$1) (@a_const_int 1)) (then nop) (else (@panic let_assert (@a_const_string "Pattern match failed, no pattern matched the value.")))) (@if (@string_starts_with (local.get $l__part$3) "a") (then nop) (else (@panic let_assert (@a_const_string "Pattern match failed, no pattern matched the value.")))) (@local_set $l__part$6 (@string_after_prefix (local.get $l__part$3) "a")) (@local_set $l_rest (local.get $l__part$6)) (local.get $arg_x)) (local.get $l_rest)))

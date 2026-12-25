@@ -1,0 +1,19 @@
+---
+source: compiler-core/src/webassembly/tests/let_assert.rs
+expression: "\npub fn main(x: Result(Int, String), y: Bool, z: List(Int)) {\n  let assert Error(e) = x as { \"not \" <> \"an error\" }\n  let assert False = y\n  let assert [] = z\n  let assert \"b\" as b = e\n  let assert 5 = 5\n  let assert whole = b\n  whole\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main(x: Result(Int, String), y: Bool, z: List(Int)) {
+  let assert Error(e) = x as { "not " <> "an error" }
+  let assert False = y
+  let assert [] = z
+  let assert "b" as b = e
+  let assert 5 = 5
+  let assert whole = b
+  whole
+}
+
+
+----- COMPILED WASM
+(func $fn_main (param $arg_x Record) (param $arg_y Bool) (param $arg_z List) (result String) (block $bl_1 (block $bl_2 (@if (@record_is_variant (local.get $arg_x) Error 1) (then nop) (else (@panic let_assert (block $bl_3 (@bin_op concatenate (@a_const_string "not ") (@a_const_string "an error")))))) (@local_set $l__part (@record_get (local.get $arg_x) 0)) (@local_set $l_e (local.get $l__part)) (local.get $arg_x)) (block $bl_4 (@if (@bin_op eq (local.get $arg_y) (@a_const_bool false)) (then nop) (else (@panic let_assert (@a_const_string "Pattern match failed, no pattern matched the value.")))) (local.get $arg_y)) (block $bl_5 (@if (@list_is_empty (local.get $arg_z)) (then nop) (else (@panic let_assert (@a_const_string "Pattern match failed, no pattern matched the value.")))) (local.get $arg_z)) (block $bl_6 (@if (@bin_op eq (local.get $l_e) (@a_const_string "b")) (then nop) (else (@panic let_assert (@a_const_string "Pattern match failed, no pattern matched the value.")))) (@local_set $l_b (local.get $l_e)) (local.get $l_e)) (block $bl_7 (@local_set $l__subject (@a_const_int 5)) (@if (@bin_op eq (local.get $l__subject) (@a_const_int 5)) (then nop) (else (@panic let_assert (@a_const_string "Pattern match failed, no pattern matched the value.")))) (local.get $l__subject)) (@local_set $l_whole (local.get $l_b)) (local.get $l_whole)))

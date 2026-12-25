@@ -24,6 +24,7 @@ mod echo;
 mod function_values;
 mod functions;
 mod guards;
+mod let_assert;
 mod list_patterns;
 mod lists;
 mod generics;

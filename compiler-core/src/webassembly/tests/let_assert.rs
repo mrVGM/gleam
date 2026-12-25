@@ -1,0 +1,65 @@
+use crate::webassembly::tests::assert_wasm;
+
+// https://tour.gleam.run/advanced-features/let-assert/
+#[test]
+fn tour_let_assert() {
+    assert_wasm!(
+        r#"
+pub fn main() {
+  let a = unsafely_get_first_element([123])
+  echo a
+
+  let b = unsafely_get_first_element([])
+  echo b
+}
+
+pub fn unsafely_get_first_element(items: List(a)) -> a {
+  // This will panic if the list is empty.
+  // A regular `let` would not permit this partial pattern
+  let assert [first, ..] = items as "List should not be empty"
+  first
+}
+"#
+    );
+}
+
+#[test]
+fn nested_patterns() {
+    assert_wasm!(
+        r#"
+pub fn main(x: Result(#(Int, List(String)), Nil)) {
+  let assert Ok(#(1, ["a" <> rest, _])) = x
+  rest
+}
+"#
+    );
+}
+
+#[test]
+fn last_variants_and_literals() {
+    assert_wasm!(
+        r#"
+pub fn main(x: Result(Int, String), y: Bool, z: List(Int)) {
+  let assert Error(e) = x as { "not " <> "an error" }
+  let assert False = y
+  let assert [] = z
+  let assert "b" as b = e
+  let assert 5 = 5
+  let assert whole = b
+  whole
+}
+"#
+    );
+}
+
+#[test]
+fn pattern_that_never_matches() {
+    assert_wasm!(
+        r#"
+pub fn main() {
+  let assert Error(e) = Ok(10)
+  e
+}
+"#
+    );
+}
