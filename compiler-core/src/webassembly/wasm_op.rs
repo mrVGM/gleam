@@ -154,6 +154,12 @@ pub enum WasmOp {
         body: Box<WasmOp>,
     },
 
+    /// Calls a function of the module by name. The arguments run in order.
+    Call {
+        function: String,
+        arguments: Vec<WasmOp>,
+    },
+
     /// A constant of the module. It is evaluated only once.
     Constant {
         name: String,
@@ -312,6 +318,10 @@ impl<'a> Documentable<'a> for WasmOp {
                             stack.push(Item::ToAssemble(wasm_op));
                             stack.push(Item::ToProcess(body));
                         }
+                        WasmOp::Call { function: _, arguments } => {
+                            stack.push(Item::ToAssemble(wasm_op));
+                            stack.extend(arguments.iter().map(Item::ToProcess));
+                        }
                         WasmOp::Constant { value, .. } => {
                             stack.push(Item::ToAssemble(wasm_op));
                             stack.push(Item::ToProcess(value));
@@ -428,6 +438,19 @@ impl<'a> Documentable<'a> for WasmOp {
                             let doc = docvec![items].nest(1);
                             let doc = docvec![doc, break_("", "")];
                             computed.push(doc.surround("(@list", ")"));
+                        }
+                        WasmOp::Call { function, arguments } => {
+                            let mut items = vec![];
+                            for _ in arguments {
+                                items.push(break_("", " "));
+                                items.push(computed.pop().expect("argument should already be printed"));
+                            }
+
+                            let doc = docvec![docvec![items].nest(1), break_("", "")];
+                            computed.push(doc.surround(
+                                Document::eco_string(format!["(call $fn_{function}"].into()),
+                                ")",
+                            ));
                         }
                         WasmOp::Constant { name, type_, value: _ } => {
                             let value = computed.pop().expect("constant value should already be printed");
