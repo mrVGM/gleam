@@ -107,6 +107,8 @@ fn wasm_value_type_of(type_: &Type) -> WasmValueType {
         todo!("BitArray not yet supported")
     } else if type_.fn_types().is_some() {
         WasmValueType::Function
+    } else if type_.tuple_types().is_some() {
+        WasmValueType::Tuple
     } else if type_.is_variable() {
         WasmValueType::Generic
     } else {
@@ -231,6 +233,15 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                     stack.push(Item::ToAssemble(expr));
                     stack.push(Item::ToProcess(value));
                 }
+                TypedExpr::Tuple { elements, .. } => {
+                    // Pushed in reverse, so that they are processed in source order.
+                    stack.push(Item::ToAssemble(expr));
+                    stack.extend(elements.iter().rev().map(Item::ToProcess));
+                }
+                TypedExpr::TupleIndex { tuple, .. } => {
+                    stack.push(Item::ToAssemble(expr));
+                    stack.push(Item::ToProcess(tuple));
+                }
                 TypedExpr::Fn { arguments, body, type_, .. } => {
                     computed.push(closure_to_op(arguments, body, type_, scope, block_ids));
                 }
@@ -279,6 +290,14 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                         left: Box::new(left),
                         right: Box::new(right),
                     });
+                }
+                TypedExpr::Tuple { elements, .. } => {
+                    let elements = computed.split_off(computed.len() - elements.len());
+                    computed.push(WasmOp::ATuple(elements));
+                }
+                TypedExpr::TupleIndex { index, .. } => {
+                    let tuple = computed.pop().expect("tuple should already be computed");
+                    computed.push(WasmOp::ATupleGet { tuple: Box::new(tuple), index: *index });
                 }
                 TypedExpr::NegateBool { .. } => {
                     let value = computed.pop().expect("negated value should already be computed");
@@ -498,6 +517,9 @@ impl CaseLowering<'_> {
     fn parts_of<'c>(&self, check: &'c RuntimeCheck, variable: &Variable) -> Vec<(&'c Variable, WasmOp)> {
         let value = || Box::new(WasmOp::LocalGet(self.local(variable)));
         match check {
+            RuntimeCheck::Tuple { elements, .. } => elements.iter().zip(0..)
+                .map(|(element, index)| (element, WasmOp::ATupleGet { tuple: value(), index }))
+                .collect(),
             RuntimeCheck::NonEmptyList { first, rest } => vec![
                 (first, WasmOp::AListFirst(value())),
                 (rest, WasmOp::AListRest(value())),
@@ -578,8 +600,11 @@ fn guard_to_op(guard: &TypedClauseGuard, scope: &mut Scope) -> WasmOp {
         ClauseGuard::Not { expression, .. } => not(guard_to_op(expression, scope)),
         ClauseGuard::Var { name, .. } => WasmOp::LocalGet(scope.get(name)),
         ClauseGuard::Constant(constant) => constant_value_to_op(constant),
-        ClauseGuard::TupleIndex { .. }
-        | ClauseGuard::FieldAccess { .. }
+        ClauseGuard::TupleIndex { tuple, index, .. } => WasmOp::ATupleGet {
+            tuple: Box::new(guard_to_op(tuple, scope)),
+            index: *index,
+        },
+        ClauseGuard::FieldAccess { .. }
         | ClauseGuard::ModuleSelect { .. }
         | ClauseGuard::Invalid { .. } => WasmOp::NotImplemented,
     }
@@ -591,6 +616,7 @@ fn is_implemented(check: &RuntimeCheck, variable: &Variable) -> bool {
         | RuntimeCheck::Float { .. }
         | RuntimeCheck::String { .. }
         | RuntimeCheck::StringPrefix { .. }
+        | RuntimeCheck::Tuple { .. }
         | RuntimeCheck::EmptyList
         | RuntimeCheck::NonEmptyList { .. } => true,
         RuntimeCheck::Variant { .. } => variable.type_.is_bool() || variable.type_.is_nil(),
@@ -680,6 +706,9 @@ fn constant_value_to_op(constant: &TypedConstant) -> WasmOp {
             elements: elements.iter().map(constant_value_to_op).collect(),
             tail: tail.as_ref().map(|tail| Box::new(constant_value_to_op(tail))),
         },
+        Constant::Tuple { elements, .. } => {
+            WasmOp::ATuple(elements.iter().map(constant_value_to_op).collect())
+        }
         Constant::StringConcatenation { left, right, .. } => WasmOp::ABinOp {
             kind: ABinOpKind::Concatenate,
             left: Box::new(constant_value_to_op(left)),
