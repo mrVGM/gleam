@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use ecow::EcoString;
 use num_bigint::BigInt;
 
-use crate::{ast::{BinOp, Function, Pattern, Statement, TypedAssignment, TypedExpr, TypedModule}, pretty::{Document, Documentable}, strings::convert_string_escape_chars, type_::{Type, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp}, wasm_value::WasmValueType}};
+use crate::{ast::{BinOp, Constant, Function, Pattern, Statement, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp}, wasm_value::WasmValueType}};
 
 /// Numbers the blocks of one function, starting from 1, so that the output for a
 /// function does not depend on what was compiled before it.
@@ -170,6 +170,9 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                     ValueConstructorVariant::Record { name, .. } if constructor.type_.is_bool() => {
                         WasmOp::ABool(name == "True")
                     }
+                    ValueConstructorVariant::ModuleConstant { name, .. } => {
+                        WasmOp::ConstantGet(name.to_string())
+                    }
                     _ => WasmOp::NotImplemented,
                 }),
                 TypedExpr::Block { statements, .. } => {
@@ -255,19 +258,50 @@ fn function_to_op(func: &Function<Arc<Type>, TypedExpr>) -> WasmOp {
     }
 }
 
-/// The `WasmOp` tree of every function in the module, separated by blank lines.
-pub fn module_to_string(module: &TypedModule) -> String {
-    module
-        .definitions
-        .functions
-        .iter()
-        .map(|function| function_to_doc(function).to_pretty_string(80))
-        .collect::<Vec<_>>()
-        .join("\n\n")
+fn constant_value_to_op(constant: &TypedConstant) -> WasmOp {
+    match constant {
+        Constant::Int { int_value, .. } => WasmOp::AInt(to_int(int_value)),
+        Constant::Float { float_value, .. } => WasmOp::AFloat(float_value.value()),
+        Constant::String { value, .. } => {
+            WasmOp::AConstString(convert_string_escape_chars(value).into())
+        }
+        Constant::List { elements, tail, .. } => WasmOp::AList {
+            elements: elements.iter().map(constant_value_to_op).collect(),
+            tail: tail.as_ref().map(|tail| Box::new(constant_value_to_op(tail))),
+        },
+        Constant::StringConcatenation { left, right, .. } => WasmOp::ABinOp {
+            kind: ABinOpKind::Concatenate,
+            left: Box::new(constant_value_to_op(left)),
+            right: Box::new(constant_value_to_op(right)),
+        },
+        Constant::Record { name, type_, .. } if type_.is_bool() => WasmOp::ABool(name == "True"),
+        Constant::Var { constructor: Some(constructor), .. } => match &constructor.variant {
+            ValueConstructorVariant::ModuleConstant { name, .. } => {
+                WasmOp::ConstantGet(name.to_string())
+            }
+            _ => WasmOp::NotImplemented,
+        },
+        _ => WasmOp::NotImplemented,
+    }
 }
 
-fn function_to_doc<'a>(func: &Function<Arc<Type>, TypedExpr>) -> Document<'a> {
-    function_to_op(func)
-        .to_doc()
+fn constant_to_op(constant: &TypedModuleConstant) -> WasmOp {
+    WasmOp::Constant {
+        name: constant.name.to_string(),
+        type_: wasm_value_type_of(&constant.type_),
+        value: Box::new(constant_value_to_op(&constant.value)),
+    }
+}
+
+/// The `WasmOp` trees of the module, separated by blank lines: first every
+/// constant and then every function.
+pub fn module_to_string(module: &TypedModule) -> String {
+    let constants = module.definitions.constants.iter().map(constant_to_op);
+    let functions = module.definitions.functions.iter().map(function_to_op);
+    constants
+        .chain(functions)
+        .map(|op| op.to_doc().to_pretty_string(80))
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
