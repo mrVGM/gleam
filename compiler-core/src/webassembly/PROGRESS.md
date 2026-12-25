@@ -12,6 +12,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - `let` with a variable name, and reading variables and arguments
 - `let` with a discard pattern, `_` or `_name`
 - Block expressions
+- List literals, also with a tail: `[1, 2, ..rest]`
 
 ## Tour lessons used
 
@@ -21,6 +22,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Bools: `True` and `False`.
 - Discard patterns: `let _x`. This also covers Type annotations.
 - Blocks: block expressions. Type aliases needed nothing new.
+- Lists: list literals and prepending.
 
 ## Design decisions
 
@@ -38,6 +40,9 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - A block expression is a nested `Block`, even with a single statement. Variables
   defined in it are not visible after it, but their numbers are not reused, since
   all variables of a function share one set of locals.
+- `AList` holds all elements and an optional tail, instead of one op per prepended
+  element. The elements run left to right and then the tail, but a linked list is
+  built from its end, so generating WAT has to keep the order in which they run.
 - Operands are lowered left to right, so numbering follows the source.
 - Shadowing variables get a number, `$l_x` then `$l_x$1`, because they can have
   different types and the old value may still be needed. Arguments are read as

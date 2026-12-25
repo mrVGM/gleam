@@ -1,0 +1,46 @@
+use crate::webassembly::tests::assert_wasm;
+
+// https://tour.gleam.run/basics/lists/
+#[test]
+fn tour_lists() {
+    assert_wasm!(
+        r#"
+pub fn main() {
+  let ints = [1, 2, 3]
+
+  echo ints
+
+  // Immutably prepend
+  echo [-1, 0, ..ints]
+
+  // Uncomment this to see the error
+  // echo ["zero", ..ints]
+
+  // The original lists are unchanged
+  echo ints
+}
+"#
+    );
+}
+
+#[test]
+fn empty_list() {
+    assert_wasm!(
+        r#"
+pub fn main() -> List(Int) {
+  []
+}
+"#
+    );
+}
+
+#[test]
+fn nested_lists_and_compound_elements() {
+    assert_wasm!(
+        r#"
+pub fn main(x: Int) {
+  [[x + 1, { x * 2 }], [], [3, ..[4, 5]]]
+}
+"#
+    );
+}

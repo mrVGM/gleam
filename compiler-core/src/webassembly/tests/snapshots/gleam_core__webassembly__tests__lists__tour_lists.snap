@@ -1,0 +1,24 @@
+---
+source: compiler-core/src/webassembly/tests/lists.rs
+expression: "\npub fn main() {\n  let ints = [1, 2, 3]\n\n  echo ints\n\n  // Immutably prepend\n  echo [-1, 0, ..ints]\n\n  // Uncomment this to see the error\n  // echo [\"zero\", ..ints]\n\n  // The original lists are unchanged\n  echo ints\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  let ints = [1, 2, 3]
+
+  echo ints
+
+  // Immutably prepend
+  echo [-1, 0, ..ints]
+
+  // Uncomment this to see the error
+  // echo ["zero", ..ints]
+
+  // The original lists are unchanged
+  echo ints
+}
+
+
+----- COMPILED WASM
+(func $fn_main (result List) (block $bl_1 (@local_set $l_ints (@list (@a_const_int 1) (@a_const_int 2) (@a_const_int 3))) (@echo (local.get $l_ints)) (@echo (@list (@a_const_int -1) (@a_const_int 0) (@tail (local.get $l_ints)))) (@echo (local.get $l_ints))))
