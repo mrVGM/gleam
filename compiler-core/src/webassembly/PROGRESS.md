@@ -13,6 +13,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - `let` with a discard pattern, `_` or `_name`
 - Block expressions
 - List literals, also with a tail: `[1, 2, ..rest]`
+- Module constants holding any of the values above, including other constants
 
 ## Tour lessons used
 
@@ -23,6 +24,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Discard patterns: `let _x`. This also covers Type annotations.
 - Blocks: block expressions. Type aliases needed nothing new.
 - Lists: list literals and prepending.
+- Constants: module constants.
 
 ## Design decisions
 
@@ -43,6 +45,10 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - `AList` holds all elements and an optional tail, instead of one op per prepended
   element. The elements run left to right and then the tail, but a linked list is
   built from its end, so generating WAT has to keep the order in which they run.
+- Constants are module-level values, as in JavaScript, and not copied to where
+  they are used, as in Erlang. They come before the functions, each after the
+  constants it uses. WAT globals only allow simple initial values, so lists and
+  concatenations may have to be built when the module starts.
 - Operands are lowered left to right, so numbering follows the source.
 - Shadowing variables get a number, `$l_x` then `$l_x$1`, because they can have
   different types and the old value may still be needed. Arguments are read as
@@ -55,7 +61,9 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 ## Known gaps
 
 - Int literals must fit in 64 bits. Larger ones make the compiler panic.
-- BitArray and function types in signatures make the compiler panic.
+- BitArray and function types in signatures and constants make the compiler panic.
+- Constants holding tuples, records, bit arrays or functions are not implemented.
+- `ConstantGet` has only a name, so it can't refer to a constant of another module.
 - The `case` prototype in `webassembly.rs` does not use `WasmOp`. It is to be
   rewritten from scratch and deleted when the loop reaches `case`.
 - `echo` with a message (`echo x as "..."`) and as a pipeline step are not

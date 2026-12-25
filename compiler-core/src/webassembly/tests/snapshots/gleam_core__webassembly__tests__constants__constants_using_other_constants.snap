@@ -1,0 +1,27 @@
+---
+source: compiler-core/src/webassembly/tests/constants.rs
+expression: "\npub const greeting = \"Hello, \" <> name\n\npub const numbers = [0, ..rest]\n\nconst name = \"Joe\\n\"\n\nconst rest = [1, 2]\n\npub const enabled = True\n"
+---
+----- SOURCE CODE
+
+pub const greeting = "Hello, " <> name
+
+pub const numbers = [0, ..rest]
+
+const name = "Joe\n"
+
+const rest = [1, 2]
+
+pub const enabled = True
+
+
+----- COMPILED WASM
+(global $c_name String (@a_const_string "Joe\n"))
+
+(global $c_greeting String (@bin_op concatenate (@a_const_string "Hello, ") (global.get $c_name)))
+
+(global $c_rest List (@list (@a_const_int 1) (@a_const_int 2)))
+
+(global $c_numbers List (@list (@a_const_int 0) (@tail (global.get $c_rest))))
+
+(global $c_enabled Bool (@a_const_bool true))

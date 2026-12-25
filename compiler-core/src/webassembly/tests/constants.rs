@@ -1,0 +1,53 @@
+use crate::webassembly::tests::assert_wasm;
+
+// https://tour.gleam.run/basics/constants/
+#[test]
+fn tour_constants() {
+    assert_wasm!(
+        r#"
+const ints: List(Int) = [1, 2, 3]
+
+const floats = [1.1, 2.2, 3.3]
+
+pub fn main() {
+  echo ints
+  echo ints == [1, 2, 3]
+
+  echo floats
+  echo floats == [1.1, 2.2, 3.3]
+}
+"#
+    );
+}
+
+#[test]
+fn constants_using_other_constants() {
+    assert_wasm!(
+        r#"
+pub const greeting = "Hello, " <> name
+
+pub const numbers = [0, ..rest]
+
+const name = "Joe\n"
+
+const rest = [1, 2]
+
+pub const enabled = True
+"#
+    );
+}
+
+#[test]
+fn variable_shadowing_a_constant() {
+    assert_wasm!(
+        r#"
+const x = 1
+
+pub fn main() {
+  let y = x
+  let x = 2
+  x + y
+}
+"#
+    );
+}

@@ -1,0 +1,19 @@
+---
+source: compiler-core/src/webassembly/tests/constants.rs
+expression: "\nconst x = 1\n\npub fn main() {\n  let y = x\n  let x = 2\n  x + y\n}\n"
+---
+----- SOURCE CODE
+
+const x = 1
+
+pub fn main() {
+  let y = x
+  let x = 2
+  x + y
+}
+
+
+----- COMPILED WASM
+(global $c_x Int (@a_const_int 1))
+
+(func $fn_main (result Int) (block $bl_1 (@local_set $l_y (global.get $c_x)) (@local_set $l_x (@a_const_int 2)) (@bin_op add_int (local.get $l_x) (local.get $l_y))))

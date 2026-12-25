@@ -1,0 +1,25 @@
+---
+source: compiler-core/src/webassembly/tests/constants.rs
+expression: "\nconst ints: List(Int) = [1, 2, 3]\n\nconst floats = [1.1, 2.2, 3.3]\n\npub fn main() {\n  echo ints\n  echo ints == [1, 2, 3]\n\n  echo floats\n  echo floats == [1.1, 2.2, 3.3]\n}\n"
+---
+----- SOURCE CODE
+
+const ints: List(Int) = [1, 2, 3]
+
+const floats = [1.1, 2.2, 3.3]
+
+pub fn main() {
+  echo ints
+  echo ints == [1, 2, 3]
+
+  echo floats
+  echo floats == [1.1, 2.2, 3.3]
+}
+
+
+----- COMPILED WASM
+(global $c_floats List (@list (@a_const_float 1.1) (@a_const_float 2.2) (@a_const_float 3.3)))
+
+(global $c_ints List (@list (@a_const_int 1) (@a_const_int 2) (@a_const_int 3)))
+
+(func $fn_main (result Bool) (block $bl_1 (@echo (global.get $c_ints)) (@echo (@bin_op eq (global.get $c_ints) (@list (@a_const_int 1) (@a_const_int 2) (@a_const_int 3)))) (@echo (global.get $c_floats)) (@echo (@bin_op eq (global.get $c_floats) (@list (@a_const_float 1.1) (@a_const_float 2.2) (@a_const_float 3.3))))))
