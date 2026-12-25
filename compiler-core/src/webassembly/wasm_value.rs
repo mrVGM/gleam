@@ -10,11 +10,15 @@ pub enum WasmValueType {
     Record,
     Bool,
     Function,
+    /// The type is a type variable, so it is only known when running.
+    Generic,
 }
 
 impl WasmValueType {
-    pub fn get_value_type_id(&self) -> u8 {
-        match self {
+    /// `None` for a generic type, because the value it stands for has a type of
+    /// its own when running.
+    pub fn get_value_type_id(&self) -> Option<u8> {
+        let id = match self {
             WasmValueType::Nil => 0,
             WasmValueType::Int => 1,
             WasmValueType::Float => 2,
@@ -23,7 +27,9 @@ impl WasmValueType {
             WasmValueType::Record => 5,
             WasmValueType::Bool => 6,
             WasmValueType::Function => 7,
-        }
+            WasmValueType::Generic => return None,
+        };
+        Some(id)
     }
 }
 
@@ -38,6 +44,7 @@ impl<'a> Documentable<'a> for WasmValueType {
             WasmValueType::Record => "Record",
             WasmValueType::Bool => "Bool",
             WasmValueType::Function => "Function",
+            WasmValueType::Generic => "Generic",
         }
         .to_doc()
     }
