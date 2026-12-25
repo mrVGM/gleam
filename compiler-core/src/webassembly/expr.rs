@@ -93,6 +93,9 @@ fn assignment_to_op(assignment: &TypedAssignment, scope: &mut Scope) -> WasmOp {
             let value = Box::new(expression_to_op(&assignment.value, scope));
             WasmOp::LocalSet { local: scope.define(name), value }
         }
+        // There is no variable to store, but the value can have side effects and
+        // is the result when the `let` ends a block.
+        Pattern::Discard { .. } => expression_to_op(&assignment.value, scope),
         _ => WasmOp::NotImplemented,
     }
 }
