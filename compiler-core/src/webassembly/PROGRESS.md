@@ -10,6 +10,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Binary operators
 - `echo` without a message
 - `let` with a variable name, and reading variables and arguments
+- `let` with a discard pattern, `_` or `_name`
 
 ## Tour lessons used
 
@@ -17,6 +18,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Floats: local variables. This also covers Assignments.
 - Strings: string escapes.
 - Bools: `True` and `False`.
+- Discard patterns: `let _x`. This also covers Type annotations.
 
 ## Design decisions
 
@@ -29,6 +31,8 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   other expressions.
 - `LocalSet` holds the value it stores and also results in it, because a function
   can end with a `let`.
+- `let _x = value` lowers to just the value, with no op of its own. The value
+  still has to run, and is the result when the `let` comes last.
 - Shadowing variables get a number, `$l_x` then `$l_x$1`, because they can have
   different types and the old value may still be needed. Arguments are read as
   `$arg_x`.
@@ -46,7 +50,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - `echo` with a message (`echo x as "..."`) and as a pipeline step are not
   implemented. `AEcho` also lacks the source location that the other targets
   print.
-- `let` with any other pattern, such as `_x` or `#(a, b)`, is not implemented.
+- `let` with any other pattern, such as `#(a, b)`, is not implemented.
 - Variables don't record their type, and functions don't list their variables.
   WAT needs both to declare locals.
 - All discarded arguments are named `$arg__`, which WAT would reject when there

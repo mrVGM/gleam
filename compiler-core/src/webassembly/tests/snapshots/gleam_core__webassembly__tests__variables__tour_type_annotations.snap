@@ -1,0 +1,17 @@
+---
+source: compiler-core/src/webassembly/tests/variables.rs
+expression: "\npub fn main() {\n  let _name: String = \"Gleam\"\n\n  let _is_cool: Bool = True\n\n  let _version: Int = 1\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  let _name: String = "Gleam"
+
+  let _is_cool: Bool = True
+
+  let _version: Int = 1
+}
+
+
+----- COMPILED WASM
+(func $fn_main (result Int) (block $bl_1 (@a_const_string "Gleam") (@a_const_bool true) (@a_const_int 1)))

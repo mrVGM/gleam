@@ -1,0 +1,14 @@
+---
+source: compiler-core/src/webassembly/tests/variables.rs
+expression: "\npub fn main() {\n  // This variable is never used\n  let _score = 1000\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  // This variable is never used
+  let _score = 1000
+}
+
+
+----- COMPILED WASM
+(func $fn_main (result Int) (block $bl_1 (@a_const_int 1000)))

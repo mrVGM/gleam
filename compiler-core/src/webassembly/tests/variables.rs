@@ -102,3 +102,45 @@ pub fn main() {
 "#
     );
 }
+
+// https://tour.gleam.run/basics/discard-patterns/
+#[test]
+fn tour_discard_patterns() {
+    assert_wasm!(
+        r#"
+pub fn main() {
+  // This variable is never used
+  let _score = 1000
+}
+"#
+    );
+}
+
+// https://tour.gleam.run/basics/type-annotations/
+#[test]
+fn tour_type_annotations() {
+    assert_wasm!(
+        r#"
+pub fn main() {
+  let _name: String = "Gleam"
+
+  let _is_cool: Bool = True
+
+  let _version: Int = 1
+}
+"#
+    );
+}
+
+#[test]
+fn discarded_values_are_still_evaluated() {
+    assert_wasm!(
+        r#"
+pub fn main(x: Int) {
+  let _ = echo x
+  let _x = x + 1
+  x
+}
+"#
+    );
+}
