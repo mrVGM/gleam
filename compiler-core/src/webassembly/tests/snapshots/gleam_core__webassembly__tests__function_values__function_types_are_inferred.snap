@@ -1,0 +1,25 @@
+---
+source: compiler-core/src/webassembly/tests/function_values.rs
+expression: "\npub fn main() {\n  apply(negate, 1)\n}\n\nfn apply(function, argument) {\n  function(argument + 1) + 1\n}\n\nfn negate(x: Int) -> Int {\n  0 - x\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  apply(negate, 1)
+}
+
+fn apply(function, argument) {
+  function(argument + 1) + 1
+}
+
+fn negate(x: Int) -> Int {
+  0 - x
+}
+
+
+----- COMPILED WASM
+(func $fn_negate (param $arg_x Int) (result Int) (block $bl_1 (@bin_op sub_int (@a_const_int 0) (local.get $arg_x))))
+
+(func $fn_apply (param $arg_function Function) (param $arg_argument Int) (result Int) (block $bl_1 (@bin_op add_int (@call_value (local.get $arg_function) (@bin_op add_int (local.get $arg_argument) (@a_const_int 1))) (@a_const_int 1))))
+
+(func $fn_main (result Int) (block $bl_1 (call $fn_apply (ref.func $fn_negate) (@a_const_int 1))))

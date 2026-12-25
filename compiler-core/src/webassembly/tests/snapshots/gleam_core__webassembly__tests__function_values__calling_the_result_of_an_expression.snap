@@ -1,0 +1,29 @@
+---
+source: compiler-core/src/webassembly/tests/function_values.rs
+expression: "\nconst default = increment\n\npub fn main() {\n  { choose() }(1) + choose()(2) + default(3)\n}\n\nfn choose() -> fn(Int) -> Int {\n  increment\n}\n\nfn increment(x: Int) -> Int {\n  x + 1\n}\n"
+---
+----- SOURCE CODE
+
+const default = increment
+
+pub fn main() {
+  { choose() }(1) + choose()(2) + default(3)
+}
+
+fn choose() -> fn(Int) -> Int {
+  increment
+}
+
+fn increment(x: Int) -> Int {
+  x + 1
+}
+
+
+----- COMPILED WASM
+(global $c_default Function (ref.func $fn_increment))
+
+(func $fn_increment (param $arg_x Int) (result Int) (block $bl_1 (@bin_op add_int (local.get $arg_x) (@a_const_int 1))))
+
+(func $fn_choose (result Function) (block $bl_1 (ref.func $fn_increment)))
+
+(func $fn_main (result Int) (block $bl_1 (@bin_op add_int (@bin_op add_int (@call_value (block $bl_2 (call $fn_choose)) (@a_const_int 1)) (@call_value (call $fn_choose) (@a_const_int 2))) (@call_value (global.get $c_default) (@a_const_int 3)))))

@@ -4,7 +4,8 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 
 ## Implemented
 
-- Function signatures with Int, Float, String, Bool, Nil, List and record types
+- Function signatures with Int, Float, String, Bool, Nil, List, function and record
+  types
 - Int, Float and String literals, including string escapes
 - `True` and `False`
 - Binary operators
@@ -14,7 +15,8 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Block expressions
 - List literals, also with a tail: `[1, 2, ..rest]`
 - Calls of functions of the same module, also with labelled arguments
-- Module constants holding any of the values above, including other constants
+- Functions of the module as values, and calls of functions held in values
+- Module constants holding literals, functions, lists or other constants
 
 ## Tour lessons used
 
@@ -27,6 +29,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Lists: list literals and prepending.
 - Constants: module constants.
 - Functions: calls. This also covers Labelled arguments and Label shorthand syntax.
+- Higher order functions: functions as values.
 
 ## Design decisions
 
@@ -52,8 +55,10 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   constants it uses. WAT globals only allow simple initial values, so lists and
   concatenations may have to be built when the module starts.
 - `Call` names a function of the module. Labels need nothing here, because the type
-  checker already puts the arguments in the order of the parameters. Calling a
-  function held in a value will need an op of its own.
+  checker already puts the arguments in the order of the parameters.
+- `CallValue` calls a function held in a value. It is separate from `Call` because
+  a direct call is cheaper, and a value may later hold a closure with captured
+  variables. How a function value is stored is left open.
 - Operands are lowered left to right, so numbering follows the source.
 - Shadowing variables get a number, `$l_x` then `$l_x$1`, because they can have
   different types and the old value may still be needed. Arguments are read as
@@ -66,8 +71,9 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 ## Known gaps
 
 - Int literals must fit in 64 bits. Larger ones make the compiler panic.
-- BitArray and function types in signatures and constants make the compiler panic.
-- Constants holding tuples, records, bit arrays or functions are not implemented.
+- The BitArray type in signatures and constants makes the compiler panic.
+- Arguments and results of a generic type are labelled `Record`.
+- Constants holding tuples, records or bit arrays are not implemented.
 - `ConstantGet` and `Call` have only a name, so they can't refer to another module.
 - Tail calls are not marked, so deep recursion could overflow the stack.
 - The `case` prototype in `webassembly.rs` does not use `WasmOp`. It is to be

@@ -1,0 +1,30 @@
+---
+source: compiler-core/src/webassembly/tests/function_values.rs
+expression: "\npub fn main() {\n  // Call a function with another function\n  echo twice(1, add_one)\n\n  // Functions can be assigned to variables\n  let my_function = add_one\n  echo my_function(100)\n}\n\nfn twice(argument: Int, passed_function: fn(Int) -> Int) -> Int {\n  passed_function(passed_function(argument))\n}\n\nfn add_one(argument: Int) -> Int {\n  argument + 1\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  // Call a function with another function
+  echo twice(1, add_one)
+
+  // Functions can be assigned to variables
+  let my_function = add_one
+  echo my_function(100)
+}
+
+fn twice(argument: Int, passed_function: fn(Int) -> Int) -> Int {
+  passed_function(passed_function(argument))
+}
+
+fn add_one(argument: Int) -> Int {
+  argument + 1
+}
+
+
+----- COMPILED WASM
+(func $fn_add_one (param $arg_argument Int) (result Int) (block $bl_1 (@bin_op add_int (local.get $arg_argument) (@a_const_int 1))))
+
+(func $fn_twice (param $arg_argument Int) (param $arg_passed_function Function) (result Int) (block $bl_1 (@call_value (local.get $arg_passed_function) (@call_value (local.get $arg_passed_function) (local.get $arg_argument)))))
+
+(func $fn_main (result Int) (block $bl_1 (@echo (call $fn_twice (@a_const_int 1) (ref.func $fn_add_one))) (@local_set $l_my_function (ref.func $fn_add_one)) (@echo (@call_value (local.get $l_my_function) (@a_const_int 100)))))
