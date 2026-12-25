@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use ecow::EcoString;
 use num_bigint::BigInt;
 
-use crate::{ast::{PIPE_VARIABLE, BinOp, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp}, wasm_value::WasmValueType}};
+use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp}, wasm_value::WasmValueType}};
 
 /// Numbers the blocks of one function, starting from 1, so that the output for a
 /// function does not depend on what was compiled before it.
@@ -127,8 +127,43 @@ fn assignment_to_op(assignment: &TypedAssignment, scope: &mut Scope, block_ids: 
         // There is no variable to store, but the value can have side effects and
         // is the result when the `let` ends a block.
         Pattern::Discard { .. } => expression_to_op(&assignment.value, scope, block_ids),
-        _ => WasmOp::NotImplemented,
+        _ => match assignment.kind {
+            AssignmentKind::Let | AssignmentKind::Generated => destructuring_to_op(assignment, scope, block_ids),
+            AssignmentKind::Assert { .. } => WasmOp::NotImplemented,
+        },
     }
+}
+
+/// A `let` with a pattern that always matches, but gives access to parts of the
+/// value. The variables stay visible after the block that stores them.
+fn destructuring_to_op(assignment: &TypedAssignment, scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
+    let CompiledCase { tree, subject_variables } = &assignment.compiled_case;
+    let [subject] = subject_variables.as_slice() else {
+        unreachable!("a `let` has exactly one subject")
+    };
+
+    let id = block_ids.next();
+    let mut ops = vec![];
+    let local = subject_to_local(&assignment.value, &mut ops, scope, block_ids);
+    let mut case = CaseLowering { clauses: &[], locals: HashMap::from([(subject.id, local.clone())]) };
+
+    let mut decision = tree;
+    while let Decision::Switch { var, choices, fallback, fallback_check } = decision {
+        let check = match fallback_check.as_ref() {
+            FallbackCheck::RuntimeCheck { check } if choices.is_empty() && is_implemented(check, var) => check,
+            _ => return WasmOp::NotImplemented,
+        };
+        ops.extend(case.used_parts_to_ops(check, var, fallback, scope));
+        decision = fallback;
+    }
+    let Decision::Run { body } = decision else {
+        return WasmOp::NotImplemented;
+    };
+    ops.extend(case.bindings_to_ops(body, scope));
+    // The result of a `let` is the whole value.
+    ops.push(WasmOp::LocalGet(local));
+
+    WasmOp::Block { id, ops }
 }
 
 fn statement_to_op(statement: &Statement<Arc<Type>, TypedExpr>, scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
@@ -392,6 +427,24 @@ struct CaseLowering<'a> {
     locals: HashMap<usize, WasmLocal>,
 }
 
+/// The variable that holds the value to match on, which is stored first if needed.
+fn subject_to_local(
+    subject: &TypedExpr,
+    ops: &mut Vec<WasmOp>,
+    scope: &mut Scope,
+    block_ids: &mut BlockIds,
+) -> WasmLocal {
+    match expression_to_op(subject, scope, block_ids) {
+        // It already is in a variable, and variables never change.
+        WasmOp::LocalGet(local) => local,
+        value => {
+            let local = scope.define(&SUBJECT_VARIABLE.into());
+            ops.push(WasmOp::LocalSet { local: local.clone(), value: Box::new(value) });
+            local
+        }
+    }
+}
+
 fn case_to_op(
     subjects: &[TypedExpr],
     clauses: &[TypedClause],
@@ -404,15 +457,7 @@ fn case_to_op(
     let mut ops = vec![];
     let mut locals = HashMap::new();
     for (subject, variable) in subjects.iter().zip(&compiled_case.subject_variables) {
-        let local = match expression_to_op(subject, scope, block_ids) {
-            // It already is in a variable, and variables never change.
-            WasmOp::LocalGet(local) => local,
-            value => {
-                let local = scope.define(&SUBJECT_VARIABLE.into());
-                ops.push(WasmOp::LocalSet { local: local.clone(), value: Box::new(value) });
-                local
-            }
-        };
+        let local = subject_to_local(subject, &mut ops, scope, block_ids);
         let _ = locals.insert(variable.id, local);
     }
     let mut case = CaseLowering { clauses, locals };
@@ -492,24 +537,36 @@ impl CaseLowering<'_> {
         scope: &mut Scope,
         block_ids: &mut BlockIds,
     ) -> WasmOp {
-        let mut parts = check.map(|check| self.parts_of(check, variable)).unwrap_or_default();
-        parts.retain(|(part, _)| uses_variable(decision, part));
-        if parts.is_empty() {
+        let visible_outside = scope.visible.clone();
+        let mut ops = check
+            .map(|check| self.used_parts_to_ops(check, variable, decision, scope))
+            .unwrap_or_default();
+        if ops.is_empty() {
             return self.decision_to_op(decision, scope, block_ids);
         }
 
         let id = block_ids.next();
-        let visible_outside = scope.visible.clone();
-        let mut ops = vec![];
-        for (part, value) in parts {
-            let local = scope.define(&PART_VARIABLE.into());
-            let _ = self.locals.insert(part.id, local.clone());
-            ops.push(WasmOp::LocalSet { local, value: Box::new(value) });
-        }
         ops.push(self.decision_to_op(decision, scope, block_ids));
         scope.visible = visible_outside;
 
         WasmOp::Block { id, ops }
+    }
+
+    /// Stores the parts of the value that the rest of the tree uses.
+    fn used_parts_to_ops(
+        &mut self,
+        check: &RuntimeCheck,
+        variable: &Variable,
+        decision: &Decision,
+        scope: &mut Scope,
+    ) -> Vec<WasmOp> {
+        let mut parts = self.parts_of(check, variable);
+        parts.retain(|(part, _)| uses_variable(decision, part));
+        parts.into_iter().map(|(part, value)| {
+            let local = scope.define(&PART_VARIABLE.into());
+            let _ = self.locals.insert(part.id, local.clone());
+            WasmOp::LocalSet { local, value: Box::new(value) }
+        }).collect()
     }
 
     /// The parts that a value is known to have once it passed the check, and how
