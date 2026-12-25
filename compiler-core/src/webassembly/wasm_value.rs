@@ -10,6 +10,7 @@ pub enum WasmValueType {
     Record,
     Bool,
     Function,
+    Tuple,
     /// The type is a type variable, so it is only known when running.
     Generic,
 }
@@ -27,6 +28,7 @@ impl WasmValueType {
             WasmValueType::Record => 5,
             WasmValueType::Bool => 6,
             WasmValueType::Function => 7,
+            WasmValueType::Tuple => 8,
             WasmValueType::Generic => return None,
         };
         Some(id)
@@ -44,6 +46,7 @@ impl<'a> Documentable<'a> for WasmValueType {
             WasmValueType::Record => "Record",
             WasmValueType::Bool => "Bool",
             WasmValueType::Function => "Function",
+            WasmValueType::Tuple => "Tuple",
             WasmValueType::Generic => "Generic",
         }
         .to_doc()

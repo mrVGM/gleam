@@ -129,6 +129,13 @@ pub enum WasmOp {
     /// The elements after the first of a list that is known not to be empty.
     AListRest(Box<WasmOp>),
 
+    ATuple(Vec<WasmOp>),
+    /// The element of a tuple at an index, counted from 0.
+    ATupleGet {
+        tuple: Box<WasmOp>,
+        index: u64,
+    },
+
     ABinOp {
         kind: ABinOpKind,
         left: Box<WasmOp>,
@@ -370,6 +377,14 @@ impl<'a> Documentable<'a> for WasmOp {
                         WasmOp::AListIsEmpty(list) | WasmOp::AListFirst(list) | WasmOp::AListRest(list) => {
                             stack.push(Item::ToAssemble(wasm_op));
                             stack.push(Item::ToProcess(list));
+                        }
+                        WasmOp::ATuple(elements) => {
+                            stack.push(Item::ToAssemble(wasm_op));
+                            stack.extend(elements.iter().map(Item::ToProcess));
+                        }
+                        WasmOp::ATupleGet { tuple, .. } => {
+                            stack.push(Item::ToAssemble(wasm_op));
+                            stack.push(Item::ToProcess(tuple));
                         }
                         WasmOp::AStringStartsWith { string, .. }
                         | WasmOp::AStringAfterPrefix { string, .. } => {
@@ -618,6 +633,26 @@ impl<'a> Documentable<'a> for WasmOp {
                             };
                             let doc = docvec![docvec![break_("", " "), list].nest(1), break_("", "")];
                             computed.push(doc.surround(name, ")"));
+                        }
+                        WasmOp::ATuple(elements) => {
+                            let mut items = vec![];
+                            for _ in elements {
+                                items.push(break_("", " "));
+                                items.push(computed.pop().expect("tuple element should already be printed"));
+                            }
+                            let doc = docvec![docvec![items].nest(1), break_("", "")];
+                            computed.push(doc.surround("(@tuple", ")"));
+                        }
+                        WasmOp::ATupleGet { index, .. } => {
+                            let tuple = computed.pop().expect("tuple should already be printed");
+                            let doc = docvec![
+                                break_("", " "),
+                                tuple,
+                                break_("", " "),
+                                Document::eco_string(format!["{index}"].into()),
+                            ];
+                            let doc = docvec![doc.nest(1), break_("", "")];
+                            computed.push(doc.surround("(@tuple_get", ")"));
                         }
                         WasmOp::AStringStartsWith { string: _, prefix }
                         | WasmOp::AStringAfterPrefix { string: _, prefix } => {
