@@ -1,0 +1,16 @@
+---
+source: compiler-core/src/webassembly/tests/list_patterns.rs
+expression: "\npub fn main(x: List(List(Int))) {\n  case x {\n    [[first, ..], ..rest] -> [[first], ..rest]\n    _ -> x\n  }\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main(x: List(List(Int))) {
+  case x {
+    [[first, ..], ..rest] -> [[first], ..rest]
+    _ -> x
+  }
+}
+
+
+----- COMPILED WASM
+(func $fn_main (param $arg_x List) (result List) (block $bl_1 (block $bl_2 (@if (@list_is_empty (local.get $arg_x)) (then (local.get $arg_x)) (else (block $bl_3 (@local_set $l__part (@list_first (local.get $arg_x))) (@local_set $l__part$1 (@list_rest (local.get $arg_x))) (@if (@list_is_empty (local.get $l__part)) (then (local.get $arg_x)) (else (block $bl_4 (@local_set $l__part$2 (@list_first (local.get $l__part))) (block $bl_5 (@local_set $l_rest (local.get $l__part$1)) (@local_set $l_first (local.get $l__part$2)) (@list (@list (local.get $l_first)) (@tail (local.get $l_rest)))))))))))))

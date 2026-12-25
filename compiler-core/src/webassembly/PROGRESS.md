@@ -18,8 +18,8 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Functions of the module as values, and calls of functions held in values
 - Anonymous functions, including the variables they capture, and function captures
 - Pipelines
-- `case` with Int, Float, String, Bool, Nil and variable patterns, and string
-  prefixes
+- `case` with Int, Float, String, Bool, Nil and variable patterns, string
+  prefixes and lists
 - Module constants holding literals, functions, lists or other constants
 
 ## Tour lessons used
@@ -40,6 +40,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Deprecations: `Nil`. This also covers the Nil lesson.
 - Case expressions: `case` on plain values. This also covers Variable patterns.
 - String patterns: string prefixes.
+- List patterns: matching on lists. This also covers List recursion.
 
 ## Design decisions
 
@@ -111,8 +112,8 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - The `case` prototype in `webassembly.rs` and `WasmOp::If` are replaced by the
   lowering in `expr.rs` and `AIf`. They can't be deleted yet, because the dead
   `if false` block in `codegen.rs` uses them, and the loop may not edit that file.
-- `case` with guards, or with patterns of lists, tuples, records or bit arrays, is
-  not implemented.
+- `case` with guards, or with patterns of tuples, records or bit arrays, is not
+  implemented.
 - Blocks and `AIf` don't record the type they result in, which WAT needs.
 - `echo` with a message (`echo x as "..."`) is not implemented. `AEcho` also lacks
   the source location that the other targets print.

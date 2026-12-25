@@ -1,0 +1,20 @@
+---
+source: compiler-core/src/webassembly/tests/list_patterns.rs
+expression: "\npub fn main(x: List(Int)) {\n  let result = case x {\n    [] -> \"Empty list\"\n    [1] -> \"List of just 1\"\n    [4, ..] -> \"List starting with 4\"\n    [_, _] -> \"List of 2 elements\"\n    _ -> \"Some other list\"\n  }\n  echo result\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main(x: List(Int)) {
+  let result = case x {
+    [] -> "Empty list"
+    [1] -> "List of just 1"
+    [4, ..] -> "List starting with 4"
+    [_, _] -> "List of 2 elements"
+    _ -> "Some other list"
+  }
+  echo result
+}
+
+
+----- COMPILED WASM
+(func $fn_main (param $arg_x List) (result String) (block $bl_1 (@local_set $l_result (block $bl_2 (@if (@list_is_empty (local.get $arg_x)) (then (@a_const_string "Empty list")) (else (block $bl_3 (@local_set $l__part (@list_first (local.get $arg_x))) (@local_set $l__part$1 (@list_rest (local.get $arg_x))) (@if (@list_is_empty (local.get $l__part$1)) (then (@if (@bin_op eq (local.get $l__part) (@a_const_int 1)) (then (@a_const_string "List of just 1")) (else (@if (@bin_op eq (local.get $l__part) (@a_const_int 4)) (then (@a_const_string "List starting with 4")) (else (@a_const_string "Some other list")))))) (else (block $bl_4 (@local_set $l__part$2 (@list_rest (local.get $l__part$1))) (@if (@bin_op eq (local.get $l__part) (@a_const_int 4)) (then (@a_const_string "List starting with 4")) (else (@if (@list_is_empty (local.get $l__part$2)) (then (@a_const_string "List of 2 elements")) (else (@a_const_string "Some other list"))))))))))))) (@echo (local.get $l_result))))

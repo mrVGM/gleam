@@ -22,6 +22,7 @@ mod constants;
 mod echo;
 mod function_values;
 mod functions;
+mod list_patterns;
 mod lists;
 mod generics;
 mod literals;
