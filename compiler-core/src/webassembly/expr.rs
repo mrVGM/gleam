@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use ecow::EcoString;
 use num_bigint::BigInt;
 
-use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, TypedCallArg, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp, WasmVariant}, wasm_value::WasmValueType}};
+use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, BitArrayOption, BitArraySegment, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, TypedCallArg, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp, WasmSegment, WasmSegmentKind, WasmVariant}, wasm_value::WasmValueType}};
 
 /// Numbers the blocks of one function, starting from 1, so that the output for a
 /// function does not depend on what was compiled before it.
@@ -104,7 +104,7 @@ fn wasm_value_type_of(type_: &Type) -> WasmValueType {
     } else if type_.is_list() {
         WasmValueType::List
     } else if type_.is_bit_array() {
-        todo!("BitArray not yet supported")
+        WasmValueType::BitArray
     } else if type_.fn_types().is_some() {
         WasmValueType::Function
     } else if type_.tuple_types().is_some() {
@@ -260,6 +260,56 @@ fn constructor_to_op(variant: WasmVariant, type_: &Type) -> WasmOp {
     }
 }
 
+fn segment_to_wasm<Value>(
+    segment: &BitArraySegment<Value, Arc<Type>>,
+    mut value_to_op: impl FnMut(&Value) -> WasmOp,
+) -> WasmSegment {
+    let has = |is_option: fn(&BitArrayOption<Value>) -> bool| segment.options.iter().any(is_option);
+    let is_utf16 = has(|option| matches!(option, BitArrayOption::Utf16 { .. } | BitArrayOption::Utf16Codepoint { .. }));
+    let is_utf32 = has(|option| matches!(option, BitArrayOption::Utf32 { .. } | BitArrayOption::Utf32Codepoint { .. }));
+
+    let type_ = &segment.type_;
+    let kind = if type_.is_int() {
+        WasmSegmentKind::Int
+    } else if type_.is_float() {
+        WasmSegmentKind::Float
+    } else if type_.is_bit_array() {
+        WasmSegmentKind::Bits
+    } else {
+        match (type_.is_string(), is_utf16, is_utf32) {
+            (true, true, _) => WasmSegmentKind::Utf16,
+            (true, _, true) => WasmSegmentKind::Utf32,
+            (true, _, _) => WasmSegmentKind::Utf8,
+            (false, true, _) => WasmSegmentKind::Utf16Codepoint,
+            (false, _, true) => WasmSegmentKind::Utf32Codepoint,
+            (false, _, _) => WasmSegmentKind::Utf8Codepoint,
+        }
+    };
+
+    let value = value_to_op(&segment.value);
+    let size = segment.size().map(|size| match (value_to_op(size), i64::from(segment.unit())) {
+        (WasmOp::AInt(size), unit) => WasmOp::AInt(size * unit),
+        (size, 1) => size,
+        (size, unit) => WasmOp::ABinOp {
+            kind: ABinOpKind::MultInt,
+            left: Box::new(size),
+            right: Box::new(WasmOp::AInt(unit)),
+        },
+    });
+    let default_size = match kind {
+        WasmSegmentKind::Int => Some(WasmOp::AInt(8)),
+        WasmSegmentKind::Float => Some(WasmOp::AInt(64)),
+        _ => None,
+    };
+
+    WasmSegment {
+        kind,
+        is_little_endian: !segment.endianness().is_big(),
+        value,
+        size: size.or(default_size),
+    }
+}
+
 fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
     enum Item<'a> {
         ToProcess(&'a TypedExpr),
@@ -328,6 +378,12 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                 } => {
                     let assigned = updated_record_assigned_name.as_ref().map(|name| (name, updated_record.as_ref()));
                     computed.push(record_update_to_op(assigned, constructor, arguments, scope, block_ids));
+                }
+                TypedExpr::BitArray { segments, .. } => {
+                    let segments = segments.iter()
+                        .map(|segment| segment_to_wasm(segment, |value| expression_to_op(value, scope, block_ids)))
+                        .collect();
+                    computed.push(WasmOp::ABitArray(segments));
                 }
                 TypedExpr::Fn { arguments, body, type_, .. } => {
                     computed.push(closure_to_op(arguments, body, type_, scope, block_ids));
@@ -864,6 +920,9 @@ fn constant_value_to_op(constant: &TypedConstant) -> WasmOp {
         Constant::Tuple { elements, .. } => {
             WasmOp::ATuple(elements.iter().map(constant_value_to_op).collect())
         }
+        Constant::BitArray { segments, .. } => WasmOp::ABitArray(
+            segments.iter().map(|segment| segment_to_wasm(segment, constant_value_to_op)).collect(),
+        ),
         Constant::StringConcatenation { left, right, .. } => WasmOp::ABinOp {
             kind: ABinOpKind::Concatenate,
             left: Box::new(constant_value_to_op(left)),
