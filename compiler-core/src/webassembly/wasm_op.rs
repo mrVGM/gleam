@@ -154,6 +154,14 @@ pub enum WasmOp {
         body: Box<WasmOp>,
     },
 
+    /// A constant of the module. It is evaluated only once.
+    Constant {
+        name: String,
+        type_: WasmValueType,
+        value: Box<WasmOp>,
+    },
+    ConstantGet(String),
+
     NotImplemented,
 }
 
@@ -304,6 +312,15 @@ impl<'a> Documentable<'a> for WasmOp {
                             stack.push(Item::ToAssemble(wasm_op));
                             stack.push(Item::ToProcess(body));
                         }
+                        WasmOp::Constant { value, .. } => {
+                            stack.push(Item::ToAssemble(wasm_op));
+                            stack.push(Item::ToProcess(value));
+                        }
+                        WasmOp::ConstantGet(name) => {
+                            computed.push(Document::eco_string(format![
+                                "(global.get $c_{name})"
+                            ].into()));
+                        }
                         WasmOp::NotImplemented => {
                             computed.push(Document::eco_string(format![
                                 "(NOT IMPLEMENTED)"
@@ -411,6 +428,21 @@ impl<'a> Documentable<'a> for WasmOp {
                             let doc = docvec![items].nest(1);
                             let doc = docvec![doc, break_("", "")];
                             computed.push(doc.surround("(@list", ")"));
+                        }
+                        WasmOp::Constant { name, type_, value: _ } => {
+                            let value = computed.pop().expect("constant value should already be printed");
+
+                            let doc = docvec![
+                                break_("", " "),
+                                type_.to_doc(),
+                                break_("", " "),
+                                value,
+                            ];
+                            let doc = docvec![doc.nest(1), break_("", "")];
+                            computed.push(doc.surround(
+                                Document::eco_string(format!["(global $c_{name}"].into()),
+                                ")",
+                            ));
                         }
                         WasmOp::AEcho { value: _ } => {
                             let value = computed.pop().expect("@@@ Should be able to unwrap it!");
