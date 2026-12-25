@@ -447,9 +447,14 @@ impl CaseLowering<'_> {
     /// The parts that a value is known to have once it passed the check, and how
     /// to get them.
     fn parts_of<'c>(&self, check: &'c RuntimeCheck, variable: &Variable) -> Vec<(&'c Variable, WasmOp)> {
+        let value = || Box::new(WasmOp::LocalGet(self.local(variable)));
         match check {
+            RuntimeCheck::NonEmptyList { first, rest } => vec![
+                (first, WasmOp::AListFirst(value())),
+                (rest, WasmOp::AListRest(value())),
+            ],
             RuntimeCheck::StringPrefix { prefix, rest } => vec![(rest, WasmOp::AStringAfterPrefix {
-                string: Box::new(WasmOp::LocalGet(self.local(variable))),
+                string: value(),
                 prefix: convert_string_escape_chars(prefix).into(),
             })],
             _ => vec![],
@@ -470,6 +475,12 @@ impl CaseLowering<'_> {
             RuntimeCheck::StringPrefix { prefix, .. } => return WasmOp::AStringStartsWith {
                 string: value,
                 prefix: convert_string_escape_chars(prefix).into(),
+            },
+            RuntimeCheck::EmptyList => return WasmOp::AListIsEmpty(value),
+            RuntimeCheck::NonEmptyList { .. } => return WasmOp::ABinOp {
+                kind: ABinOpKind::Eq,
+                left: Box::new(WasmOp::AListIsEmpty(value)),
+                right: Box::new(WasmOp::ABool(false)),
             },
             _ => return WasmOp::NotImplemented,
         };
@@ -511,7 +522,9 @@ fn is_implemented(check: &RuntimeCheck, variable: &Variable) -> bool {
         RuntimeCheck::Int { .. }
         | RuntimeCheck::Float { .. }
         | RuntimeCheck::String { .. }
-        | RuntimeCheck::StringPrefix { .. } => true,
+        | RuntimeCheck::StringPrefix { .. }
+        | RuntimeCheck::EmptyList
+        | RuntimeCheck::NonEmptyList { .. } => true,
         RuntimeCheck::Variant { .. } => variable.type_.is_bool() || variable.type_.is_nil(),
         _ => false,
     }
