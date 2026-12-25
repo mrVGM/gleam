@@ -137,6 +137,17 @@ fn binop_to_kind(op: &BinOp) -> ABinOpKind {
     }
 }
 
+/// The name of the function, if the expression refers to one of the module.
+fn module_function_name(expression: &TypedExpr) -> Option<&EcoString> {
+    match expression {
+        TypedExpr::Var { constructor, .. } => match &constructor.variant {
+            ValueConstructorVariant::ModuleFn { name, .. } => Some(name),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
     enum Item<'a> {
         ToProcess(&'a TypedExpr),
@@ -184,6 +195,11 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                     stack.extend(tail.as_deref().map(Item::ToProcess));
                     stack.extend(elements.iter().rev().map(Item::ToProcess));
                 }
+                TypedExpr::Call { fun, arguments, .. } if module_function_name(fun).is_some() => {
+                    // Pushed in reverse, so that they are processed in source order.
+                    stack.push(Item::ToAssemble(expr));
+                    stack.extend(arguments.iter().rev().map(|argument| Item::ToProcess(&argument.value)));
+                }
                 // Without an expression it is a pipeline step, `x |> echo`.
                 TypedExpr::Echo { expression: Some(value), message: None, .. } => {
                     stack.push(Item::ToAssemble(expr));
@@ -207,6 +223,11 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                     });
                     let elements = computed.split_off(computed.len() - elements.len());
                     computed.push(WasmOp::AList { elements, tail });
+                }
+                TypedExpr::Call { fun, arguments, .. } => {
+                    let function = module_function_name(fun).expect("only calls of module functions push ToAssemble items");
+                    let arguments = computed.split_off(computed.len() - arguments.len());
+                    computed.push(WasmOp::Call { function: function.to_string(), arguments });
                 }
                 TypedExpr::Echo { .. } => {
                     let value = computed.pop().expect("echoed value should already be computed");
