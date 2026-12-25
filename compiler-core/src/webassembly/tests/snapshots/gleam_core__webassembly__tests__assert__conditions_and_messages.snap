@@ -1,0 +1,22 @@
+---
+source: compiler-core/src/webassembly/tests/assert.rs
+expression: "\npub fn main(x: Bool, name: String) -> Int {\n  assert x\n  assert !x && is_valid(name) as { \"Invalid: \" <> name }\n  1\n}\n\nfn is_valid(name: String) -> Bool {\n  assert name != \"\"\n  True\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main(x: Bool, name: String) -> Int {
+  assert x
+  assert !x && is_valid(name) as { "Invalid: " <> name }
+  1
+}
+
+fn is_valid(name: String) -> Bool {
+  assert name != ""
+  True
+}
+
+
+----- COMPILED WASM
+(func $fn_is_valid (param $arg_name String) (result Bool) (block $bl_1 (@if (@bin_op not_eq (local.get $arg_name) (@a_const_string "")) (then (@a_const_nil)) (else (@panic assert (@a_const_string "Assertion failed.")))) (@a_const_bool true)))
+
+(func $fn_main (param $arg_x Bool) (param $arg_name String) (result Int) (block $bl_1 (@if (local.get $arg_x) (then (@a_const_nil)) (else (@panic assert (@a_const_string "Assertion failed.")))) (@if (@bin_op and (@bin_op eq (local.get $arg_x) (@a_const_bool false)) (call $fn_is_valid (local.get $arg_name))) (then (@a_const_nil)) (else (@panic assert (block $bl_2 (@bin_op concatenate (@a_const_string "Invalid: ") (local.get $arg_name)))))) (@a_const_int 1)))

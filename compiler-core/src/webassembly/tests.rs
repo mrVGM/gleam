@@ -14,6 +14,7 @@ use crate::{
     webassembly::expr::module_to_string,
 };
 
+mod assert;
 mod bit_arrays;
 mod blocks;
 mod calls;
