@@ -63,7 +63,7 @@ impl<'a> Documentable<'a> for ABinOpKind {
 }
 
 /// Something a function can read by name.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WasmLocal {
     Argument(String),
     Variable {
@@ -162,6 +162,15 @@ pub enum WasmOp {
 
     /// A function of the module, used as a value.
     FunctionRef(String),
+    /// An anonymous function.
+    Closure {
+        /// The locals of the surrounding functions that the body reads. They
+        /// have the same name in the body, which never clashes with its own.
+        captures: Vec<WasmLocal>,
+        arguments: Vec<WasmFunctionArg>,
+        return_type: WasmValueType,
+        body: Box<WasmOp>,
+    },
     /// Calls the function that a value holds. The function is evaluated first,
     /// and then the arguments in order.
     CallValue {
@@ -199,6 +208,19 @@ fn quoted(string: &str) -> String {
     }
     quoted.push('"');
     quoted
+}
+
+/// The parameters and the result of a function.
+fn signature_to_docs<'a>(arguments: &[WasmFunctionArg], return_type: WasmValueType) -> Vec<Document<'a>> {
+    let mut docs: Vec<Document<'a>> = arguments.iter().map(|arg| {
+        docvec![
+            Document::eco_string(format!["(param $arg_{} ", arg.name].into()),
+            arg.type_.to_doc(),
+            Document::eco_string(")".into()),
+        ]
+    }).collect();
+    docs.push(docvec!["(result ", return_type.to_doc(), ")"]);
+    docs
 }
 
 impl<'a> Documentable<'a> for WasmOp {
@@ -336,6 +358,10 @@ impl<'a> Documentable<'a> for WasmOp {
                                 "(ref.func $fn_{name})"
                             ].into()));
                         }
+                        WasmOp::Closure { body, .. } => {
+                            stack.push(Item::ToAssemble(wasm_op));
+                            stack.push(Item::ToProcess(body));
+                        }
                         WasmOp::CallValue { function, arguments } => {
                             stack.push(Item::ToAssemble(wasm_op));
                             stack.push(Item::ToProcess(function));
@@ -471,6 +497,27 @@ impl<'a> Documentable<'a> for WasmOp {
                                 ")",
                             ));
                         }
+                        WasmOp::Closure { captures, arguments, return_type, body: _ } => {
+                            let mut items = vec![];
+                            if !captures.is_empty() {
+                                items.push(break_("", " "));
+                                items.push("(@captures".to_doc());
+                                for local in captures {
+                                    items.push(" ".to_doc());
+                                    items.push(local.clone().to_doc());
+                                }
+                                items.push(")".to_doc());
+                            }
+                            for item in signature_to_docs(arguments, *return_type) {
+                                items.push(break_("", " "));
+                                items.push(item);
+                            }
+                            items.push(break_("", " "));
+                            items.push(computed.pop().expect("closure body should already be printed"));
+
+                            let doc = docvec![docvec![items].nest(1), break_("", "")];
+                            computed.push(doc.surround("(@closure", ")"));
+                        }
                         WasmOp::CallValue { function: _, arguments } => {
                             let mut items = vec![];
                             // The function comes before the arguments.
@@ -532,19 +579,7 @@ impl<'a> Documentable<'a> for WasmOp {
                         WasmOp::Function { name, arguments, return_type, body: _ } => {
                             let body = computed.pop().expect("@@@ Should be able to unwrap it!");
 
-                            let mut comp: Vec<Document> = arguments.iter().map(|arg| {
-                                docvec![
-                                    Document::eco_string(format!["(param $arg_{} ", arg.name].into()),
-                                    arg.type_.to_doc(),
-                                    Document::eco_string(")".into()),
-                                ]
-                            }).collect();
-
-                            comp.push(docvec![
-                                Document::eco_string("(result ".into()),
-                                return_type.to_doc(),
-                                Document::eco_string(")".into()),
-                            ]);
+                            let mut comp = signature_to_docs(arguments, *return_type);
                             comp.push(body);
 
                             let comp = {
