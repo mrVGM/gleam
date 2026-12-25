@@ -175,6 +175,12 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                 TypedExpr::Block { statements, .. } => {
                     computed.push(block_to_op(statements, scope, block_ids));
                 }
+                TypedExpr::List { elements, tail, .. } => {
+                    // Pushed in reverse, so that they are processed in source order.
+                    stack.push(Item::ToAssemble(expr));
+                    stack.extend(tail.as_deref().map(Item::ToProcess));
+                    stack.extend(elements.iter().rev().map(Item::ToProcess));
+                }
                 // Without an expression it is a pipeline step, `x |> echo`.
                 TypedExpr::Echo { expression: Some(value), message: None, .. } => {
                     stack.push(Item::ToAssemble(expr));
@@ -191,6 +197,13 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                         left: Box::new(left),
                         right: Box::new(right),
                     });
+                }
+                TypedExpr::List { elements, tail, .. } => {
+                    let tail = tail.as_ref().map(|_| {
+                        Box::new(computed.pop().expect("list tail should already be computed"))
+                    });
+                    let elements = computed.split_off(computed.len() - elements.len());
+                    computed.push(WasmOp::AList { elements, tail });
                 }
                 TypedExpr::Echo { .. } => {
                     let value = computed.pop().expect("echoed value should already be computed");
