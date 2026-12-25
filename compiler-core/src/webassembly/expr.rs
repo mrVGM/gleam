@@ -78,8 +78,8 @@ fn wasm_value_type_of(type_: &Type) -> WasmValueType {
         WasmValueType::List
     } else if type_.is_bit_array() {
         todo!("BitArray not yet supported")
-    } else if matches!(type_, Type::Fn { .. }) {
-        todo!("function-typed values not yet supported")
+    } else if type_.fn_types().is_some() {
+        WasmValueType::Function
     } else {
         WasmValueType::Record
     }
@@ -184,6 +184,9 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                     ValueConstructorVariant::ModuleConstant { name, .. } => {
                         WasmOp::ConstantGet(name.to_string())
                     }
+                    ValueConstructorVariant::ModuleFn { name, .. } => {
+                        WasmOp::FunctionRef(name.to_string())
+                    }
                     _ => WasmOp::NotImplemented,
                 }),
                 TypedExpr::Block { statements, .. } => {
@@ -195,10 +198,13 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                     stack.extend(tail.as_deref().map(Item::ToProcess));
                     stack.extend(elements.iter().rev().map(Item::ToProcess));
                 }
-                TypedExpr::Call { fun, arguments, .. } if module_function_name(fun).is_some() => {
+                TypedExpr::Call { fun, arguments, .. } => {
                     // Pushed in reverse, so that they are processed in source order.
                     stack.push(Item::ToAssemble(expr));
                     stack.extend(arguments.iter().rev().map(|argument| Item::ToProcess(&argument.value)));
+                    if module_function_name(fun).is_none() {
+                        stack.push(Item::ToProcess(fun));
+                    }
                 }
                 // Without an expression it is a pipeline step, `x |> echo`.
                 TypedExpr::Echo { expression: Some(value), message: None, .. } => {
@@ -225,9 +231,15 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                     computed.push(WasmOp::AList { elements, tail });
                 }
                 TypedExpr::Call { fun, arguments, .. } => {
-                    let function = module_function_name(fun).expect("only calls of module functions push ToAssemble items");
                     let arguments = computed.split_off(computed.len() - arguments.len());
-                    computed.push(WasmOp::Call { function: function.to_string(), arguments });
+                    let call = match module_function_name(fun) {
+                        Some(name) => WasmOp::Call { function: name.to_string(), arguments },
+                        None => {
+                            let function = computed.pop().expect("called function should already be computed");
+                            WasmOp::CallValue { function: Box::new(function), arguments }
+                        }
+                    };
+                    computed.push(call);
                 }
                 TypedExpr::Echo { .. } => {
                     let value = computed.pop().expect("echoed value should already be computed");
@@ -299,6 +311,9 @@ fn constant_value_to_op(constant: &TypedConstant) -> WasmOp {
         Constant::Var { constructor: Some(constructor), .. } => match &constructor.variant {
             ValueConstructorVariant::ModuleConstant { name, .. } => {
                 WasmOp::ConstantGet(name.to_string())
+            }
+            ValueConstructorVariant::ModuleFn { name, .. } => {
+                WasmOp::FunctionRef(name.to_string())
             }
             _ => WasmOp::NotImplemented,
         },
