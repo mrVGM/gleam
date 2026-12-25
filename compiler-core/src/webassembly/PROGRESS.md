@@ -13,6 +13,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - `let` with a discard pattern, `_` or `_name`
 - Block expressions
 - List literals, also with a tail: `[1, 2, ..rest]`
+- Calls of functions of the same module, also with labelled arguments
 - Module constants holding any of the values above, including other constants
 
 ## Tour lessons used
@@ -25,6 +26,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Blocks: block expressions. Type aliases needed nothing new.
 - Lists: list literals and prepending.
 - Constants: module constants.
+- Functions: calls. This also covers Labelled arguments and Label shorthand syntax.
 
 ## Design decisions
 
@@ -49,6 +51,9 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   they are used, as in Erlang. They come before the functions, each after the
   constants it uses. WAT globals only allow simple initial values, so lists and
   concatenations may have to be built when the module starts.
+- `Call` names a function of the module. Labels need nothing here, because the type
+  checker already puts the arguments in the order of the parameters. Calling a
+  function held in a value will need an op of its own.
 - Operands are lowered left to right, so numbering follows the source.
 - Shadowing variables get a number, `$l_x` then `$l_x$1`, because they can have
   different types and the old value may still be needed. Arguments are read as
@@ -63,7 +68,8 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Int literals must fit in 64 bits. Larger ones make the compiler panic.
 - BitArray and function types in signatures and constants make the compiler panic.
 - Constants holding tuples, records, bit arrays or functions are not implemented.
-- `ConstantGet` has only a name, so it can't refer to a constant of another module.
+- `ConstantGet` and `Call` have only a name, so they can't refer to another module.
+- Tail calls are not marked, so deep recursion could overflow the stack.
 - The `case` prototype in `webassembly.rs` does not use `WasmOp`. It is to be
   rewritten from scratch and deleted when the loop reaches `case`.
 - `echo` with a message (`echo x as "..."`) and as a pipeline step are not

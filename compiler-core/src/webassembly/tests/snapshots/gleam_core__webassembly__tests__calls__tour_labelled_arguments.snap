@@ -1,0 +1,26 @@
+---
+source: compiler-core/src/webassembly/tests/calls.rs
+expression: "\npub fn main() {\n  // Without using labels\n  echo calculate(1, 2, 3)\n\n  // Using the labels\n  echo calculate(1, add: 2, multiply: 3)\n\n  // Using the labels in a different order\n  echo calculate(1, multiply: 3, add: 2)\n}\n\nfn calculate(value: Int, add addend: Int, multiply multiplier: Int) {\n  value * multiplier + addend\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  // Without using labels
+  echo calculate(1, 2, 3)
+
+  // Using the labels
+  echo calculate(1, add: 2, multiply: 3)
+
+  // Using the labels in a different order
+  echo calculate(1, multiply: 3, add: 2)
+}
+
+fn calculate(value: Int, add addend: Int, multiply multiplier: Int) {
+  value * multiplier + addend
+}
+
+
+----- COMPILED WASM
+(func $fn_calculate (param $arg_value Int) (param $arg_addend Int) (param $arg_multiplier Int) (result Int) (block $bl_1 (@bin_op add_int (@bin_op mult_int (local.get $arg_value) (local.get $arg_multiplier)) (local.get $arg_addend))))
+
+(func $fn_main (result Int) (block $bl_1 (@echo (call $fn_calculate (@a_const_int 1) (@a_const_int 2) (@a_const_int 3))) (@echo (call $fn_calculate (@a_const_int 1) (@a_const_int 2) (@a_const_int 3))) (@echo (call $fn_calculate (@a_const_int 1) (@a_const_int 2) (@a_const_int 3)))))

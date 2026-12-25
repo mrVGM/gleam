@@ -15,6 +15,7 @@ use crate::{
 };
 
 mod blocks;
+mod calls;
 mod constants;
 mod echo;
 mod functions;
