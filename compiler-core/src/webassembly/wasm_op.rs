@@ -106,6 +106,7 @@ pub enum WasmOp {
     AInt(i64),
     AFloat(f64),
     ABool(bool),
+    ANil,
 
     W2A(WasmValueType),
     A2W(WasmValueType),
@@ -292,6 +293,9 @@ impl<'a> Documentable<'a> for WasmOp {
                             computed.push(Document::eco_string(format![
                                 "(@a_const_bool {x})"
                             ].into()));
+                        }
+                        WasmOp::ANil => {
+                            computed.push("(@a_const_nil)".to_doc());
                         }
                         WasmOp::W2A(_wasm_value_type) => {
                             computed.push(Document::eco_string("@w2a".into()));
