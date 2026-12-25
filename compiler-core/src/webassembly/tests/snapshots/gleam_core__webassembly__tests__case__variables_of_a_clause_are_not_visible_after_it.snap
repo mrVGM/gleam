@@ -1,0 +1,21 @@
+---
+source: compiler-core/src/webassembly/tests/case.rs
+expression: "\npub fn main(x: Int) {\n  let y = 1\n  let z = case x + 1 {\n    0 -> y\n    y -> case y * 2 {\n      4 -> x\n      x -> x + y\n    }\n  }\n  x + y + z\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main(x: Int) {
+  let y = 1
+  let z = case x + 1 {
+    0 -> y
+    y -> case y * 2 {
+      4 -> x
+      x -> x + y
+    }
+  }
+  x + y + z
+}
+
+
+----- COMPILED WASM
+(func $fn_main (param $arg_x Int) (result Int) (block $bl_1 (@local_set $l_y (@a_const_int 1)) (@local_set $l_z (block $bl_2 (@local_set $l__subject (@bin_op add_int (local.get $arg_x) (@a_const_int 1))) (@if (@bin_op eq (local.get $l__subject) (@a_const_int 0)) (then (local.get $l_y)) (else (block $bl_3 (@local_set $l_y$1 (local.get $l__subject)) (block $bl_4 (@local_set $l__subject$1 (@bin_op mult_int (local.get $l_y$1) (@a_const_int 2))) (@if (@bin_op eq (local.get $l__subject$1) (@a_const_int 4)) (then (local.get $arg_x)) (else (block $bl_5 (@local_set $l_x (local.get $l__subject$1)) (@bin_op add_int (local.get $l_x) (local.get $l_y$1))))))))))) (@bin_op add_int (@bin_op add_int (local.get $arg_x) (local.get $l_y)) (local.get $l_z))))

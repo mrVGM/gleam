@@ -1,0 +1,51 @@
+---
+source: compiler-core/src/webassembly/tests/case.rs
+expression: "\npub fn bool(x: Bool) {\n  case x {\n    True -> 1\n    False -> 0\n  }\n}\n\npub fn bool_with_catch_all(x: Bool) {\n  case x {\n    False -> 0\n    _ -> 1\n  }\n}\n\npub fn nil(x: Nil) {\n  case x {\n    Nil -> 1\n  }\n}\n\npub fn float(x: Float) {\n  case x {\n    1.5 -> 1\n    _ -> 0\n  }\n}\n\npub fn string(x: String) {\n  case x {\n    \"a\\n\" -> 1\n    _ -> 0\n  }\n}\n"
+---
+----- SOURCE CODE
+
+pub fn bool(x: Bool) {
+  case x {
+    True -> 1
+    False -> 0
+  }
+}
+
+pub fn bool_with_catch_all(x: Bool) {
+  case x {
+    False -> 0
+    _ -> 1
+  }
+}
+
+pub fn nil(x: Nil) {
+  case x {
+    Nil -> 1
+  }
+}
+
+pub fn float(x: Float) {
+  case x {
+    1.5 -> 1
+    _ -> 0
+  }
+}
+
+pub fn string(x: String) {
+  case x {
+    "a\n" -> 1
+    _ -> 0
+  }
+}
+
+
+----- COMPILED WASM
+(func $fn_bool (param $arg_x Bool) (result Int) (block $bl_1 (block $bl_2 (@if (@bin_op eq (local.get $arg_x) (@a_const_bool true)) (then (@a_const_int 1)) (else (@a_const_int 0))))))
+
+(func $fn_bool_with_catch_all (param $arg_x Bool) (result Int) (block $bl_1 (block $bl_2 (@if (@bin_op eq (local.get $arg_x) (@a_const_bool false)) (then (@a_const_int 0)) (else (@a_const_int 1))))))
+
+(func $fn_nil (param $arg_x Nil) (result Int) (block $bl_1 (block $bl_2 (@a_const_int 1))))
+
+(func $fn_float (param $arg_x Float) (result Int) (block $bl_1 (block $bl_2 (@if (@bin_op eq (local.get $arg_x) (@a_const_float 1.5)) (then (@a_const_int 1)) (else (@a_const_int 0))))))
+
+(func $fn_string (param $arg_x String) (result Int) (block $bl_1 (block $bl_2 (@if (@bin_op eq (local.get $arg_x) (@a_const_string "a\n")) (then (@a_const_int 1)) (else (@a_const_int 0))))))

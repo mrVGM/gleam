@@ -18,6 +18,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Functions of the module as values, and calls of functions held in values
 - Anonymous functions, including the variables they capture, and function captures
 - Pipelines
+- `case` with Int, Float, String, Bool, Nil and variable patterns
 - Module constants holding literals, functions, lists or other constants
 
 ## Tour lessons used
@@ -36,6 +37,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Generic functions: the `Generic` value type.
 - Pipelines: pipelines and `|> echo`.
 - Deprecations: `Nil`. This also covers the Nil lesson.
+- Case expressions: `case` on plain values. This also covers Variable patterns.
 
 ## Design decisions
 
@@ -75,6 +77,11 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - A pipeline is a `Block` that stores the value of each step in a variable, `$l__pipe`,
   as the type checker expands it. An `echo` step stores nothing, because the
   variable already holds the value it results in.
+- `case` follows the decision tree that the compiler already makes from the
+  patterns, as in JavaScript. A subject that isn't a variable is stored in
+  `$l__subject` first, so it runs only once. The last branch has no check, since
+  one of the patterns always matches.
+- A clause that the tree reaches in several places is lowered once for each.
 - Operands are lowered left to right, so numbering follows the source.
 - Shadowing variables get a number, `$l_x` then `$l_x$1`, because they can have
   different types and the old value may still be needed. Arguments are read as
@@ -95,8 +102,12 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Constants holding tuples, records or bit arrays are not implemented.
 - `ConstantGet` and `Call` have only a name, so they can't refer to another module.
 - Tail calls are not marked, so deep recursion could overflow the stack.
-- The `case` prototype in `webassembly.rs` does not use `WasmOp`. It is to be
-  rewritten from scratch and deleted when the loop reaches `case`.
+- The `case` prototype in `webassembly.rs` and `WasmOp::If` are replaced by the
+  lowering in `expr.rs` and `AIf`. They can't be deleted yet, because the dead
+  `if false` block in `codegen.rs` uses them, and the loop may not edit that file.
+- `case` with guards, or with patterns of strings with a prefix, lists, tuples,
+  records or bit arrays, is not implemented.
+- Blocks and `AIf` don't record the type they result in, which WAT needs.
 - `echo` with a message (`echo x as "..."`) is not implemented. `AEcho` also lacks
   the source location that the other targets print.
 - `let` with any other pattern, such as `#(a, b)`, is not implemented.

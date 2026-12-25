@@ -1,0 +1,30 @@
+---
+source: compiler-core/src/webassembly/tests/case.rs
+expression: "\npub fn main() {\n  let x = number()\n  echo x\n\n  let result = case x {\n    // Match specific values\n    0 -> \"Zero\"\n    1 -> \"One\"\n\n    // Match any other value\n    _ -> \"Other\"\n  }\n  echo result\n}\n\nfn number() -> Int {\n  3\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  let x = number()
+  echo x
+
+  let result = case x {
+    // Match specific values
+    0 -> "Zero"
+    1 -> "One"
+
+    // Match any other value
+    _ -> "Other"
+  }
+  echo result
+}
+
+fn number() -> Int {
+  3
+}
+
+
+----- COMPILED WASM
+(func $fn_number (result Int) (block $bl_1 (@a_const_int 3)))
+
+(func $fn_main (result String) (block $bl_1 (@local_set $l_x (call $fn_number)) (@echo (local.get $l_x)) (@local_set $l_result (block $bl_2 (@if (@bin_op eq (local.get $l_x) (@a_const_int 0)) (then (@a_const_string "Zero")) (else (@if (@bin_op eq (local.get $l_x) (@a_const_int 1)) (then (@a_const_string "One")) (else (@a_const_string "Other"))))))) (@echo (local.get $l_result))))
