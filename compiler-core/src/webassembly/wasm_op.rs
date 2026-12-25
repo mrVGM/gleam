@@ -123,6 +123,12 @@ pub enum WasmOp {
         tail: Option<Box<WasmOp>>,
     },
 
+    AListIsEmpty(Box<WasmOp>),
+    /// The first element of a list that is known not to be empty.
+    AListFirst(Box<WasmOp>),
+    /// The elements after the first of a list that is known not to be empty.
+    AListRest(Box<WasmOp>),
+
     ABinOp {
         kind: ABinOpKind,
         left: Box<WasmOp>,
@@ -339,6 +345,10 @@ impl<'a> Documentable<'a> for WasmOp {
                             stack.push(Item::ToAssemble(wasm_op));
                             stack.push(Item::ToProcess(left));
                             stack.push(Item::ToProcess(right));
+                        }
+                        WasmOp::AListIsEmpty(list) | WasmOp::AListFirst(list) | WasmOp::AListRest(list) => {
+                            stack.push(Item::ToAssemble(wasm_op));
+                            stack.push(Item::ToProcess(list));
                         }
                         WasmOp::AStringStartsWith { string, .. }
                         | WasmOp::AStringAfterPrefix { string, .. } => {
@@ -575,6 +585,16 @@ impl<'a> Documentable<'a> for WasmOp {
                                 Document::eco_string(format!["(global $c_{name}"].into()),
                                 ")",
                             ));
+                        }
+                        WasmOp::AListIsEmpty(_) | WasmOp::AListFirst(_) | WasmOp::AListRest(_) => {
+                            let list = computed.pop().expect("list should already be printed");
+                            let name = match wasm_op {
+                                WasmOp::AListIsEmpty(_) => "(@list_is_empty",
+                                WasmOp::AListFirst(_) => "(@list_first",
+                                _ => "(@list_rest",
+                            };
+                            let doc = docvec![docvec![break_("", " "), list].nest(1), break_("", "")];
+                            computed.push(doc.surround(name, ")"));
                         }
                         WasmOp::AStringStartsWith { string: _, prefix }
                         | WasmOp::AStringAfterPrefix { string: _, prefix } => {
