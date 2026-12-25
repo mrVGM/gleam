@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use ecow::EcoString;
 use num_bigint::BigInt;
 
-use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp, WasmVariant}, wasm_value::WasmValueType}};
+use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, TypedCallArg, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp, WasmVariant}, wasm_value::WasmValueType}};
 
 /// Numbers the blocks of one function, starting from 1, so that the output for a
 /// function does not depend on what was compiled before it.
@@ -319,6 +319,16 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                     stack.push(Item::ToAssemble(expr));
                     stack.push(Item::ToProcess(tuple));
                 }
+                TypedExpr::RecordAccess { record, .. } | TypedExpr::PositionalAccess { record, .. } => {
+                    stack.push(Item::ToAssemble(expr));
+                    stack.push(Item::ToProcess(record));
+                }
+                TypedExpr::RecordUpdate {
+                    updated_record_assigned_name, updated_record, constructor, arguments, ..
+                } => {
+                    let assigned = updated_record_assigned_name.as_ref().map(|name| (name, updated_record.as_ref()));
+                    computed.push(record_update_to_op(assigned, constructor, arguments, scope, block_ids));
+                }
                 TypedExpr::Fn { arguments, body, type_, .. } => {
                     computed.push(closure_to_op(arguments, body, type_, scope, block_ids));
                 }
@@ -376,6 +386,10 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                     let tuple = computed.pop().expect("tuple should already be computed");
                     computed.push(WasmOp::ATupleGet { tuple: Box::new(tuple), index: *index });
                 }
+                TypedExpr::RecordAccess { index, .. } | TypedExpr::PositionalAccess { index, .. } => {
+                    let record = computed.pop().expect("record should already be computed");
+                    computed.push(WasmOp::ARecordGet { record: Box::new(record), index: *index });
+                }
                 TypedExpr::NegateBool { .. } => {
                     let value = computed.pop().expect("negated value should already be computed");
                     computed.push(not(value));
@@ -417,6 +431,36 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
     }
 
     computed.pop().expect("expression_to_op should produce exactly one WasmOp")
+}
+
+/// The type checker adds the fields that don't change to the arguments. They read
+/// the record from a variable, which it names if the code doesn't have one.
+fn record_update_to_op(
+    assigned: Option<(&EcoString, &TypedExpr)>,
+    constructor: &TypedExpr,
+    arguments: &[TypedCallArg],
+    scope: &mut Scope,
+    block_ids: &mut BlockIds,
+) -> WasmOp {
+    let Some(variant) = constructed_variant(constructor) else {
+        return WasmOp::NotImplemented;
+    };
+    let id = assigned.map(|_| block_ids.next());
+    let visible_outside = scope.visible.clone();
+    let assignment = assigned.map(|(name, record)| {
+        let value = Box::new(expression_to_op(record, scope, block_ids));
+        WasmOp::LocalSet { local: scope.define(name), value }
+    });
+    let fields = arguments.iter()
+        .map(|argument| expression_to_op(&argument.value, scope, block_ids))
+        .collect();
+    scope.visible = visible_outside;
+
+    let record = WasmOp::ARecord { variant, fields };
+    match (id, assignment) {
+        (Some(id), Some(assignment)) => WasmOp::Block { id, ops: vec![assignment, record] },
+        _ => record,
+    }
 }
 
 /// Variables defined by the statements are not visible after the block.
@@ -711,7 +755,11 @@ fn guard_to_op(guard: &TypedClauseGuard, scope: &mut Scope) -> WasmOp {
             tuple: Box::new(guard_to_op(tuple, scope)),
             index: *index,
         },
-        ClauseGuard::FieldAccess { .. }
+        ClauseGuard::FieldAccess { container, index: Some(index), .. } => WasmOp::ARecordGet {
+            record: Box::new(guard_to_op(container, scope)),
+            index: *index,
+        },
+        ClauseGuard::FieldAccess { index: None, .. }
         | ClauseGuard::ModuleSelect { .. }
         | ClauseGuard::Invalid { .. } => WasmOp::NotImplemented,
     }
