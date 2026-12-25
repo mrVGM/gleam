@@ -25,6 +25,7 @@ mod lists;
 mod generics;
 mod literals;
 mod operators;
+mod pipelines;
 mod variables;
 
 /// Compiles a single module without imports and snapshots the `WasmOp` tree of

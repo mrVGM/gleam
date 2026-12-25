@@ -9,7 +9,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Int, Float and String literals, including string escapes
 - `True` and `False`
 - Binary operators
-- `echo` without a message
+- `echo` without a message, also as a pipeline step
 - `let` with a variable name, and reading variables and arguments
 - `let` with a discard pattern, `_` or `_name`
 - Block expressions
@@ -17,6 +17,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Calls of functions of the same module, also with labelled arguments
 - Functions of the module as values, and calls of functions held in values
 - Anonymous functions, including the variables they capture, and function captures
+- Pipelines
 - Module constants holding literals, functions, lists or other constants
 
 ## Tour lessons used
@@ -33,6 +34,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Higher order functions: functions as values.
 - Anonymous functions: closures. This also covers Function captures.
 - Generic functions: the `Generic` value type.
+- Pipelines: pipelines and `|> echo`.
 
 ## Design decisions
 
@@ -69,6 +71,9 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   the function around them, so a captured variable keeps its name in the body.
 - `Generic` is the type of values whose type is a type variable. One function is
   generated for all types, instead of a copy for each, as on the other targets.
+- A pipeline is a `Block` that stores the value of each step in a variable, `$l__pipe`,
+  as the type checker expands it. An `echo` step stores nothing, because the
+  variable already holds the value it results in.
 - Operands are lowered left to right, so numbering follows the source.
 - Shadowing variables get a number, `$l_x` then `$l_x$1`, because they can have
   different types and the old value may still be needed. Arguments are read as
@@ -91,9 +96,8 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Tail calls are not marked, so deep recursion could overflow the stack.
 - The `case` prototype in `webassembly.rs` does not use `WasmOp`. It is to be
   rewritten from scratch and deleted when the loop reaches `case`.
-- `echo` with a message (`echo x as "..."`) and as a pipeline step are not
-  implemented. `AEcho` also lacks the source location that the other targets
-  print.
+- `echo` with a message (`echo x as "..."`) is not implemented. `AEcho` also lacks
+  the source location that the other targets print.
 - `let` with any other pattern, such as `#(a, b)`, is not implemented.
 - Variables don't record their type, and functions don't list their variables.
   WAT needs both to declare locals.

@@ -1,0 +1,32 @@
+---
+source: compiler-core/src/webassembly/tests/pipelines.rs
+expression: "\npub fn main() {\n  // Without the pipe operator\n  echo append(append(\"Hello\", \", \"), \"Mike!\")\n\n  // With the pipe operator\n  \"Hello\"\n  |> append(\", \")\n  |> append(\"Mike!\")\n  |> echo\n\n  // Changing order with function capturing\n  \"1\"\n  |> append(\"2\")\n  |> append(\"3\", _)\n  |> echo\n}\n\nfn append(first: String, second: String) -> String {\n  first <> second\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  // Without the pipe operator
+  echo append(append("Hello", ", "), "Mike!")
+
+  // With the pipe operator
+  "Hello"
+  |> append(", ")
+  |> append("Mike!")
+  |> echo
+
+  // Changing order with function capturing
+  "1"
+  |> append("2")
+  |> append("3", _)
+  |> echo
+}
+
+fn append(first: String, second: String) -> String {
+  first <> second
+}
+
+
+----- COMPILED WASM
+(func $fn_append (param $arg_first String) (param $arg_second String) (result String) (block $bl_1 (@bin_op concatenate (local.get $arg_first) (local.get $arg_second))))
+
+(func $fn_main (result String) (block $bl_1 (@echo (call $fn_append (call $fn_append (@a_const_string "Hello") (@a_const_string ", ")) (@a_const_string "Mike!"))) (block $bl_2 (@local_set $l__pipe (@a_const_string "Hello")) (@local_set $l__pipe$1 (call $fn_append (local.get $l__pipe) (@a_const_string ", "))) (@local_set $l__pipe$2 (call $fn_append (local.get $l__pipe$1) (@a_const_string "Mike!"))) (@echo (local.get $l__pipe$2))) (block $bl_3 (@local_set $l__pipe$3 (@a_const_string "1")) (@local_set $l__pipe$4 (call $fn_append (local.get $l__pipe$3) (@a_const_string "2"))) (@local_set $l__pipe$5 (@call_value (@closure (param $arg__capture String) (result String) (block $bl_4 (call $fn_append (@a_const_string "3") (local.get $arg__capture)))) (local.get $l__pipe$4))) (@echo (local.get $l__pipe$5)))))

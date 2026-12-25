@@ -1,0 +1,20 @@
+---
+source: compiler-core/src/webassembly/tests/pipelines.rs
+expression: "\npub fn main(double: fn(Int) -> Int) {\n  let x = 1 |> double |> fn(a) { a + 1 } |> adder(2)\n  { x |> double } + { 3 |> double }\n}\n\nfn adder(x: Int) -> fn(Int) -> Int {\n  fn(y) { x + y }\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main(double: fn(Int) -> Int) {
+  let x = 1 |> double |> fn(a) { a + 1 } |> adder(2)
+  { x |> double } + { 3 |> double }
+}
+
+fn adder(x: Int) -> fn(Int) -> Int {
+  fn(y) { x + y }
+}
+
+
+----- COMPILED WASM
+(func $fn_adder (param $arg_x Int) (result Function) (block $bl_1 (@closure (@captures $arg_x) (param $arg_y Int) (result Int) (block $bl_2 (@bin_op add_int (local.get $arg_x) (local.get $arg_y))))))
+
+(func $fn_main (param $arg_double Function) (result Int) (block $bl_1 (@local_set $l_x (block $bl_2 (@local_set $l__pipe (@a_const_int 1)) (@local_set $l__pipe$1 (@call_value (local.get $arg_double) (local.get $l__pipe))) (@local_set $l__pipe$2 (@call_value (@closure (param $arg_a Int) (result Int) (block $bl_3 (@bin_op add_int (local.get $arg_a) (@a_const_int 1)))) (local.get $l__pipe$1))) (@call_value (call $fn_adder (@a_const_int 2)) (local.get $l__pipe$2)))) (@bin_op add_int (block $bl_4 (block $bl_5 (@local_set $l__pipe$3 (local.get $l_x)) (@call_value (local.get $arg_double) (local.get $l__pipe$3)))) (block $bl_6 (block $bl_7 (@local_set $l__pipe$4 (@a_const_int 3)) (@call_value (local.get $arg_double) (local.get $l__pipe$4)))))))
