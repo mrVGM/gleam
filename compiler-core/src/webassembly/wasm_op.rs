@@ -62,6 +62,23 @@ impl<'a> Documentable<'a> for ABinOpKind {
     }
 }
 
+/// Why a program stops with an error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WasmPanicKind {
+    Todo,
+    Panic,
+}
+
+impl<'a> Documentable<'a> for WasmPanicKind {
+    fn to_doc(self) -> Document<'a> {
+        match self {
+            WasmPanicKind::Todo => "todo",
+            WasmPanicKind::Panic => "panic",
+        }
+        .to_doc()
+    }
+}
+
 /// How the value of a bit array segment is turned into bits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WasmSegmentKind {
@@ -232,6 +249,12 @@ pub enum WasmOp {
     /// Prints the value for debugging, and results in that same value.
     AEcho {
         value: Box<WasmOp>,
+    },
+
+    /// Stops the program with an error message, so it never results in a value.
+    APanic {
+        kind: WasmPanicKind,
+        message: Box<WasmOp>,
     },
 
     Nop,
@@ -485,6 +508,10 @@ impl<'a> Documentable<'a> for WasmOp {
                         WasmOp::AEcho { value } => {
                             stack.push(Item::ToAssemble(wasm_op));
                             stack.push(Item::ToProcess(value));
+                        }
+                        WasmOp::APanic { message, .. } => {
+                            stack.push(Item::ToAssemble(wasm_op));
+                            stack.push(Item::ToProcess(message));
                         }
                         WasmOp::Nop => {
                             computed.push(Document::eco_string("nop".into()));
@@ -759,6 +786,12 @@ impl<'a> Documentable<'a> for WasmOp {
                             ];
                             let doc = docvec![doc.nest(1), break_("", "")];
                             computed.push(doc.surround("(@record_get", ")"));
+                        }
+                        WasmOp::APanic { kind, .. } => {
+                            let message = computed.pop().expect("message should already be printed");
+                            let doc = docvec![break_("", " "), kind.to_doc(), break_("", " "), message];
+                            let doc = docvec![doc.nest(1), break_("", "")];
+                            computed.push(doc.surround("(@panic", ")"));
                         }
                         WasmOp::ABitArray(segments) => {
                             let mut items = vec![];
