@@ -1,0 +1,31 @@
+---
+source: compiler-core/src/webassembly/tests/generics.rs
+expression: "\npub fn main() {\n  identity(fn(x) { x })(1)\n}\n\nfn identity(x) {\n  x\n}\n\npub fn first(a, _b) {\n  a\n}\n\npub fn wrap(x: a) -> List(a) {\n  [x]\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  identity(fn(x) { x })(1)
+}
+
+fn identity(x) {
+  x
+}
+
+pub fn first(a, _b) {
+  a
+}
+
+pub fn wrap(x: a) -> List(a) {
+  [x]
+}
+
+
+----- COMPILED WASM
+(func $fn_identity (param $arg_x Generic) (result Generic) (block $bl_1 (local.get $arg_x)))
+
+(func $fn_main (result Int) (block $bl_1 (@call_value (call $fn_identity (@closure (param $arg_x Int) (result Int) (block $bl_2 (local.get $arg_x)))) (@a_const_int 1))))
+
+(func $fn_first (param $arg_a Generic) (param $arg__ Generic) (result Generic) (block $bl_1 (local.get $arg_a)))
+
+(func $fn_wrap (param $arg_x Generic) (result List) (block $bl_1 (@list (local.get $arg_x))))

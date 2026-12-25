@@ -1,0 +1,30 @@
+---
+source: compiler-core/src/webassembly/tests/generics.rs
+expression: "\npub fn main() {\n  let add_one = fn(x) { x + 1 }\n  let exclaim = fn(x) { x <> \"!\" }\n\n  // Invalid, Int and String are not the same type\n  // twice(10, exclaim)\n\n  // Here the type variable is replaced by the type Int\n  echo twice(10, add_one)\n\n  // Here the type variable is replaced by the type String\n  echo twice(\"Hello\", exclaim)\n}\n\n// The name `value` refers to the same type multiple times\nfn twice(argument: value, my_function: fn(value) -> value) -> value {\n  my_function(my_function(argument))\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  let add_one = fn(x) { x + 1 }
+  let exclaim = fn(x) { x <> "!" }
+
+  // Invalid, Int and String are not the same type
+  // twice(10, exclaim)
+
+  // Here the type variable is replaced by the type Int
+  echo twice(10, add_one)
+
+  // Here the type variable is replaced by the type String
+  echo twice("Hello", exclaim)
+}
+
+// The name `value` refers to the same type multiple times
+fn twice(argument: value, my_function: fn(value) -> value) -> value {
+  my_function(my_function(argument))
+}
+
+
+----- COMPILED WASM
+(func $fn_twice (param $arg_argument Generic) (param $arg_my_function Function) (result Generic) (block $bl_1 (@call_value (local.get $arg_my_function) (@call_value (local.get $arg_my_function) (local.get $arg_argument)))))
+
+(func $fn_main (result String) (block $bl_1 (@local_set $l_add_one (@closure (param $arg_x Int) (result Int) (block $bl_2 (@bin_op add_int (local.get $arg_x) (@a_const_int 1))))) (@local_set $l_exclaim (@closure (param $arg_x String) (result String) (block $bl_3 (@bin_op concatenate (local.get $arg_x) (@a_const_string "!"))))) (@echo (call $fn_twice (@a_const_int 10) (local.get $l_add_one))) (@echo (call $fn_twice (@a_const_string "Hello") (local.get $l_exclaim)))))

@@ -4,8 +4,8 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 
 ## Implemented
 
-- Function signatures with Int, Float, String, Bool, Nil, List, function and record
-  types
+- Function signatures with Int, Float, String, Bool, Nil, List, function, record
+  and generic types
 - Int, Float and String literals, including string escapes
 - `True` and `False`
 - Binary operators
@@ -32,6 +32,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Functions: calls. This also covers Labelled arguments and Label shorthand syntax.
 - Higher order functions: functions as values.
 - Anonymous functions: closures. This also covers Function captures.
+- Generic functions: the `Generic` value type.
 
 ## Design decisions
 
@@ -66,6 +67,8 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   function between a variable and its use captures it too, to pass it on.
 - Blocks and variables of anonymous functions are numbered together with those of
   the function around them, so a captured variable keeps its name in the body.
+- `Generic` is the type of values whose type is a type variable. One function is
+  generated for all types, instead of a copy for each, as on the other targets.
 - Operands are lowered left to right, so numbering follows the source.
 - Shadowing variables get a number, `$l_x` then `$l_x$1`, because they can have
   different types and the old value may still be needed. Arguments are read as
@@ -79,7 +82,10 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 
 - Int literals must fit in 64 bits. Larger ones make the compiler panic.
 - The BitArray type in signatures and constants makes the compiler panic.
-- Arguments and results of a generic type are labelled `Record`.
+- Nothing marks where a value goes between a known type and `Generic`, such as the
+  arguments and the result of `twice(10, add_one)`. If the two are stored
+  differently, WAT needs a conversion there.
+- Tuples are labelled `Record`.
 - Constants holding tuples, records or bit arrays are not implemented.
 - `ConstantGet` and `Call` have only a name, so they can't refer to another module.
 - Tail calls are not marked, so deep recursion could overflow the stack.
