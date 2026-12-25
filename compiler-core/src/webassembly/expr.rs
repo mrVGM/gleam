@@ -235,7 +235,20 @@ fn statement_to_op(statement: &Statement<Arc<Type>, TypedExpr>, scope: &mut Scop
         Statement::Assignment(assignment) => assignment_to_op(assignment, scope, block_ids),
         // The type checker already turned it into a call with a callback.
         Statement::Use(use_) => expression_to_op(&use_.call, scope, block_ids),
-        _ => WasmOp::NotImplemented
+        Statement::Assert(assert) => {
+            let condition = Box::new(expression_to_op(&assert.value, scope, block_ids));
+            let message = match &assert.message {
+                Some(message) => expression_to_op(message, scope, block_ids),
+                // The same as in JavaScript.
+                None => WasmOp::AConstString("Assertion failed.".into()),
+            };
+            WasmOp::AIf {
+                condition,
+                // An `assert` results in `Nil`.
+                then: Box::new(WasmOp::ANil),
+                else_: Box::new(WasmOp::APanic { kind: WasmPanicKind::Assert, message: Box::new(message) }),
+            }
+        }
     }
 }
 
