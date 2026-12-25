@@ -1,0 +1,19 @@
+---
+source: compiler-core/src/webassembly/tests/string_patterns.rs
+expression: "\npub fn main(x: String) {\n  case x {\n    \"a\\nb\" -> \"1\"\n    \"a\\n\" <> rest -> rest\n    \"c\" as letter <> rest -> rest <> letter\n    \"d\" <> _ -> x\n    all -> all\n  }\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main(x: String) {
+  case x {
+    "a\nb" -> "1"
+    "a\n" <> rest -> rest
+    "c" as letter <> rest -> rest <> letter
+    "d" <> _ -> x
+    all -> all
+  }
+}
+
+
+----- COMPILED WASM
+(func $fn_main (param $arg_x String) (result String) (block $bl_1 (block $bl_2 (@if (@bin_op eq (local.get $arg_x) (@a_const_string "a\nb")) (then (@a_const_string "1")) (else (@if (@string_starts_with (local.get $arg_x) "a\n") (then (block $bl_3 (@local_set $l__part (@string_after_prefix (local.get $arg_x) "a\n")) (block $bl_4 (@local_set $l_rest (local.get $l__part)) (local.get $l_rest)))) (else (@if (@string_starts_with (local.get $arg_x) "c") (then (block $bl_5 (@local_set $l__part$1 (@string_after_prefix (local.get $arg_x) "c")) (block $bl_6 (@local_set $l_letter (@a_const_string "c")) (@local_set $l_rest$1 (local.get $l__part$1)) (@bin_op concatenate (local.get $l_rest$1) (local.get $l_letter))))) (else (@if (@string_starts_with (local.get $arg_x) "d") (then (local.get $arg_x)) (else (block $bl_7 (@local_set $l_all (local.get $arg_x)) (local.get $l_all)))))))))))))

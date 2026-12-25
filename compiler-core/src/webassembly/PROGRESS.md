@@ -18,7 +18,8 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Functions of the module as values, and calls of functions held in values
 - Anonymous functions, including the variables they capture, and function captures
 - Pipelines
-- `case` with Int, Float, String, Bool, Nil and variable patterns
+- `case` with Int, Float, String, Bool, Nil and variable patterns, and string
+  prefixes
 - Module constants holding literals, functions, lists or other constants
 
 ## Tour lessons used
@@ -38,6 +39,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Pipelines: pipelines and `|> echo`.
 - Deprecations: `Nil`. This also covers the Nil lesson.
 - Case expressions: `case` on plain values. This also covers Variable patterns.
+- String patterns: string prefixes.
 
 ## Design decisions
 
@@ -81,6 +83,10 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   patterns, as in JavaScript. A subject that isn't a variable is stored in
   `$l__subject` first, so it runs only once. The last branch has no check, since
   one of the patterns always matches.
+- The parts of a value that a pattern gives access to, such as the rest of a string,
+  are stored in `$l__part` once the check passed, and only if they are used.
+- The string prefix ops hold the prefix itself and not its length, so they don't
+  depend on how strings are encoded.
 - A clause that the tree reaches in several places is lowered once for each.
 - Operands are lowered left to right, so numbering follows the source.
 - Shadowing variables get a number, `$l_x` then `$l_x$1`, because they can have
@@ -105,8 +111,8 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - The `case` prototype in `webassembly.rs` and `WasmOp::If` are replaced by the
   lowering in `expr.rs` and `AIf`. They can't be deleted yet, because the dead
   `if false` block in `codegen.rs` uses them, and the loop may not edit that file.
-- `case` with guards, or with patterns of strings with a prefix, lists, tuples,
-  records or bit arrays, is not implemented.
+- `case` with guards, or with patterns of lists, tuples, records or bit arrays, is
+  not implemented.
 - Blocks and `AIf` don't record the type they result in, which WAT needs.
 - `echo` with a message (`echo x as "..."`) is not implemented. `AEcho` also lacks
   the source location that the other targets print.
