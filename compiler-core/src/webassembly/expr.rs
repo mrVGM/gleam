@@ -85,27 +85,27 @@ fn wasm_value_type_of(type_: &Type) -> WasmValueType {
     }
 }
 
-fn assignment_to_op(assignment: &TypedAssignment, scope: &mut Scope) -> WasmOp {
+fn assignment_to_op(assignment: &TypedAssignment, scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
     match &assignment.pattern {
         Pattern::Variable { name, .. } => {
             // The value comes first, because it can use a variable that the new
             // one shadows: `let x = x + 1`.
-            let value = Box::new(expression_to_op(&assignment.value, scope));
+            let value = Box::new(expression_to_op(&assignment.value, scope, block_ids));
             WasmOp::LocalSet { local: scope.define(name), value }
         }
         // There is no variable to store, but the value can have side effects and
         // is the result when the `let` ends a block.
-        Pattern::Discard { .. } => expression_to_op(&assignment.value, scope),
+        Pattern::Discard { .. } => expression_to_op(&assignment.value, scope, block_ids),
         _ => WasmOp::NotImplemented,
     }
 }
 
-fn statement_to_op(statement: &Statement<Arc<Type>, TypedExpr>, scope: &mut Scope) -> WasmOp {
+fn statement_to_op(statement: &Statement<Arc<Type>, TypedExpr>, scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
     match statement {
         Statement::Expression(expression) => {
-            expression_to_op(expression, scope)
+            expression_to_op(expression, scope, block_ids)
         }
-        Statement::Assignment(assignment) => assignment_to_op(assignment, scope),
+        Statement::Assignment(assignment) => assignment_to_op(assignment, scope, block_ids),
         _ => WasmOp::NotImplemented
     }
 }
@@ -137,7 +137,7 @@ fn binop_to_kind(op: &BinOp) -> ABinOpKind {
     }
 }
 
-fn expression_to_op(expression: &TypedExpr, scope: &Scope) -> WasmOp {
+fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
     enum Item<'a> {
         ToProcess(&'a TypedExpr),
         ToAssemble(&'a TypedExpr),
@@ -160,8 +160,10 @@ fn expression_to_op(expression: &TypedExpr, scope: &Scope) -> WasmOp {
                 }
                 TypedExpr::BinOp { left, right, .. } => {
                     stack.push(Item::ToAssemble(expr));
-                    stack.push(Item::ToProcess(left));
+                    // The left one ends on top, so it is processed first and
+                    // blocks and variables are numbered in source order.
                     stack.push(Item::ToProcess(right));
+                    stack.push(Item::ToProcess(left));
                 }
                 TypedExpr::Var { constructor, name, .. } => computed.push(match &constructor.variant {
                     ValueConstructorVariant::LocalVariable { .. } => WasmOp::LocalGet(scope.get(name)),
@@ -170,6 +172,9 @@ fn expression_to_op(expression: &TypedExpr, scope: &Scope) -> WasmOp {
                     }
                     _ => WasmOp::NotImplemented,
                 }),
+                TypedExpr::Block { statements, .. } => {
+                    computed.push(block_to_op(statements, scope, block_ids));
+                }
                 // Without an expression it is a pipeline step, `x |> echo`.
                 TypedExpr::Echo { expression: Some(value), message: None, .. } => {
                     stack.push(Item::ToAssemble(expr));
@@ -179,8 +184,8 @@ fn expression_to_op(expression: &TypedExpr, scope: &Scope) -> WasmOp {
             },
             Item::ToAssemble(expr) => match expr {
                 TypedExpr::BinOp { operator, .. } => {
-                    let left = computed.pop().expect("left operand should already be computed");
                     let right = computed.pop().expect("right operand should already be computed");
+                    let left = computed.pop().expect("left operand should already be computed");
                     computed.push(WasmOp::ABinOp {
                         kind: binop_to_kind(operator),
                         left: Box::new(left),
@@ -199,16 +204,20 @@ fn expression_to_op(expression: &TypedExpr, scope: &Scope) -> WasmOp {
     computed.pop().expect("expression_to_op should produce exactly one WasmOp")
 }
 
-fn body_to_op(func: &Function<Arc<Type>, TypedExpr>, block_ids: &mut BlockIds) -> WasmOp {
-    let mut scope = Scope::new(func);
-    let ops = func.body.iter().map(|statement| {
-        statement_to_op(statement, &mut scope)
-    });
+/// Variables defined by the statements are not visible after the block.
+fn block_to_op(statements: &[Statement<Arc<Type>, TypedExpr>], scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
+    let id = block_ids.next();
+    let visible_outside = scope.visible.clone();
+    let ops = statements.iter()
+        .map(|statement| statement_to_op(statement, scope, block_ids))
+        .collect();
+    scope.visible = visible_outside;
 
-    WasmOp::Block {
-        id: block_ids.next(),
-        ops: ops.collect()
-    }
+    WasmOp::Block { id, ops }
+}
+
+fn body_to_op(func: &Function<Arc<Type>, TypedExpr>, block_ids: &mut BlockIds) -> WasmOp {
+    block_to_op(&func.body, &mut Scope::new(func), block_ids)
 }
 
 fn function_to_op(func: &Function<Arc<Type>, TypedExpr>) -> WasmOp {
