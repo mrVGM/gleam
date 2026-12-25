@@ -172,6 +172,8 @@ fn statement_to_op(statement: &Statement<Arc<Type>, TypedExpr>, scope: &mut Scop
             expression_to_op(expression, scope, block_ids)
         }
         Statement::Assignment(assignment) => assignment_to_op(assignment, scope, block_ids),
+        // The type checker already turned it into a call with a callback.
+        Statement::Use(use_) => expression_to_op(&use_.call, scope, block_ids),
         _ => WasmOp::NotImplemented
     }
 }
