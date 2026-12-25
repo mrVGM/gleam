@@ -1,0 +1,31 @@
+---
+source: compiler-core/src/webassembly/tests/tail_calls.rs
+expression: "\npub fn main(f: fn(Int) -> Int, x: Int) {\n  f(x)\n  let y = main(f, x)\n  let g = fn(z) { f(f(z)) }\n  case f(x) {\n    0 -> {\n      let _ = f(1)\n      main(f, f(x))\n    }\n    1 -> f(y) + 1\n    2 -> echo f(2)\n    3 -> x |> f |> g\n    _ -> f(3)\n  }\n}\n\npub fn ending_with_let(x: Int) {\n  let y = ending_with_let(x)\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main(f: fn(Int) -> Int, x: Int) {
+  f(x)
+  let y = main(f, x)
+  let g = fn(z) { f(f(z)) }
+  case f(x) {
+    0 -> {
+      let _ = f(1)
+      main(f, f(x))
+    }
+    1 -> f(y) + 1
+    2 -> echo f(2)
+    3 -> x |> f |> g
+    _ -> f(3)
+  }
+}
+
+pub fn ending_with_let(x: Int) {
+  let y = ending_with_let(x)
+}
+
+
+----- COMPILED WASM
+(func $fn_main (param $arg_f Function) (param $arg_x Int) (result Int) (block $bl_1 (@call_value (local.get $arg_f) (local.get $arg_x)) (@local_set $l_y (call $fn_main (local.get $arg_f) (local.get $arg_x))) (@local_set $l_g (@closure (@captures $arg_f) (param $arg_z Int) (result Int) (block $bl_2 (@return_call_value (local.get $arg_f) (@call_value (local.get $arg_f) (local.get $arg_z)))))) (block $bl_3 (@local_set $l__subject (@call_value (local.get $arg_f) (local.get $arg_x))) (@if (@bin_op eq (local.get $l__subject) (@a_const_int 0)) (then (block $bl_4 (@call_value (local.get $arg_f) (@a_const_int 1)) (return_call $fn_main (local.get $arg_f) (@call_value (local.get $arg_f) (local.get $arg_x))))) (else (@if (@bin_op eq (local.get $l__subject) (@a_const_int 1)) (then (@bin_op add_int (@call_value (local.get $arg_f) (local.get $l_y)) (@a_const_int 1))) (else (@if (@bin_op eq (local.get $l__subject) (@a_const_int 2)) (then (@echo (@call_value (local.get $arg_f) (@a_const_int 2)))) (else (@if (@bin_op eq (local.get $l__subject) (@a_const_int 3)) (then (block $bl_5 (@local_set $l__pipe (local.get $arg_x)) (@local_set $l__pipe$1 (@call_value (local.get $arg_f) (local.get $l__pipe))) (@return_call_value (local.get $l_g) (local.get $l__pipe$1)))) (else (@return_call_value (local.get $arg_f) (@a_const_int 3)))))))))))))
+
+(func $fn_ending_with_let (param $arg_x Int) (result Generic) (block $bl_1 (@local_set $l_y (call $fn_ending_with_let (local.get $arg_x)))))

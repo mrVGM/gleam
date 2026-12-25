@@ -15,6 +15,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Block expressions
 - List literals, also with a tail: `[1, 2, ..rest]`
 - Calls of functions of the same module, also with labelled arguments
+- Tail calls
 - Functions of the module as values, and calls of functions held in values
 - Anonymous functions, including the variables they capture, and function captures
 - Pipelines
@@ -42,6 +43,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - String patterns: string prefixes.
 - List patterns: matching on lists. This also covers Recursion, List recursion,
   Multiple subjects, Alternative patterns and Pattern aliases.
+- Tail calls: marking them.
 
 ## Design decisions
 
@@ -71,6 +73,10 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - `CallValue` calls a function held in a value. It is separate from `Call` because
   a direct call is cheaper, and a value may hold a closure with captured
   variables. How a function value is stored is left open.
+- Calls in tail position are marked with `is_tail` once the body of a function is
+  complete, and printed as `return_call`. WebAssembly has instructions for them, so
+  recursion doesn't have to become a loop, as it does in JavaScript, and calls of
+  other functions benefit too.
 - `Closure` stays in the tree where the function is written and lists the locals it
   captures. Generating WAT has to move the body to a function of its own. A
   function between a variable and its use captures it too, to pass it on.
@@ -105,11 +111,11 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - The BitArray type in signatures and constants makes the compiler panic.
 - Nothing marks where a value goes between a known type and `Generic`, such as the
   arguments and the result of `twice(10, add_one)`. If the two are stored
-  differently, WAT needs a conversion there.
+  differently, WAT needs a conversion there. A call whose result has to be
+  converted can't be a tail call.
 - Tuples are labelled `Record`.
 - Constants holding tuples, records or bit arrays are not implemented.
 - `ConstantGet` and `Call` have only a name, so they can't refer to another module.
-- Tail calls are not marked, so deep recursion could overflow the stack.
 - The `case` prototype in `webassembly.rs` and `WasmOp::If` are replaced by the
   lowering in `expr.rs` and `AIf`. They can't be deleted yet, because the dead
   `if false` block in `codegen.rs` uses them, and the loop may not edit that file.

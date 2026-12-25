@@ -30,6 +30,7 @@ mod nil;
 mod operators;
 mod pipelines;
 mod string_patterns;
+mod tail_calls;
 mod variables;
 
 /// Compiles a single module without imports and snapshots the `WasmOp` tree of

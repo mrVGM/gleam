@@ -1,0 +1,34 @@
+---
+source: compiler-core/src/webassembly/tests/tail_calls.rs
+expression: "\npub fn main() {\n  echo factorial(5)\n  echo factorial(7)\n}\n\npub fn factorial(x: Int) -> Int {\n  // The public function calls the private tail recursive function\n  factorial_loop(x, 1)\n}\n\nfn factorial_loop(x: Int, accumulator: Int) -> Int {\n  case x {\n    0 -> accumulator\n    1 -> accumulator\n\n    // The last thing this function does is call itself\n    // In the previous lesson the last thing it did was multiply two ints\n    _ -> factorial_loop(x - 1, accumulator * x)\n  }\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  echo factorial(5)
+  echo factorial(7)
+}
+
+pub fn factorial(x: Int) -> Int {
+  // The public function calls the private tail recursive function
+  factorial_loop(x, 1)
+}
+
+fn factorial_loop(x: Int, accumulator: Int) -> Int {
+  case x {
+    0 -> accumulator
+    1 -> accumulator
+
+    // The last thing this function does is call itself
+    // In the previous lesson the last thing it did was multiply two ints
+    _ -> factorial_loop(x - 1, accumulator * x)
+  }
+}
+
+
+----- COMPILED WASM
+(func $fn_factorial_loop (param $arg_x Int) (param $arg_accumulator Int) (result Int) (block $bl_1 (block $bl_2 (@if (@bin_op eq (local.get $arg_x) (@a_const_int 0)) (then (local.get $arg_accumulator)) (else (@if (@bin_op eq (local.get $arg_x) (@a_const_int 1)) (then (local.get $arg_accumulator)) (else (return_call $fn_factorial_loop (@bin_op sub_int (local.get $arg_x) (@a_const_int 1)) (@bin_op mult_int (local.get $arg_accumulator) (local.get $arg_x))))))))))
+
+(func $fn_factorial (param $arg_x Int) (result Int) (block $bl_1 (return_call $fn_factorial_loop (local.get $arg_x) (@a_const_int 1))))
+
+(func $fn_main (result Int) (block $bl_1 (@echo (call $fn_factorial (@a_const_int 5))) (@echo (call $fn_factorial (@a_const_int 7)))))
