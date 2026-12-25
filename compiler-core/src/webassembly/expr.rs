@@ -107,6 +107,8 @@ fn wasm_value_type_of(type_: &Type) -> WasmValueType {
         todo!("BitArray not yet supported")
     } else if type_.fn_types().is_some() {
         WasmValueType::Function
+    } else if type_.is_variable() {
+        WasmValueType::Generic
     } else {
         WasmValueType::Record
     }
