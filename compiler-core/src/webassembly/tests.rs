@@ -31,6 +31,7 @@ mod literals;
 mod nil;
 mod opaque_types;
 mod operators;
+mod panics;
 mod pipelines;
 mod records;
 mod string_patterns;

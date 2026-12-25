@@ -24,6 +24,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Tuples and `.0` access
 - Bit array expressions
 - `use`
+- `todo` and `panic`
 - Records of custom types, with field access and updates, and constructors as
   functions
 - `let` with a pattern that always matches, such as `#(a, b)`
@@ -55,6 +56,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Custom types: records. This also covers Records, Record accessors, Record pattern
   matching, Record updates, Generic custom types and Results.
 - Bit arrays: bit array expressions.
+- Todo: todo and panic. This also covers Panic.
 - Use: use expressions. Opaque types needed nothing new.
 - Guards: guards. No lesson uses `!x` and `-x`, which were added along with them.
 
@@ -116,6 +118,8 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   type checker turns them into positions. `Result` is a custom type like any other,
   but `Bool` and `Nil` have ops of their own.
 - A constructor used as a function lowers to a `Closure` that makes the record.
+- `APanic` always holds a message, with the same defaults as JavaScript. `Trap` stays
+  for code that the type checker proved can't run.
 - The segments of a bit array hold their size in bits, with the unit and the
   default size already applied.
 - `!x` lowers to `x == False` and `-x` to `0 - x`, so they need no ops.
@@ -143,6 +147,8 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   `if false` block in `codegen.rs` uses them, and the loop may not edit that file.
 - `case` with patterns of bit arrays is not implemented.
 - Blocks and `AIf` don't record the type they result in, which WAT needs.
+- `APanic` doesn't hold the module, function and line that Gleam reports with the
+  error.
 - `echo` with a message (`echo x as "..."`) is not implemented. `AEcho` also lacks
   the source location that the other targets print.
 - `let assert` is not implemented.

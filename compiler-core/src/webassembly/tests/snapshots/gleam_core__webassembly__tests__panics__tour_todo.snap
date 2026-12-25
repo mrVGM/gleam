@@ -1,0 +1,19 @@
+---
+source: compiler-core/src/webassembly/tests/panics.rs
+expression: "\npub fn main() {\n  todo as \"I haven't written this code yet!\"\n}\n\npub fn todo_without_reason() {\n  todo\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  todo as "I haven't written this code yet!"
+}
+
+pub fn todo_without_reason() {
+  todo
+}
+
+
+----- COMPILED WASM
+(func $fn_main (result Generic) (block $bl_1 (@panic todo (@a_const_string "I haven't written this code yet!"))))
+
+(func $fn_todo_without_reason (result Generic) (block $bl_1 (@panic todo (@a_const_string "`todo` expression evaluated. This code has not yet been implemented."))))

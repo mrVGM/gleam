@@ -1,0 +1,27 @@
+---
+source: compiler-core/src/webassembly/tests/panics.rs
+expression: "\npub fn main(reason: String) -> Int {\n  case reason {\n    \"\" -> panic\n    \"a\" -> todo as message(reason)\n    _ -> 1 + panic as { \"Failed: \" <> reason }\n  }\n}\n\nfn message(reason: String) -> String {\n  reason\n}\n\npub fn empty() -> Int {}\n"
+---
+----- SOURCE CODE
+
+pub fn main(reason: String) -> Int {
+  case reason {
+    "" -> panic
+    "a" -> todo as message(reason)
+    _ -> 1 + panic as { "Failed: " <> reason }
+  }
+}
+
+fn message(reason: String) -> String {
+  reason
+}
+
+pub fn empty() -> Int {}
+
+
+----- COMPILED WASM
+(func $fn_message (param $arg_reason String) (result String) (block $bl_1 (local.get $arg_reason)))
+
+(func $fn_main (param $arg_reason String) (result Int) (block $bl_1 (block $bl_2 (@if (@bin_op eq (local.get $arg_reason) (@a_const_string "")) (then (@panic panic (@a_const_string "`panic` expression evaluated."))) (else (@if (@bin_op eq (local.get $arg_reason) (@a_const_string "a")) (then (@panic todo (call $fn_message (local.get $arg_reason)))) (else (@bin_op add_int (@a_const_int 1) (@panic panic (block $bl_3 (@bin_op concatenate (@a_const_string "Failed: ") (local.get $arg_reason))))))))))))
+
+(func $fn_empty (result Int) (block $bl_1 (@panic todo (@a_const_string "`todo` expression evaluated. This code has not yet been implemented."))))

@@ -1,0 +1,25 @@
+---
+source: compiler-core/src/webassembly/tests/panics.rs
+expression: "\npub fn main() {\n  print_score(10)\n  print_score(100_000)\n  print_score(-1)\n}\n\npub fn print_score(score: Int) {\n  case score {\n    score if score > 1000 -> echo \"High score!\"\n    score if score > 0 -> echo \"Still working on it\"\n    _ -> panic as \"Scores should never be negative!\"\n  }\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  print_score(10)
+  print_score(100_000)
+  print_score(-1)
+}
+
+pub fn print_score(score: Int) {
+  case score {
+    score if score > 1000 -> echo "High score!"
+    score if score > 0 -> echo "Still working on it"
+    _ -> panic as "Scores should never be negative!"
+  }
+}
+
+
+----- COMPILED WASM
+(func $fn_print_score (param $arg_score Int) (result String) (block $bl_1 (block $bl_2 (block $bl_3 (@local_set $l_score (local.get $arg_score)) (@if (@bin_op gt_int (local.get $l_score) (@a_const_int 1000)) (then (@echo (@a_const_string "High score!"))) (else (block $bl_4 (@local_set $l_score$1 (local.get $arg_score)) (@if (@bin_op gt_int (local.get $l_score$1) (@a_const_int 0)) (then (@echo (@a_const_string "Still working on it"))) (else (@panic panic (@a_const_string "Scores should never be negative!")))))))))))
+
+(func $fn_main (result String) (block $bl_1 (call $fn_print_score (@a_const_int 10)) (call $fn_print_score (@a_const_int 100000)) (return_call $fn_print_score (@a_const_int -1))))
