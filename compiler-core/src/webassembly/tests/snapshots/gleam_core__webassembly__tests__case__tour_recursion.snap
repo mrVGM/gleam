@@ -1,0 +1,37 @@
+---
+source: compiler-core/src/webassembly/tests/case.rs
+expression: "\npub fn main() {\n  echo factorial(5)\n  echo factorial(7)\n}\n\n// A recursive functions that calculates factorial\npub fn factorial(x: Int) -> Int {\n  case x {\n    // Base case\n    0 -> 1\n    1 -> 1\n\n    // Recursive case\n    _ -> x * factorial(step_towards_zero(x))\n  }\n}\n\nfn step_towards_zero(x: Int) -> Int {\n  case x >= 0 {\n    True -> x - 1\n    False -> x + 1\n  }\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  echo factorial(5)
+  echo factorial(7)
+}
+
+// A recursive functions that calculates factorial
+pub fn factorial(x: Int) -> Int {
+  case x {
+    // Base case
+    0 -> 1
+    1 -> 1
+
+    // Recursive case
+    _ -> x * factorial(step_towards_zero(x))
+  }
+}
+
+fn step_towards_zero(x: Int) -> Int {
+  case x >= 0 {
+    True -> x - 1
+    False -> x + 1
+  }
+}
+
+
+----- COMPILED WASM
+(func $fn_step_towards_zero (param $arg_x Int) (result Int) (block $bl_1 (block $bl_2 (@local_set $l__subject (@bin_op gt_eq_int (local.get $arg_x) (@a_const_int 0))) (@if (@bin_op eq (local.get $l__subject) (@a_const_bool true)) (then (@bin_op sub_int (local.get $arg_x) (@a_const_int 1))) (else (@bin_op add_int (local.get $arg_x) (@a_const_int 1)))))))
+
+(func $fn_factorial (param $arg_x Int) (result Int) (block $bl_1 (block $bl_2 (@if (@bin_op eq (local.get $arg_x) (@a_const_int 0)) (then (@a_const_int 1)) (else (@if (@bin_op eq (local.get $arg_x) (@a_const_int 1)) (then (@a_const_int 1)) (else (@bin_op mult_int (local.get $arg_x) (call $fn_factorial (call $fn_step_towards_zero (local.get $arg_x)))))))))))
+
+(func $fn_main (result Int) (block $bl_1 (@echo (call $fn_factorial (@a_const_int 5))) (@echo (call $fn_factorial (@a_const_int 7)))))

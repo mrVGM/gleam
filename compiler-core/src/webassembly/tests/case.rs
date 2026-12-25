@@ -116,3 +116,94 @@ pub fn main(x: Int) {
 "#
     );
 }
+
+// https://tour.gleam.run/flow-control/recursion/
+#[test]
+fn tour_recursion() {
+    assert_wasm!(
+        r#"
+pub fn main() {
+  echo factorial(5)
+  echo factorial(7)
+}
+
+// A recursive functions that calculates factorial
+pub fn factorial(x: Int) -> Int {
+  case x {
+    // Base case
+    0 -> 1
+    1 -> 1
+
+    // Recursive case
+    _ -> x * factorial(step_towards_zero(x))
+  }
+}
+
+fn step_towards_zero(x: Int) -> Int {
+  case x >= 0 {
+    True -> x - 1
+    False -> x + 1
+  }
+}
+"#
+    );
+}
+
+// https://tour.gleam.run/flow-control/pattern-aliases/
+#[test]
+fn tour_pattern_aliases() {
+    assert_wasm!(
+        r#"
+pub fn main() {
+  echo get_first_non_empty([[], [1, 2, 3], [4, 5]])
+  echo get_first_non_empty([[1, 2], [3, 4, 5], []])
+  echo get_first_non_empty([[], [], []])
+}
+
+fn get_first_non_empty(lists: List(List(t))) -> List(t) {
+  case lists {
+    [[_, ..] as first, ..] -> first
+    [_, ..rest] -> get_first_non_empty(rest)
+    [] -> []
+  }
+}
+"#
+    );
+}
+
+// Simplified from https://tour.gleam.run/flow-control/multiple-subjects/
+// The random numbers are replaced with arguments.
+#[test]
+fn tour_multiple_subjects() {
+    assert_wasm!(
+        r#"
+pub fn main(x: Int, y: Int) {
+  let result = case x, y {
+    0, 0 -> "Both are zero"
+    0, _ -> "First is zero"
+    _, 0 -> "Second is zero"
+    _, _ -> "Neither are zero"
+  }
+  echo result
+}
+"#
+    );
+}
+
+// Simplified from https://tour.gleam.run/flow-control/alternative-patterns/
+// The random number is replaced with an argument.
+#[test]
+fn tour_alternative_patterns() {
+    assert_wasm!(
+        r#"
+pub fn main(number: Int) {
+  let result = case number {
+    2 | 4 | 6 | 8 -> "This is an even number"
+    1 | 3 | 5 | 7 -> "This is an odd number"
+    _ -> "I'm not sure"
+  }
+  echo result
+}
+"#
+    );
+}

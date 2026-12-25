@@ -1,0 +1,19 @@
+---
+source: compiler-core/src/webassembly/tests/case.rs
+expression: "\npub fn main(x: Int, y: Int) {\n  let result = case x, y {\n    0, 0 -> \"Both are zero\"\n    0, _ -> \"First is zero\"\n    _, 0 -> \"Second is zero\"\n    _, _ -> \"Neither are zero\"\n  }\n  echo result\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main(x: Int, y: Int) {
+  let result = case x, y {
+    0, 0 -> "Both are zero"
+    0, _ -> "First is zero"
+    _, 0 -> "Second is zero"
+    _, _ -> "Neither are zero"
+  }
+  echo result
+}
+
+
+----- COMPILED WASM
+(func $fn_main (param $arg_x Int) (param $arg_y Int) (result String) (block $bl_1 (@local_set $l_result (block $bl_2 (@if (@bin_op eq (local.get $arg_x) (@a_const_int 0)) (then (@if (@bin_op eq (local.get $arg_y) (@a_const_int 0)) (then (@a_const_string "Both are zero")) (else (@a_const_string "First is zero")))) (else (@if (@bin_op eq (local.get $arg_y) (@a_const_int 0)) (then (@a_const_string "Second is zero")) (else (@a_const_string "Neither are zero"))))))) (@echo (local.get $l_result))))

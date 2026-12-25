@@ -40,7 +40,8 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Deprecations: `Nil`. This also covers the Nil lesson.
 - Case expressions: `case` on plain values. This also covers Variable patterns.
 - String patterns: string prefixes.
-- List patterns: matching on lists. This also covers List recursion.
+- List patterns: matching on lists. This also covers Recursion, List recursion,
+  Multiple subjects, Alternative patterns and Pattern aliases.
 
 ## Design decisions
 
