@@ -115,7 +115,12 @@ pub enum WasmOp {
         variant: u16,
         members: u16,
     },
-    APrependToList,
+    /// A list of the elements, in order, followed by those of the tail if there
+    /// is one: `[1, 2, ..tail]`.
+    AList {
+        elements: Vec<WasmOp>,
+        tail: Option<Box<WasmOp>>,
+    },
 
     ABinOp {
         kind: ABinOpKind,
@@ -259,8 +264,10 @@ impl<'a> Documentable<'a> for WasmOp {
                                 "(@pack_to_record {variant} {members})"
                             ].into()));
                         }
-                        WasmOp::APrependToList => {
-                            computed.push(Document::eco_string("@prepend".into()));
+                        WasmOp::AList { elements, tail } => {
+                            stack.push(Item::ToAssemble(wasm_op));
+                            stack.extend(elements.iter().map(Item::ToProcess));
+                            stack.extend(tail.as_deref().map(Item::ToProcess));
                         }
                         WasmOp::ABinOp { left, right, .. } => {
                             stack.push(Item::ToAssemble(wasm_op));
@@ -388,6 +395,22 @@ impl<'a> Documentable<'a> for WasmOp {
                                 Document::eco_string(")".into()),
                             );
                             computed.push(doc);
+                        }
+                        WasmOp::AList { elements, tail } => {
+                            let mut items = vec![];
+                            for _ in elements {
+                                items.push(break_("", " "));
+                                items.push(computed.pop().expect("list element should already be printed"));
+                            }
+                            if tail.is_some() {
+                                let tail = computed.pop().expect("list tail should already be printed");
+                                items.push(break_("", " "));
+                                items.push(tail.surround("(@tail ", ")"));
+                            }
+
+                            let doc = docvec![items].nest(1);
+                            let doc = docvec![doc, break_("", "")];
+                            computed.push(doc.surround("(@list", ")"));
                         }
                         WasmOp::AEcho { value: _ } => {
                             let value = computed.pop().expect("@@@ Should be able to unwrap it!");
