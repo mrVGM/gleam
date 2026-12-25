@@ -8,7 +8,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   and generic types
 - Int, Float and String literals, including string escapes
 - `True`, `False` and `Nil`
-- Binary operators
+- Binary operators, `!x` and `-x`
 - `echo` without a message, also as a pipeline step
 - `let` with a variable name, and reading variables and arguments
 - `let` with a discard pattern, `_` or `_name`
@@ -20,7 +20,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Anonymous functions, including the variables they capture, and function captures
 - Pipelines
 - `case` with Int, Float, String, Bool, Nil and variable patterns, string
-  prefixes and lists
+  prefixes and lists, also with guards
 - Module constants holding literals, functions, lists or other constants
 
 ## Tour lessons used
@@ -44,6 +44,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - List patterns: matching on lists. This also covers Recursion, List recursion,
   Multiple subjects, Alternative patterns and Pattern aliases.
 - Tail calls: marking them.
+- Guards: guards. No lesson uses `!x` and `-x`, which were added along with them.
 
 ## Design decisions
 
@@ -95,6 +96,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   are stored in `$l__part` once the check passed, and only if they are used.
 - The string prefix ops hold the prefix itself and not its length, so they don't
   depend on how strings are encoded.
+- `!x` lowers to `x == False` and `-x` to `0 - x`, so they need no ops.
 - A clause that the tree reaches in several places is lowered once for each.
 - Operands are lowered left to right, so numbering follows the source.
 - Shadowing variables get a number, `$l_x` then `$l_x$1`, because they can have
@@ -119,8 +121,8 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - The `case` prototype in `webassembly.rs` and `WasmOp::If` are replaced by the
   lowering in `expr.rs` and `AIf`. They can't be deleted yet, because the dead
   `if false` block in `codegen.rs` uses them, and the loop may not edit that file.
-- `case` with guards, or with patterns of tuples, records or bit arrays, is not
-  implemented.
+- `case` with patterns of tuples, records or bit arrays, and guards that read a part
+  of a tuple or a record, are not implemented.
 - Blocks and `AIf` don't record the type they result in, which WAT needs.
 - `echo` with a message (`echo x as "..."`) is not implemented. `AEcho` also lacks
   the source location that the other targets print.

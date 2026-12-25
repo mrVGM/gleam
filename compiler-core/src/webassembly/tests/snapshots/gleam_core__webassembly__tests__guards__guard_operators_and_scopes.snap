@@ -1,0 +1,22 @@
+---
+source: compiler-core/src/webassembly/tests/guards.rs
+expression: "\nconst limit = 10\n\npub fn main(x: Int, y: Bool) {\n  case x + 1 {\n    x if x == limit || { x > 3 && !y } -> x\n    1 if y -> 1\n    z if z != 2 -> x\n    _ -> x\n  }\n}\n"
+---
+----- SOURCE CODE
+
+const limit = 10
+
+pub fn main(x: Int, y: Bool) {
+  case x + 1 {
+    x if x == limit || { x > 3 && !y } -> x
+    1 if y -> 1
+    z if z != 2 -> x
+    _ -> x
+  }
+}
+
+
+----- COMPILED WASM
+(global $c_limit Int (@a_const_int 10))
+
+(func $fn_main (param $arg_x Int) (param $arg_y Bool) (result Int) (block $bl_1 (block $bl_2 (@local_set $l__subject (@bin_op add_int (local.get $arg_x) (@a_const_int 1))) (block $bl_3 (@local_set $l_x (local.get $l__subject)) (@if (@bin_op or (@bin_op eq (local.get $l_x) (@a_const_int 10)) (@bin_op and (@bin_op gt_int (local.get $l_x) (@a_const_int 3)) (@bin_op eq (local.get $arg_y) (@a_const_bool false)))) (then (local.get $l_x)) (else (@if (@bin_op eq (local.get $l__subject) (@a_const_int 1)) (then (@if (local.get $arg_y) (then (@a_const_int 1)) (else (block $bl_4 (@local_set $l_z (local.get $l__subject)) (@if (@bin_op not_eq (local.get $l_z) (@a_const_int 2)) (then (local.get $arg_x)) (else (local.get $arg_x))))))) (else (block $bl_5 (@local_set $l_z$1 (local.get $l__subject)) (@if (@bin_op not_eq (local.get $l_z$1) (@a_const_int 2)) (then (local.get $arg_x)) (else (local.get $arg_x))))))))))))
