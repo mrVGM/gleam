@@ -183,7 +183,6 @@ impl<'a> Documentable<'a> for WasmLocal {
 
 #[derive(Debug)]
 pub enum WasmOp {
-    Local(String),
     /// Stores the value in a variable, and results in that same value.
     LocalSet {
         local: WasmLocal,
@@ -284,11 +283,6 @@ pub enum WasmOp {
     Block {
         id: usize,
         ops: Vec<WasmOp>,
-    },
-    If {
-        id: usize,
-        then: Box<WasmOp>,
-        else_: Box<WasmOp>,
     },
     BreakIf(usize),
     /// Results in the value of one branch, and runs only that one.
@@ -409,10 +403,6 @@ impl<'a> Documentable<'a> for WasmOp {
             match item {
                 Item::ToProcess(wasm_op) => {
                     match wasm_op {
-                        WasmOp::Local(name) => {
-                            let s = format!["(@local {name})"];
-                            computed.push(Document::eco_string(s.into()));
-                        }
                         WasmOp::LocalSet { local: _, value } => {
                             stack.push(Item::ToAssemble(wasm_op));
                             stack.push(Item::ToProcess(value));
@@ -545,11 +535,6 @@ impl<'a> Documentable<'a> for WasmOp {
                             for op in ops.iter() {
                                 stack.push(Item::ToProcess(op));
                             }
-                        }
-                        WasmOp::If { id: _, then, else_ } => {
-                            stack.push(Item::ToAssemble(wasm_op));
-                            stack.push(Item::ToProcess(then));
-                            stack.push(Item::ToProcess(else_));
                         }
                         WasmOp::AIf { condition, then, else_ } => {
                             stack.push(Item::ToAssemble(wasm_op));
@@ -891,26 +876,6 @@ impl<'a> Documentable<'a> for WasmOp {
                             ];
                             let doc = docvec![doc.nest(1), break_("", "")];
                             computed.push(doc.surround("(@if", ")"));
-                        }
-                        WasmOp::If { id, then: _, else_: _ } => {
-                            let then = computed.pop().expect("@@@ Should be able to unwrap it!");
-                            let else_ = computed.pop().expect("@@@ Should be able to unwrap it!");
-                            let then = then.force_break();
-                            let else_ = else_.force_break();
-                            let body = docvec![
-                                break_("", " "),
-                                then,
-                                break_("", " "),
-                                else_,
-                            ];
-                            let body = body.nest(1);
-                            let body = docvec![body, break_("", "")];
-
-                            let doc = body.surround(
-                                Document::eco_string(format!["(if &bl_{id}"].into()),
-                                Document::eco_string(format![")"].into()),
-                            );
-                            computed.push(doc);
                         }
                         WasmOp::Function { name, arguments, return_type, body: _ } => {
                             let body = computed.pop().expect("@@@ Should be able to unwrap it!");
