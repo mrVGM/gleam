@@ -1,0 +1,15 @@
+---
+source: compiler-core/src/webassembly/tests/imports.rs
+expression: "\nimport gleam\n\npub fn main() {\n  #(gleam.True, gleam.False, gleam.Nil, gleam.Ok(1), gleam.Error)\n}\n"
+---
+----- SOURCE CODE
+
+import gleam
+
+pub fn main() {
+  #(gleam.True, gleam.False, gleam.Nil, gleam.Ok(1), gleam.Error)
+}
+
+
+----- COMPILED WASM
+(func $fn_my/mod.main (result Tuple) (block $bl_1 (@tuple (@a_const_bool true) (@a_const_bool false) (@a_const_nil) (@record Ok 0 (@a_const_int 1)) (@closure (param $arg_0 Generic) (result Record) (@record Error 1 (local.get $arg_0))))))

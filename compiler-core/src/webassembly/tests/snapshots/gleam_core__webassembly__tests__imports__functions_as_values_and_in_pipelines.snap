@@ -1,0 +1,21 @@
+---
+source: compiler-core/src/webassembly/tests/imports.rs
+expression: "\nimport app/math\n\npub fn main() {\n  let f = math.double\n  1 |> math.add(2) |> math.double |> f\n}\n"
+---
+----- SOURCE CODE
+-- app/math.gleam
+pub fn add(a: Int, b: Int) { a + b }
+pub fn double(a: Int) { a * 2 }
+
+-- my/mod.gleam
+
+import app/math
+
+pub fn main() {
+  let f = math.double
+  1 |> math.add(2) |> math.double |> f
+}
+
+
+----- COMPILED WASM
+(func $fn_my/mod.main (result Int) (block $bl_1 (@local_set $l_f (ref.func $fn_app/math.double)) (block $bl_2 (@local_set $l__pipe (@a_const_int 1)) (@local_set $l__pipe$1 (call $fn_app/math.add (local.get $l__pipe) (@a_const_int 2))) (@local_set $l__pipe$2 (call $fn_app/math.double (local.get $l__pipe$1))) (@return_call_value (local.get $l_f) (local.get $l__pipe$2)))))

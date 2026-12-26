@@ -1,0 +1,32 @@
+---
+source: compiler-core/src/webassembly/tests/imports.rs
+expression: "\nimport app/config.{limit}\n\npub const limits = [config.limit, limit]\n\npub const check = config.check\n\npub fn main(x: Int) {\n  case x {\n    _ if x > config.limit -> config.limit\n    _ if x == limit -> limit\n    _ -> 0\n  }\n}\n"
+---
+----- SOURCE CODE
+-- app/config.gleam
+pub const limit = 10
+pub fn check(x: Int) { x }
+
+-- my/mod.gleam
+
+import app/config.{limit}
+
+pub const limits = [config.limit, limit]
+
+pub const check = config.check
+
+pub fn main(x: Int) {
+  case x {
+    _ if x > config.limit -> config.limit
+    _ if x == limit -> limit
+    _ -> 0
+  }
+}
+
+
+----- COMPILED WASM
+(global $c_my/mod.limits List (@list (global.get $c_app/config.limit) (global.get $c_app/config.limit)))
+
+(global $c_my/mod.check Function (ref.func $fn_app/config.check))
+
+(func $fn_my/mod.main (param $arg_x Int) (result Int) (block $bl_1 (block $bl_2 (@if (@bin_op gt_int (local.get $arg_x) (global.get $c_app/config.limit)) (then (global.get $c_app/config.limit)) (else (@if (@bin_op eq (local.get $arg_x) (@a_const_int 10)) (then (global.get $c_app/config.limit)) (else (@a_const_int 0))))))))

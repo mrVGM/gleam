@@ -1,0 +1,23 @@
+---
+source: compiler-core/src/webassembly/tests/imports.rs
+expression: "\nimport app/math.{add, add as plus}\n\nfn sub(a, b) { a - b }\n\npub fn main() {\n  sub(add(1, 2), plus(3, 4))\n}\n"
+---
+----- SOURCE CODE
+-- app/math.gleam
+pub fn add(a: Int, b: Int) { a + b }
+
+-- my/mod.gleam
+
+import app/math.{add, add as plus}
+
+fn sub(a, b) { a - b }
+
+pub fn main() {
+  sub(add(1, 2), plus(3, 4))
+}
+
+
+----- COMPILED WASM
+(func $fn_my/mod.sub (param $arg_a Int) (param $arg_b Int) (result Int) (block $bl_1 (@bin_op sub_int (local.get $arg_a) (local.get $arg_b))))
+
+(func $fn_my/mod.main (result Int) (block $bl_1 (return_call $fn_my/mod.sub (call $fn_app/math.add (@a_const_int 1) (@a_const_int 2)) (call $fn_app/math.add (@a_const_int 3) (@a_const_int 4)))))

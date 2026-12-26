@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use ecow::EcoString;
 use num_bigint::BigInt;
 
-use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, BitArrayOption, BitArraySegment, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, TypedCallArg, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp, WasmPanicKind, WasmSegment, WasmSegmentKind, WasmVariant}, wasm_value::WasmValueType}};
+use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, BitArrayOption, BitArraySegment, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, pretty::Documentable, strings::convert_string_escape_chars, type_::{ModuleValueConstructor, Type, TypedCallArg, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp, WasmPanicKind, WasmSegment, WasmSegmentKind, WasmVariant}, wasm_value::WasmValueType}};
 
 /// Numbers the blocks of one function, starting from 1, so that the output for a
 /// function does not depend on what was compiled before it.
@@ -290,6 +290,9 @@ fn module_function_name(expression: &TypedExpr) -> Option<WasmName> {
             ValueConstructorVariant::ModuleFn { module, name, .. } => Some(wasm_name(module, name)),
             _ => None,
         },
+        TypedExpr::ModuleSelect { constructor: ModuleValueConstructor::Fn { module, name, .. }, .. } => {
+            Some(wasm_name(module, name))
+        }
         _ => None,
     }
 }
@@ -306,6 +309,9 @@ fn not(value: WasmOp) -> WasmOp {
 fn constructed_variant(expression: &TypedExpr) -> Option<WasmVariant> {
     match expression {
         TypedExpr::Var { constructor, .. } => variant_of(&constructor.variant),
+        TypedExpr::ModuleSelect { constructor: ModuleValueConstructor::Record { name, variant_index, .. }, .. } => {
+            Some(WasmVariant { name: name.to_string(), index: *variant_index as usize })
+        }
         _ => None,
     }
 }
@@ -321,8 +327,14 @@ fn variant_of(constructor: &ValueConstructorVariant) -> Option<WasmVariant> {
 }
 
 /// A constructor that isn't called. Without fields it is a record, and otherwise a
-/// function that makes one.
+/// function that makes one. `Bool` and `Nil` have ops of their own.
 fn constructor_to_op(variant: WasmVariant, type_: &Type) -> WasmOp {
+    if type_.is_bool() {
+        return WasmOp::ABool(variant.name == "True");
+    }
+    if type_.is_nil() {
+        return WasmOp::ANil;
+    }
     let Some((field_types, return_type)) = type_.fn_types() else {
         return WasmOp::ARecord { variant, fields: vec![] };
     };
@@ -420,10 +432,6 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                 }
                 TypedExpr::Var { constructor, name, .. } => computed.push(match &constructor.variant {
                     ValueConstructorVariant::LocalVariable { .. } => WasmOp::LocalGet(scope.get(name)),
-                    ValueConstructorVariant::Record { name, .. } if constructor.type_.is_bool() => {
-                        WasmOp::ABool(name == "True")
-                    }
-                    ValueConstructorVariant::Record { .. } if constructor.type_.is_nil() => WasmOp::ANil,
                     ValueConstructorVariant::Record { .. } => {
                         let variant = variant_of(&constructor.variant).expect("a record constructor must have a variant");
                         constructor_to_op(variant, &constructor.type_)
@@ -436,6 +444,20 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                     }
                     _ => WasmOp::NotImplemented,
                 }),
+                TypedExpr::ModuleSelect { constructor, module_name, label, type_, .. } => {
+                    computed.push(match constructor {
+                        ModuleValueConstructor::Fn { module, name, .. } => {
+                            WasmOp::FunctionRef(wasm_name(module, name))
+                        }
+                        ModuleValueConstructor::Constant { .. } => {
+                            WasmOp::ConstantGet(wasm_name(module_name, label))
+                        }
+                        ModuleValueConstructor::Record { .. } => {
+                            let variant = constructed_variant(expr).expect("a record constructor must have a variant");
+                            constructor_to_op(variant, type_)
+                        }
+                    });
+                }
                 TypedExpr::NegateBool { value, .. } | TypedExpr::NegateInt { value, .. } => {
                     stack.push(Item::ToAssemble(expr));
                     stack.push(Item::ToProcess(value));
@@ -918,8 +940,10 @@ fn guard_to_op(guard: &TypedClauseGuard, scope: &mut Scope) -> WasmOp {
             record: Box::new(guard_to_op(container, scope)),
             index: *index,
         },
+        ClauseGuard::ModuleSelect { module_name, label, .. } => {
+            WasmOp::ConstantGet(wasm_name(module_name, label))
+        }
         ClauseGuard::FieldAccess { index: None, .. }
-        | ClauseGuard::ModuleSelect { .. }
         | ClauseGuard::Invalid { .. } => WasmOp::NotImplemented,
     }
 }

@@ -1,0 +1,29 @@
+---
+source: compiler-core/src/webassembly/tests/imports.rs
+expression: "\nimport app/shape.{Rect}\n\npub const square = shape.Rect(1, 1)\n\npub fn main(s: shape.Shape) {\n  let make = shape.Rect\n  case s {\n    shape.Empty -> shape.Rect(height: 2, width: 1)\n    Rect(width: 3, ..) as rect -> shape.Rect(..rect, height: 4)\n    shape.Rect(width:, ..) if width == 5 -> make(5, 6)\n    _ -> shape.Empty\n  }\n}\n"
+---
+----- SOURCE CODE
+-- app/shape.gleam
+pub type Shape { Empty Rect(width: Int, height: Int) }
+
+-- my/mod.gleam
+
+import app/shape.{Rect}
+
+pub const square = shape.Rect(1, 1)
+
+pub fn main(s: shape.Shape) {
+  let make = shape.Rect
+  case s {
+    shape.Empty -> shape.Rect(height: 2, width: 1)
+    Rect(width: 3, ..) as rect -> shape.Rect(..rect, height: 4)
+    shape.Rect(width:, ..) if width == 5 -> make(5, 6)
+    _ -> shape.Empty
+  }
+}
+
+
+----- COMPILED WASM
+(global $c_my/mod.square Record (@record Rect 1 (@a_const_int 1) (@a_const_int 1)))
+
+(func $fn_my/mod.main (param $arg_s Record) (result Record) (block $bl_1 (@local_set $l_make (@closure (param $arg_0 Int) (param $arg_1 Int) (result Record) (@record Rect 1 (local.get $arg_0) (local.get $arg_1)))) (block $bl_2 (@if (@record_is_variant (local.get $arg_s) Empty 0) (then (@record Rect 1 (@a_const_int 1) (@a_const_int 2))) (else (block $bl_3 (@local_set $l__part (@record_get (local.get $arg_s) 0)) (@if (@bin_op eq (local.get $l__part) (@a_const_int 3)) (then (block $bl_4 (@local_set $l_rect (local.get $arg_s)) (@record Rect 1 (@record_get (local.get $l_rect) 0) (@a_const_int 4)))) (else (block $bl_5 (@local_set $l_width (local.get $l__part)) (@if (@bin_op eq (local.get $l_width) (@a_const_int 5)) (then (@return_call_value (local.get $l_make) (@a_const_int 5) (@a_const_int 6))) (else (@record Empty 0))))))))))))

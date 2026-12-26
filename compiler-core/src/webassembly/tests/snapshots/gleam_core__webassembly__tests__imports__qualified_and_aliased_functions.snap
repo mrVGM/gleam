@@ -1,0 +1,24 @@
+---
+source: compiler-core/src/webassembly/tests/imports.rs
+expression: "\nimport app/math\nimport app/text as words\n\npub fn main() {\n  let _ = words.shout(\"hi\")\n  math.add(1, 2)\n}\n"
+---
+----- SOURCE CODE
+-- app/math.gleam
+pub fn add(a: Int, b: Int) { a + b }
+
+-- app/text.gleam
+pub fn shout(text: String) { text <> "!" }
+
+-- my/mod.gleam
+
+import app/math
+import app/text as words
+
+pub fn main() {
+  let _ = words.shout("hi")
+  math.add(1, 2)
+}
+
+
+----- COMPILED WASM
+(func $fn_my/mod.main (result Int) (block $bl_1 (call $fn_app/text.shout (@a_const_string "hi")) (return_call $fn_app/math.add (@a_const_int 1) (@a_const_int 2))))
