@@ -16,4 +16,4 @@ pub fn main(x: Int, y: Int) {
 
 
 ----- COMPILED WASM
-(func $fn_main (param $arg_x Int) (param $arg_y Int) (result String) (block $bl_1 (@local_set $l_result (block $bl_2 (@if (@bin_op eq (local.get $arg_x) (@a_const_int 0)) (then (@if (@bin_op eq (local.get $arg_y) (@a_const_int 0)) (then (@a_const_string "Both are zero")) (else (@a_const_string "First is zero")))) (else (@if (@bin_op eq (local.get $arg_y) (@a_const_int 0)) (then (@a_const_string "Second is zero")) (else (@a_const_string "Neither are zero"))))))) (@echo (local.get $l_result))))
+(func $fn_my/mod.main (param $arg_x Int) (param $arg_y Int) (result String) (block $bl_1 (@local_set $l_result (block $bl_2 (@if (@bin_op eq (local.get $arg_x) (@a_const_int 0)) (then (@if (@bin_op eq (local.get $arg_y) (@a_const_int 0)) (then (@a_const_string "Both are zero")) (else (@a_const_string "First is zero")))) (else (@if (@bin_op eq (local.get $arg_y) (@a_const_int 0)) (then (@a_const_string "Second is zero")) (else (@a_const_string "Neither are zero"))))))) (@echo (local.get $l_result))))

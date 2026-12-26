@@ -26,8 +26,8 @@ fn describe(_number: Int) -> String {
 
 
 ----- COMPILED WASM
-(func $fn_describe (param $arg__ Int) (result String) (block $bl_1 (@a_const_string "a number")))
+(func $fn_my/mod.describe (param $arg__ Int) (result String) (block $bl_1 (@a_const_string "a number")))
 
-(func $fn_number (result Int) (block $bl_1 (@a_const_int 3)))
+(func $fn_my/mod.number (result Int) (block $bl_1 (@a_const_int 3)))
 
-(func $fn_main (result String) (block $bl_1 (@local_set $l_result (block $bl_2 (@local_set $l__subject (call $fn_number)) (@if (@bin_op eq (local.get $l__subject) (@a_const_int 0)) (then (@a_const_string "Zero")) (else (@if (@bin_op eq (local.get $l__subject) (@a_const_int 1)) (then (@a_const_string "One")) (else (block $bl_3 (@local_set $l_other (local.get $l__subject)) (@bin_op concatenate (@a_const_string "It is ") (call $fn_describe (local.get $l_other)))))))))) (@echo (local.get $l_result))))
+(func $fn_my/mod.main (result String) (block $bl_1 (@local_set $l_result (block $bl_2 (@local_set $l__subject (call $fn_my/mod.number)) (@if (@bin_op eq (local.get $l__subject) (@a_const_int 0)) (then (@a_const_string "Zero")) (else (@if (@bin_op eq (local.get $l__subject) (@a_const_int 1)) (then (@a_const_string "One")) (else (block $bl_3 (@local_set $l_other (local.get $l__subject)) (@bin_op concatenate (@a_const_string "It is ") (call $fn_my/mod.describe (local.get $l_other)))))))))) (@echo (local.get $l_result))))

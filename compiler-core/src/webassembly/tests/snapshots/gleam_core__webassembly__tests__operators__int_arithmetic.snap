@@ -12,12 +12,12 @@ pub fn remainder() { 1 % 2 }
 
 
 ----- COMPILED WASM
-(func $fn_add (result Int) (block $bl_1 (@bin_op add_int (@a_const_int 1) (@a_const_int 2))))
+(func $fn_my/mod.add (result Int) (block $bl_1 (@bin_op add_int (@a_const_int 1) (@a_const_int 2))))
 
-(func $fn_subtract (result Int) (block $bl_1 (@bin_op sub_int (@a_const_int 1) (@a_const_int 2))))
+(func $fn_my/mod.subtract (result Int) (block $bl_1 (@bin_op sub_int (@a_const_int 1) (@a_const_int 2))))
 
-(func $fn_multiply (result Int) (block $bl_1 (@bin_op mult_int (@a_const_int 1) (@a_const_int 2))))
+(func $fn_my/mod.multiply (result Int) (block $bl_1 (@bin_op mult_int (@a_const_int 1) (@a_const_int 2))))
 
-(func $fn_divide (result Int) (block $bl_1 (@bin_op div_int (@a_const_int 1) (@a_const_int 2))))
+(func $fn_my/mod.divide (result Int) (block $bl_1 (@bin_op div_int (@a_const_int 1) (@a_const_int 2))))
 
-(func $fn_remainder (result Int) (block $bl_1 (@bin_op remainder_int (@a_const_int 1) (@a_const_int 2))))
+(func $fn_my/mod.remainder (result Int) (block $bl_1 (@bin_op remainder_int (@a_const_int 1) (@a_const_int 2))))

@@ -21,6 +21,6 @@ fn calculate(value: Int, add addend: Int, multiply multiplier: Int) {
 
 
 ----- COMPILED WASM
-(func $fn_calculate (param $arg_value Int) (param $arg_addend Int) (param $arg_multiplier Int) (result Int) (block $bl_1 (@bin_op add_int (@bin_op mult_int (local.get $arg_value) (local.get $arg_multiplier)) (local.get $arg_addend))))
+(func $fn_my/mod.calculate (param $arg_value Int) (param $arg_addend Int) (param $arg_multiplier Int) (result Int) (block $bl_1 (@bin_op add_int (@bin_op mult_int (local.get $arg_value) (local.get $arg_multiplier)) (local.get $arg_addend))))
 
-(func $fn_main (result Int) (block $bl_1 (@echo (call $fn_calculate (@a_const_int 1) (@a_const_int 2) (@a_const_int 3))) (@echo (call $fn_calculate (@a_const_int 1) (@a_const_int 2) (@a_const_int 3))) (@echo (call $fn_calculate (@a_const_int 1) (@a_const_int 2) (@a_const_int 3)))))
+(func $fn_my/mod.main (result Int) (block $bl_1 (@echo (call $fn_my/mod.calculate (@a_const_int 1) (@a_const_int 2) (@a_const_int 3))) (@echo (call $fn_my/mod.calculate (@a_const_int 1) (@a_const_int 2) (@a_const_int 3))) (@echo (call $fn_my/mod.calculate (@a_const_int 1) (@a_const_int 2) (@a_const_int 3)))))

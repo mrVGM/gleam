@@ -10,4 +10,4 @@ pub fn main(a: Int, b: Int) {
 
 
 ----- COMPILED WASM
-(func $fn_main (param $arg_a Int) (param $arg_b Int) (result Int) (block $bl_1 (@bin_op sub_int (local.get $arg_a) (local.get $arg_b))))
+(func $fn_my/mod.main (param $arg_a Int) (param $arg_b Int) (result Int) (block $bl_1 (@bin_op sub_int (local.get $arg_a) (local.get $arg_b))))

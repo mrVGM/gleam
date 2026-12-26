@@ -27,6 +27,6 @@ fn buy_pastry(money: Int, luck: Int) -> Result(Int, PurchaseError) {
 
 
 ----- COMPILED WASM
-(func $fn_buy_pastry (param $arg_money Int) (param $arg_luck Int) (result Record) (block $bl_1 (block $bl_2 (@local_set $l__subject (@bin_op gt_eq_int (local.get $arg_money) (@a_const_int 5))) (@if (@bin_op eq (local.get $l__subject) (@a_const_bool true)) (then (block $bl_3 (@local_set $l__subject$1 (@bin_op eq (local.get $arg_luck) (@a_const_int 0))) (@if (@bin_op eq (local.get $l__subject$1) (@a_const_bool true)) (then (@record Error 1 (@record NotLuckyEnough 1))) (else (@record Ok 0 (@bin_op sub_int (local.get $arg_money) (@a_const_int 5))))))) (else (@record Error 1 (@record NotEnoughMoney 0 (@a_const_int 5))))))))
+(func $fn_my/mod.buy_pastry (param $arg_money Int) (param $arg_luck Int) (result Record) (block $bl_1 (block $bl_2 (@local_set $l__subject (@bin_op gt_eq_int (local.get $arg_money) (@a_const_int 5))) (@if (@bin_op eq (local.get $l__subject) (@a_const_bool true)) (then (block $bl_3 (@local_set $l__subject$1 (@bin_op eq (local.get $arg_luck) (@a_const_int 0))) (@if (@bin_op eq (local.get $l__subject$1) (@a_const_bool true)) (then (@record Error 1 (@record NotLuckyEnough 1))) (else (@record Ok 0 (@bin_op sub_int (local.get $arg_money) (@a_const_int 5))))))) (else (@record Error 1 (@record NotEnoughMoney 0 (@a_const_int 5))))))))
 
-(func $fn_main (result Record) (block $bl_1 (@echo (call $fn_buy_pastry (@a_const_int 10) (@a_const_int 1))) (@echo (call $fn_buy_pastry (@a_const_int 3) (@a_const_int 0)))))
+(func $fn_my/mod.main (result Record) (block $bl_1 (@echo (call $fn_my/mod.buy_pastry (@a_const_int 10) (@a_const_int 1))) (@echo (call $fn_my/mod.buy_pastry (@a_const_int 3) (@a_const_int 0)))))

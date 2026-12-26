@@ -22,10 +22,10 @@ pub fn wrap(x: a) -> List(a) {
 
 
 ----- COMPILED WASM
-(func $fn_identity (param $arg_x Generic) (result Generic) (block $bl_1 (local.get $arg_x)))
+(func $fn_my/mod.identity (param $arg_x Generic) (result Generic) (block $bl_1 (local.get $arg_x)))
 
-(func $fn_main (result Int) (block $bl_1 (@return_call_value (call $fn_identity (@closure (param $arg_x Int) (result Int) (block $bl_2 (local.get $arg_x)))) (@a_const_int 1))))
+(func $fn_my/mod.main (result Int) (block $bl_1 (@return_call_value (call $fn_my/mod.identity (@closure (param $arg_x Int) (result Int) (block $bl_2 (local.get $arg_x)))) (@a_const_int 1))))
 
-(func $fn_first (param $arg_a Generic) (param $arg__ Generic) (result Generic) (block $bl_1 (local.get $arg_a)))
+(func $fn_my/mod.first (param $arg_a Generic) (param $arg__ Generic) (result Generic) (block $bl_1 (local.get $arg_a)))
 
-(func $fn_wrap (param $arg_x Generic) (result List) (block $bl_1 (@list (local.get $arg_x))))
+(func $fn_my/mod.wrap (param $arg_x Generic) (result List) (block $bl_1 (@list (local.get $arg_x))))

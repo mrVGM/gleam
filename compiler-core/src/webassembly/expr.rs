@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use ecow::EcoString;
 use num_bigint::BigInt;
 
-use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, BitArrayOption, BitArraySegment, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, TypedCallArg, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmOp, WasmPanicKind, WasmSegment, WasmSegmentKind, WasmVariant}, wasm_value::WasmValueType}};
+use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, BitArrayOption, BitArraySegment, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, pretty::Documentable, strings::convert_string_escape_chars, type_::{Type, TypedCallArg, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp, WasmPanicKind, WasmSegment, WasmSegmentKind, WasmVariant}, wasm_value::WasmValueType}};
 
 /// Numbers the blocks of one function, starting from 1, so that the output for a
 /// function does not depend on what was compiled before it.
@@ -279,11 +279,15 @@ fn binop_to_kind(op: &BinOp) -> ABinOpKind {
     }
 }
 
-/// The name of the function, if the expression refers to one of the module.
-fn module_function_name(expression: &TypedExpr) -> Option<&EcoString> {
+fn wasm_name(module: &EcoString, name: &EcoString) -> WasmName {
+    WasmName { module: module.to_string(), name: name.to_string() }
+}
+
+/// The name of the function, if the expression refers to one of a module.
+fn module_function_name(expression: &TypedExpr) -> Option<WasmName> {
     match expression {
         TypedExpr::Var { constructor, .. } => match &constructor.variant {
-            ValueConstructorVariant::ModuleFn { name, .. } => Some(name),
+            ValueConstructorVariant::ModuleFn { module, name, .. } => Some(wasm_name(module, name)),
             _ => None,
         },
         _ => None,
@@ -424,11 +428,11 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                         let variant = variant_of(&constructor.variant).expect("a record constructor must have a variant");
                         constructor_to_op(variant, &constructor.type_)
                     }
-                    ValueConstructorVariant::ModuleConstant { name, .. } => {
-                        WasmOp::ConstantGet(name.to_string())
+                    ValueConstructorVariant::ModuleConstant { module, name, .. } => {
+                        WasmOp::ConstantGet(wasm_name(module, name))
                     }
-                    ValueConstructorVariant::ModuleFn { name, .. } => {
-                        WasmOp::FunctionRef(name.to_string())
+                    ValueConstructorVariant::ModuleFn { module, name, .. } => {
+                        WasmOp::FunctionRef(wasm_name(module, name))
                     }
                     _ => WasmOp::NotImplemented,
                 }),
@@ -560,7 +564,7 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                     let arguments = computed.split_off(computed.len() - arguments.len());
                     let call = match (module_function_name(fun), constructed_variant(fun)) {
                         (_, Some(variant)) => WasmOp::ARecord { variant, fields: arguments },
-                        (Some(name), None) => WasmOp::Call { function: name.to_string(), arguments, is_tail: false },
+                        (Some(name), None) => WasmOp::Call { function: name, arguments, is_tail: false },
                         (None, None) => {
                             let function = computed.pop().expect("called function should already be computed");
                             WasmOp::CallValue { function: Box::new(function), arguments, is_tail: false }
@@ -989,7 +993,7 @@ fn closure_to_op(
     }
 }
 
-fn function_to_op(func: &Function<Arc<Type>, TypedExpr>) -> WasmOp {
+fn function_to_op(module: &EcoString, func: &Function<Arc<Type>, TypedExpr>) -> WasmOp {
     let (_, name) = func.name.as_ref().expect("A module's function must be named");
 
     let mut scope = Scope::new();
@@ -998,7 +1002,7 @@ fn function_to_op(func: &Function<Arc<Type>, TypedExpr>) -> WasmOp {
     body.mark_tail_calls();
 
     WasmOp::Function {
-        name: name.to_string(),
+        name: wasm_name(module, name),
         arguments: arguments_to_wasm(&func.arguments),
         return_type: wasm_value_type_of(&func.return_type),
         body: Box::new(body),
@@ -1040,11 +1044,11 @@ fn constant_value_to_op(constant: &TypedConstant) -> WasmOp {
             }
         }
         Constant::Var { constructor: Some(constructor), .. } => match &constructor.variant {
-            ValueConstructorVariant::ModuleConstant { name, .. } => {
-                WasmOp::ConstantGet(name.to_string())
+            ValueConstructorVariant::ModuleConstant { module, name, .. } => {
+                WasmOp::ConstantGet(wasm_name(module, name))
             }
-            ValueConstructorVariant::ModuleFn { name, .. } => {
-                WasmOp::FunctionRef(name.to_string())
+            ValueConstructorVariant::ModuleFn { module, name, .. } => {
+                WasmOp::FunctionRef(wasm_name(module, name))
             }
             _ => WasmOp::NotImplemented,
         },
@@ -1052,9 +1056,9 @@ fn constant_value_to_op(constant: &TypedConstant) -> WasmOp {
     }
 }
 
-fn constant_to_op(constant: &TypedModuleConstant) -> WasmOp {
+fn constant_to_op(module: &EcoString, constant: &TypedModuleConstant) -> WasmOp {
     WasmOp::Constant {
-        name: constant.name.to_string(),
+        name: wasm_name(module, &constant.name),
         type_: wasm_value_type_of(&constant.type_),
         value: Box::new(constant_value_to_op(&constant.value)),
     }
@@ -1063,8 +1067,8 @@ fn constant_to_op(constant: &TypedModuleConstant) -> WasmOp {
 /// The `WasmOp` trees of the module, separated by blank lines: first every
 /// constant and then every function.
 pub fn module_to_string(module: &TypedModule) -> String {
-    let constants = module.definitions.constants.iter().map(constant_to_op);
-    let functions = module.definitions.functions.iter().map(function_to_op);
+    let constants = module.definitions.constants.iter().map(|constant| constant_to_op(&module.name, constant));
+    let functions = module.definitions.functions.iter().map(|function| function_to_op(&module.name, function));
     constants
         .chain(functions)
         .map(|op| op.to_doc().to_pretty_string(80))

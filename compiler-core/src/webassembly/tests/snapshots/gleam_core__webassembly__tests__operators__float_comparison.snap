@@ -11,10 +11,10 @@ pub fn greater_or_equal() { 1.0 >=. 2.0 }
 
 
 ----- COMPILED WASM
-(func $fn_less (result Bool) (block $bl_1 (@bin_op lt_float (@a_const_float 1) (@a_const_float 2))))
+(func $fn_my/mod.less (result Bool) (block $bl_1 (@bin_op lt_float (@a_const_float 1) (@a_const_float 2))))
 
-(func $fn_less_or_equal (result Bool) (block $bl_1 (@bin_op lt_eq_float (@a_const_float 1) (@a_const_float 2))))
+(func $fn_my/mod.less_or_equal (result Bool) (block $bl_1 (@bin_op lt_eq_float (@a_const_float 1) (@a_const_float 2))))
 
-(func $fn_greater (result Bool) (block $bl_1 (@bin_op gt_float (@a_const_float 1) (@a_const_float 2))))
+(func $fn_my/mod.greater (result Bool) (block $bl_1 (@bin_op gt_float (@a_const_float 1) (@a_const_float 2))))
 
-(func $fn_greater_or_equal (result Bool) (block $bl_1 (@bin_op gt_eq_float (@a_const_float 1) (@a_const_float 2))))
+(func $fn_my/mod.greater_or_equal (result Bool) (block $bl_1 (@bin_op gt_eq_float (@a_const_float 1) (@a_const_float 2))))

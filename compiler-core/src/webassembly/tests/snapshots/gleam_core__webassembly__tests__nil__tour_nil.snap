@@ -22,8 +22,8 @@ fn ignore(_message: String) -> Nil {
 
 
 ----- COMPILED WASM
-(global $c_nothing Nil (@a_const_nil))
+(global $c_my/mod.nothing Nil (@a_const_nil))
 
-(func $fn_ignore (param $arg__ String) (result Nil) (block $bl_1 (@a_const_nil)))
+(func $fn_my/mod.ignore (param $arg__ String) (result Nil) (block $bl_1 (@a_const_nil)))
 
-(func $fn_main (result Bool) (block $bl_1 (@local_set $l_x (@a_const_nil)) (@echo (local.get $l_x)) (@local_set $l_result (call $fn_ignore (@a_const_string "Hello!"))) (@echo (@bin_op eq (local.get $l_result) (global.get $c_nothing)))))
+(func $fn_my/mod.main (result Bool) (block $bl_1 (@local_set $l_x (@a_const_nil)) (@echo (local.get $l_x)) (@local_set $l_result (call $fn_my/mod.ignore (@a_const_string "Hello!"))) (@echo (@bin_op eq (local.get $l_result) (global.get $c_my/mod.nothing)))))

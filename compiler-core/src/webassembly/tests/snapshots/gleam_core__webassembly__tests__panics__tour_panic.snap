@@ -20,6 +20,6 @@ pub fn print_score(score: Int) {
 
 
 ----- COMPILED WASM
-(func $fn_print_score (param $arg_score Int) (result String) (block $bl_1 (block $bl_2 (block $bl_3 (@local_set $l_score (local.get $arg_score)) (@if (@bin_op gt_int (local.get $l_score) (@a_const_int 1000)) (then (@echo (@a_const_string "High score!"))) (else (block $bl_4 (@local_set $l_score$1 (local.get $arg_score)) (@if (@bin_op gt_int (local.get $l_score$1) (@a_const_int 0)) (then (@echo (@a_const_string "Still working on it"))) (else (@panic panic (@a_const_string "Scores should never be negative!")))))))))))
+(func $fn_my/mod.print_score (param $arg_score Int) (result String) (block $bl_1 (block $bl_2 (block $bl_3 (@local_set $l_score (local.get $arg_score)) (@if (@bin_op gt_int (local.get $l_score) (@a_const_int 1000)) (then (@echo (@a_const_string "High score!"))) (else (block $bl_4 (@local_set $l_score$1 (local.get $arg_score)) (@if (@bin_op gt_int (local.get $l_score$1) (@a_const_int 0)) (then (@echo (@a_const_string "Still working on it"))) (else (@panic panic (@a_const_string "Scores should never be negative!")))))))))))
 
-(func $fn_main (result String) (block $bl_1 (call $fn_print_score (@a_const_int 10)) (call $fn_print_score (@a_const_int 100000)) (return_call $fn_print_score (@a_const_int -1))))
+(func $fn_my/mod.main (result String) (block $bl_1 (call $fn_my/mod.print_score (@a_const_int 10)) (call $fn_my/mod.print_score (@a_const_int 100000)) (return_call $fn_my/mod.print_score (@a_const_int -1))))

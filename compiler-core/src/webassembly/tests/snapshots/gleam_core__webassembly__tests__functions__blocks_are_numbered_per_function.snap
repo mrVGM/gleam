@@ -14,6 +14,6 @@ pub fn second() -> Int {
 
 
 ----- COMPILED WASM
-(func $fn_first (result Int) (block $bl_1 (@a_const_int 1)))
+(func $fn_my/mod.first (result Int) (block $bl_1 (@a_const_int 1)))
 
-(func $fn_second (result Int) (block $bl_1 (@a_const_int 2)))
+(func $fn_my/mod.second (result Int) (block $bl_1 (@a_const_int 2)))

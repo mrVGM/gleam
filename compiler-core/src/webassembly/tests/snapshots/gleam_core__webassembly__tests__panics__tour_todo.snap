@@ -14,6 +14,6 @@ pub fn todo_without_reason() {
 
 
 ----- COMPILED WASM
-(func $fn_main (result Generic) (block $bl_1 (@panic todo (@a_const_string "I haven't written this code yet!"))))
+(func $fn_my/mod.main (result Generic) (block $bl_1 (@panic todo (@a_const_string "I haven't written this code yet!"))))
 
-(func $fn_todo_without_reason (result Generic) (block $bl_1 (@panic todo (@a_const_string "`todo` expression evaluated. This code has not yet been implemented."))))
+(func $fn_my/mod.todo_without_reason (result Generic) (block $bl_1 (@panic todo (@a_const_string "`todo` expression evaluated. This code has not yet been implemented."))))

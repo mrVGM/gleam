@@ -16,12 +16,12 @@ pub const enabled = True
 
 
 ----- COMPILED WASM
-(global $c_name String (@a_const_string "Joe\n"))
+(global $c_my/mod.name String (@a_const_string "Joe\n"))
 
-(global $c_greeting String (@bin_op concatenate (@a_const_string "Hello, ") (global.get $c_name)))
+(global $c_my/mod.greeting String (@bin_op concatenate (@a_const_string "Hello, ") (global.get $c_my/mod.name)))
 
-(global $c_rest List (@list (@a_const_int 1) (@a_const_int 2)))
+(global $c_my/mod.rest List (@list (@a_const_int 1) (@a_const_int 2)))
 
-(global $c_numbers List (@list (@a_const_int 0) (@tail (global.get $c_rest))))
+(global $c_my/mod.numbers List (@list (@a_const_int 0) (@tail (global.get $c_my/mod.rest))))
 
-(global $c_enabled Bool (@a_const_bool true))
+(global $c_my/mod.enabled Bool (@a_const_bool true))

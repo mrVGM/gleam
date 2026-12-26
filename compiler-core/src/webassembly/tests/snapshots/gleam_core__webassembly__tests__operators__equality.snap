@@ -9,6 +9,6 @@ pub fn not_equal() { 1 != 2 }
 
 
 ----- COMPILED WASM
-(func $fn_equal (result Bool) (block $bl_1 (@bin_op eq (@a_const_int 1) (@a_const_int 2))))
+(func $fn_my/mod.equal (result Bool) (block $bl_1 (@bin_op eq (@a_const_int 1) (@a_const_int 2))))
 
-(func $fn_not_equal (result Bool) (block $bl_1 (@bin_op not_eq (@a_const_int 1) (@a_const_int 2))))
+(func $fn_my/mod.not_equal (result Bool) (block $bl_1 (@bin_op not_eq (@a_const_int 1) (@a_const_int 2))))

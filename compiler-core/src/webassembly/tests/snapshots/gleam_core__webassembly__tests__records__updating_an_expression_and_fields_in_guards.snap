@@ -21,6 +21,6 @@ fn move(point: Point) -> Point {
 
 
 ----- COMPILED WASM
-(func $fn_move (param $arg_point Record) (result Record) (block $bl_1 (@record Point 0 (@record_get (local.get $arg_point) 0) (@a_const_int 0) (@record_get (local.get $arg_point) 2))))
+(func $fn_my/mod.move (param $arg_point Record) (result Record) (block $bl_1 (@record Point 0 (@record_get (local.get $arg_point) 0) (@a_const_int 0) (@record_get (local.get $arg_point) 2))))
 
-(func $fn_main (param $arg_point Record) (result Record) (block $bl_1 (block $bl_2 (block $bl_3 (@local_set $l_p (local.get $arg_point)) (@if (@bin_op eq (@record_get (local.get $l_p) 1) (@a_const_int 1)) (then (block $bl_4 (@local_set $l__record (call $fn_move (local.get $l_p))) (@record Point 0 (@record_get (local.get $l__record) 0) (@record_get (local.get $l__record) 1) (@bin_op add_int (@record_get (local.get $l_p) 2) (@a_const_int 1))))) (else (local.get $arg_point)))))))
+(func $fn_my/mod.main (param $arg_point Record) (result Record) (block $bl_1 (block $bl_2 (block $bl_3 (@local_set $l_p (local.get $arg_point)) (@if (@bin_op eq (@record_get (local.get $l_p) 1) (@a_const_int 1)) (then (block $bl_4 (@local_set $l__record (call $fn_my/mod.move (local.get $l_p))) (@record Point 0 (@record_get (local.get $l__record) 0) (@record_get (local.get $l__record) 1) (@bin_op add_int (@record_get (local.get $l_p) 2) (@a_const_int 1))))) (else (local.get $arg_point)))))))

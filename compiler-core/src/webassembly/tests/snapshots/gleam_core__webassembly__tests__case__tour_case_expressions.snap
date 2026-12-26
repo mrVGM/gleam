@@ -25,6 +25,6 @@ fn number() -> Int {
 
 
 ----- COMPILED WASM
-(func $fn_number (result Int) (block $bl_1 (@a_const_int 3)))
+(func $fn_my/mod.number (result Int) (block $bl_1 (@a_const_int 3)))
 
-(func $fn_main (result String) (block $bl_1 (@local_set $l_x (call $fn_number)) (@echo (local.get $l_x)) (@local_set $l_result (block $bl_2 (@if (@bin_op eq (local.get $l_x) (@a_const_int 0)) (then (@a_const_string "Zero")) (else (@if (@bin_op eq (local.get $l_x) (@a_const_int 1)) (then (@a_const_string "One")) (else (@a_const_string "Other"))))))) (@echo (local.get $l_result))))
+(func $fn_my/mod.main (result String) (block $bl_1 (@local_set $l_x (call $fn_my/mod.number)) (@echo (local.get $l_x)) (@local_set $l_result (block $bl_2 (@if (@bin_op eq (local.get $l_x) (@a_const_int 0)) (then (@a_const_string "Zero")) (else (@if (@bin_op eq (local.get $l_x) (@a_const_int 1)) (then (@a_const_string "One")) (else (@a_const_string "Other"))))))) (@echo (local.get $l_result))))

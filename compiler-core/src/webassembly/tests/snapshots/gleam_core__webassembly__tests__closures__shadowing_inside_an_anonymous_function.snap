@@ -16,4 +16,4 @@ pub fn main(a: Int) {
 
 
 ----- COMPILED WASM
-(func $fn_main (param $arg_a Int) (result Int) (block $bl_1 (@local_set $l_x (@a_const_int 1)) (@local_set $l_f (@closure (@captures $l_x) (param $arg_a Int) (result Int) (block $bl_2 (@local_set $l_y (local.get $l_x)) (@local_set $l_x$1 (local.get $arg_a)) (@bin_op add_int (local.get $l_x$1) (local.get $l_y))))) (@bin_op add_int (@call_value (local.get $l_f) (local.get $arg_a)) (local.get $l_x))))
+(func $fn_my/mod.main (param $arg_a Int) (result Int) (block $bl_1 (@local_set $l_x (@a_const_int 1)) (@local_set $l_f (@closure (@captures $l_x) (param $arg_a Int) (result Int) (block $bl_2 (@local_set $l_y (local.get $l_x)) (@local_set $l_x$1 (local.get $arg_a)) (@bin_op add_int (local.get $l_x$1) (local.get $l_y))))) (@bin_op add_int (@call_value (local.get $l_f) (local.get $arg_a)) (local.get $l_x))))

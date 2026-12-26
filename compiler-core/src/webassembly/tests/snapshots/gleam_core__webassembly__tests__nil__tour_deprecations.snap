@@ -20,8 +20,8 @@ fn new_function() {
 
 
 ----- COMPILED WASM
-(func $fn_new_function (result Nil) (block $bl_1 (@a_const_nil)))
+(func $fn_my/mod.new_function (result Nil) (block $bl_1 (@a_const_nil)))
 
-(func $fn_old_function (result Nil) (block $bl_1 (@a_const_nil)))
+(func $fn_my/mod.old_function (result Nil) (block $bl_1 (@a_const_nil)))
 
-(func $fn_main (result Nil) (block $bl_1 (@echo (call $fn_old_function)) (@echo (call $fn_new_function))))
+(func $fn_my/mod.main (result Nil) (block $bl_1 (@echo (call $fn_my/mod.old_function)) (@echo (call $fn_my/mod.new_function))))

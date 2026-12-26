@@ -10,4 +10,4 @@ pub fn main() {
 
 
 ----- COMPILED WASM
-(func $fn_main (result String) (block $bl_1 (@a_const_string "a\\n b\n c\t d\r e\u{c} f\u{0} (g)")))
+(func $fn_my/mod.main (result String) (block $bl_1 (@a_const_string "a\\n b\n c\t d\r e\u{c} f\u{0} (g)")))

@@ -31,8 +31,8 @@ pub fn to_int(i: PositiveInt) -> Int {
 
 
 ----- COMPILED WASM
-(func $fn_to_int (param $arg_i Record) (result Int) (block $bl_1 (@record_get (local.get $arg_i) 0)))
+(func $fn_my/mod.to_int (param $arg_i Record) (result Int) (block $bl_1 (@record_get (local.get $arg_i) 0)))
 
-(func $fn_new (param $arg_i Int) (result Record) (block $bl_1 (block $bl_2 (@local_set $l__subject (@bin_op gt_eq_int (local.get $arg_i) (@a_const_int 0))) (@if (@bin_op eq (local.get $l__subject) (@a_const_bool true)) (then (@record PositiveInt 0 (local.get $arg_i))) (else (@record PositiveInt 0 (@a_const_int 0)))))))
+(func $fn_my/mod.new (param $arg_i Int) (result Record) (block $bl_1 (block $bl_2 (@local_set $l__subject (@bin_op gt_eq_int (local.get $arg_i) (@a_const_int 0))) (@if (@bin_op eq (local.get $l__subject) (@a_const_bool true)) (then (@record PositiveInt 0 (local.get $arg_i))) (else (@record PositiveInt 0 (@a_const_int 0)))))))
 
-(func $fn_main (result Int) (block $bl_1 (@local_set $l_positive (call $fn_new (@a_const_int 1))) (@local_set $l_zero (call $fn_new (@a_const_int 0))) (@local_set $l_negative (call $fn_new (@a_const_int -1))) (@echo (call $fn_to_int (local.get $l_positive))) (@echo (call $fn_to_int (local.get $l_zero))) (@echo (call $fn_to_int (local.get $l_negative)))))
+(func $fn_my/mod.main (result Int) (block $bl_1 (@local_set $l_positive (call $fn_my/mod.new (@a_const_int 1))) (@local_set $l_zero (call $fn_my/mod.new (@a_const_int 0))) (@local_set $l_negative (call $fn_my/mod.new (@a_const_int -1))) (@echo (call $fn_my/mod.to_int (local.get $l_positive))) (@echo (call $fn_my/mod.to_int (local.get $l_zero))) (@echo (call $fn_my/mod.to_int (local.get $l_negative)))))

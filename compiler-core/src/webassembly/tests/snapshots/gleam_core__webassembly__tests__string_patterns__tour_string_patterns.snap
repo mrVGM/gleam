@@ -19,6 +19,6 @@ fn get_name(x: String) -> String {
 
 
 ----- COMPILED WASM
-(func $fn_get_name (param $arg_x String) (result String) (block $bl_1 (block $bl_2 (@if (@string_starts_with (local.get $arg_x) "Hello, ") (then (block $bl_3 (@local_set $l__part (@string_after_prefix (local.get $arg_x) "Hello, ")) (block $bl_4 (@local_set $l_name (local.get $l__part)) (local.get $l_name)))) (else (@a_const_string "Unknown"))))))
+(func $fn_my/mod.get_name (param $arg_x String) (result String) (block $bl_1 (block $bl_2 (@if (@string_starts_with (local.get $arg_x) "Hello, ") (then (block $bl_3 (@local_set $l__part (@string_after_prefix (local.get $arg_x) "Hello, ")) (block $bl_4 (@local_set $l_name (local.get $l__part)) (local.get $l_name)))) (else (@a_const_string "Unknown"))))))
 
-(func $fn_main (result String) (block $bl_1 (@echo (call $fn_get_name (@a_const_string "Hello, Joe"))) (@echo (call $fn_get_name (@a_const_string "Hello, Mike"))) (@echo (call $fn_get_name (@a_const_string "System still working?")))))
+(func $fn_my/mod.main (result String) (block $bl_1 (@echo (call $fn_my/mod.get_name (@a_const_string "Hello, Joe"))) (@echo (call $fn_my/mod.get_name (@a_const_string "Hello, Mike"))) (@echo (call $fn_my/mod.get_name (@a_const_string "System still working?")))))

@@ -32,6 +32,6 @@ fn calculate_total_cost(
 
 
 ----- COMPILED WASM
-(func $fn_calculate_total_cost (param $arg_quantity Float) (param $arg_price Float) (param $arg_discount Float) (result Float) (block $bl_1 (@local_set $l_subtotal (@bin_op mult_float (local.get $arg_quantity) (local.get $arg_price))) (@local_set $l_discount (@bin_op mult_float (local.get $l_subtotal) (local.get $arg_discount))) (@bin_op sub_float (local.get $l_subtotal) (local.get $l_discount))))
+(func $fn_my/mod.calculate_total_cost (param $arg_quantity Float) (param $arg_price Float) (param $arg_discount Float) (result Float) (block $bl_1 (@local_set $l_subtotal (@bin_op mult_float (local.get $arg_quantity) (local.get $arg_price))) (@local_set $l_discount (@bin_op mult_float (local.get $l_subtotal) (local.get $arg_discount))) (@bin_op sub_float (local.get $l_subtotal) (local.get $l_discount))))
 
-(func $fn_main (result Float) (block $bl_1 (@local_set $l_quantity (@a_const_float 5)) (@local_set $l_unit_price (@a_const_float 10)) (@local_set $l_discount (@a_const_float 0.2)) (@echo (call $fn_calculate_total_cost (local.get $l_quantity) (local.get $l_unit_price) (local.get $l_discount))) (@echo (call $fn_calculate_total_cost (local.get $l_quantity) (local.get $l_unit_price) (local.get $l_discount)))))
+(func $fn_my/mod.main (result Float) (block $bl_1 (@local_set $l_quantity (@a_const_float 5)) (@local_set $l_unit_price (@a_const_float 10)) (@local_set $l_discount (@a_const_float 0.2)) (@echo (call $fn_my/mod.calculate_total_cost (local.get $l_quantity) (local.get $l_unit_price) (local.get $l_discount))) (@echo (call $fn_my/mod.calculate_total_cost (local.get $l_quantity) (local.get $l_unit_price) (local.get $l_discount)))))

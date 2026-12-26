@@ -20,8 +20,8 @@ fn both(pair: #(Int, Int), f: fn(#(Int, Int), Int) -> Int) -> Int {
 
 
 ----- COMPILED WASM
-(func $fn_both (param $arg_pair Tuple) (param $arg_f Function) (result Int) (block $bl_1 (@return_call_value (local.get $arg_f) (local.get $arg_pair) (@a_const_int 3))))
+(func $fn_my/mod.both (param $arg_pair Tuple) (param $arg_f Function) (result Int) (block $bl_1 (@return_call_value (local.get $arg_f) (local.get $arg_pair) (@a_const_int 3))))
 
-(func $fn_run (param $arg_f Function) (result Generic) (block $bl_1 (@return_call_value (local.get $arg_f))))
+(func $fn_my/mod.run (param $arg_f Function) (result Generic) (block $bl_1 (@return_call_value (local.get $arg_f))))
 
-(func $fn_main (param $arg_x Int) (result Int) (block $bl_1 (return_call $fn_run (@closure (@captures $arg_x) (result Int) (block $bl_2 (return_call $fn_both (@tuple (local.get $arg_x) (@a_const_int 2)) (@closure (@captures $arg_x) (param $arg__use0 Tuple) (param $arg_b Int) (result Int) (block $bl_3 (block $bl_4 (@local_set $l__part (@tuple_get (local.get $arg__use0) 0)) (@local_set $l_a (local.get $l__part)) (local.get $arg__use0)) (@bin_op add_int (@bin_op add_int (local.get $l_a) (local.get $arg_b)) (local.get $arg_x))))))))))
+(func $fn_my/mod.main (param $arg_x Int) (result Int) (block $bl_1 (return_call $fn_my/mod.run (@closure (@captures $arg_x) (result Int) (block $bl_2 (return_call $fn_my/mod.both (@tuple (local.get $arg_x) (@a_const_int 2)) (@closure (@captures $arg_x) (param $arg__use0 Tuple) (param $arg_b Int) (result Int) (block $bl_3 (block $bl_4 (@local_set $l__part (@tuple_get (local.get $arg__use0) 0)) (@local_set $l_a (local.get $l__part)) (local.get $arg__use0)) (@bin_op add_int (@bin_op add_int (local.get $l_a) (local.get $arg_b)) (local.get $arg_x))))))))))

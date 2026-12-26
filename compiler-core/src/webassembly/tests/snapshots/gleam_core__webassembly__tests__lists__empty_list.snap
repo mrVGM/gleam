@@ -10,4 +10,4 @@ pub fn main() -> List(Int) {
 
 
 ----- COMPILED WASM
-(func $fn_main (result List) (block $bl_1 (@list)))
+(func $fn_my/mod.main (result List) (block $bl_1 (@list)))

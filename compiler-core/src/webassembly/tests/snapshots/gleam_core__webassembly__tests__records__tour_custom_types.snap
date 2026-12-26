@@ -27,6 +27,6 @@ fn weather(season: Season) -> String {
 
 
 ----- COMPILED WASM
-(func $fn_weather (param $arg_season Record) (result String) (block $bl_1 (block $bl_2 (@if (@record_is_variant (local.get $arg_season) Spring 0) (then (@a_const_string "Mild")) (else (@if (@record_is_variant (local.get $arg_season) Summer 1) (then (@a_const_string "Hot")) (else (@if (@record_is_variant (local.get $arg_season) Autumn 2) (then (@a_const_string "Windy")) (else (@a_const_string "Cold"))))))))))
+(func $fn_my/mod.weather (param $arg_season Record) (result String) (block $bl_1 (block $bl_2 (@if (@record_is_variant (local.get $arg_season) Spring 0) (then (@a_const_string "Mild")) (else (@if (@record_is_variant (local.get $arg_season) Summer 1) (then (@a_const_string "Hot")) (else (@if (@record_is_variant (local.get $arg_season) Autumn 2) (then (@a_const_string "Windy")) (else (@a_const_string "Cold"))))))))))
 
-(func $fn_main (result String) (block $bl_1 (@echo (call $fn_weather (@record Spring 0))) (@echo (call $fn_weather (@record Autumn 2)))))
+(func $fn_my/mod.main (result String) (block $bl_1 (@echo (call $fn_my/mod.weather (@record Spring 0))) (@echo (call $fn_my/mod.weather (@record Autumn 2)))))

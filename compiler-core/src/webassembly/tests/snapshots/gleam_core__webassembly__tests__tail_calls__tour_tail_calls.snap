@@ -27,8 +27,8 @@ fn factorial_loop(x: Int, accumulator: Int) -> Int {
 
 
 ----- COMPILED WASM
-(func $fn_factorial_loop (param $arg_x Int) (param $arg_accumulator Int) (result Int) (block $bl_1 (block $bl_2 (@if (@bin_op eq (local.get $arg_x) (@a_const_int 0)) (then (local.get $arg_accumulator)) (else (@if (@bin_op eq (local.get $arg_x) (@a_const_int 1)) (then (local.get $arg_accumulator)) (else (return_call $fn_factorial_loop (@bin_op sub_int (local.get $arg_x) (@a_const_int 1)) (@bin_op mult_int (local.get $arg_accumulator) (local.get $arg_x))))))))))
+(func $fn_my/mod.factorial_loop (param $arg_x Int) (param $arg_accumulator Int) (result Int) (block $bl_1 (block $bl_2 (@if (@bin_op eq (local.get $arg_x) (@a_const_int 0)) (then (local.get $arg_accumulator)) (else (@if (@bin_op eq (local.get $arg_x) (@a_const_int 1)) (then (local.get $arg_accumulator)) (else (return_call $fn_my/mod.factorial_loop (@bin_op sub_int (local.get $arg_x) (@a_const_int 1)) (@bin_op mult_int (local.get $arg_accumulator) (local.get $arg_x))))))))))
 
-(func $fn_factorial (param $arg_x Int) (result Int) (block $bl_1 (return_call $fn_factorial_loop (local.get $arg_x) (@a_const_int 1))))
+(func $fn_my/mod.factorial (param $arg_x Int) (result Int) (block $bl_1 (return_call $fn_my/mod.factorial_loop (local.get $arg_x) (@a_const_int 1))))
 
-(func $fn_main (result Int) (block $bl_1 (@echo (call $fn_factorial (@a_const_int 5))) (@echo (call $fn_factorial (@a_const_int 7)))))
+(func $fn_my/mod.main (result Int) (block $bl_1 (@echo (call $fn_my/mod.factorial (@a_const_int 5))) (@echo (call $fn_my/mod.factorial (@a_const_int 7)))))

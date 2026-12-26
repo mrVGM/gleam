@@ -40,12 +40,12 @@ pub fn string(x: String) {
 
 
 ----- COMPILED WASM
-(func $fn_bool (param $arg_x Bool) (result Int) (block $bl_1 (block $bl_2 (@if (@bin_op eq (local.get $arg_x) (@a_const_bool true)) (then (@a_const_int 1)) (else (@a_const_int 0))))))
+(func $fn_my/mod.bool (param $arg_x Bool) (result Int) (block $bl_1 (block $bl_2 (@if (@bin_op eq (local.get $arg_x) (@a_const_bool true)) (then (@a_const_int 1)) (else (@a_const_int 0))))))
 
-(func $fn_bool_with_catch_all (param $arg_x Bool) (result Int) (block $bl_1 (block $bl_2 (@if (@bin_op eq (local.get $arg_x) (@a_const_bool false)) (then (@a_const_int 0)) (else (@a_const_int 1))))))
+(func $fn_my/mod.bool_with_catch_all (param $arg_x Bool) (result Int) (block $bl_1 (block $bl_2 (@if (@bin_op eq (local.get $arg_x) (@a_const_bool false)) (then (@a_const_int 0)) (else (@a_const_int 1))))))
 
-(func $fn_nil (param $arg_x Nil) (result Int) (block $bl_1 (block $bl_2 (@a_const_int 1))))
+(func $fn_my/mod.nil (param $arg_x Nil) (result Int) (block $bl_1 (block $bl_2 (@a_const_int 1))))
 
-(func $fn_float (param $arg_x Float) (result Int) (block $bl_1 (block $bl_2 (@if (@bin_op eq (local.get $arg_x) (@a_const_float 1.5)) (then (@a_const_int 1)) (else (@a_const_int 0))))))
+(func $fn_my/mod.float (param $arg_x Float) (result Int) (block $bl_1 (block $bl_2 (@if (@bin_op eq (local.get $arg_x) (@a_const_float 1.5)) (then (@a_const_int 1)) (else (@a_const_int 0))))))
 
-(func $fn_string (param $arg_x String) (result Int) (block $bl_1 (block $bl_2 (@if (@bin_op eq (local.get $arg_x) (@a_const_string "a\n")) (then (@a_const_int 1)) (else (@a_const_int 0))))))
+(func $fn_my/mod.string (param $arg_x String) (result Int) (block $bl_1 (block $bl_2 (@if (@bin_op eq (local.get $arg_x) (@a_const_string "a\n")) (then (@a_const_int 1)) (else (@a_const_int 0))))))

@@ -17,6 +17,6 @@ pub fn main() {
 
 
 ----- COMPILED WASM
-(global $c_make Function (@closure (param $arg_0 Int) (param $arg_1 String) (result Record) (@record Pair 0 (local.get $arg_0) (local.get $arg_1))))
+(global $c_my/mod.make Function (@closure (param $arg_0 Int) (param $arg_1 String) (result Record) (@record Pair 0 (local.get $arg_0) (local.get $arg_1))))
 
-(func $fn_main (result Tuple) (block $bl_1 (@local_set $l_f (@closure (param $arg_0 Int) (param $arg_1 String) (result Record) (@record Pair 0 (local.get $arg_0) (local.get $arg_1)))) (@tuple (@call_value (local.get $l_f) (@a_const_int 1) (@a_const_string "a")) (@call_value (global.get $c_make) (@a_const_int 2) (@a_const_string "b")) (block $bl_2 (@local_set $l__pipe (@a_const_int 3)) (@record Pair 0 (local.get $l__pipe) (@a_const_string "c"))))))
+(func $fn_my/mod.main (result Tuple) (block $bl_1 (@local_set $l_f (@closure (param $arg_0 Int) (param $arg_1 String) (result Record) (@record Pair 0 (local.get $arg_0) (local.get $arg_1)))) (@tuple (@call_value (local.get $l_f) (@a_const_int 1) (@a_const_string "a")) (@call_value (global.get $c_my/mod.make) (@a_const_int 2) (@a_const_string "b")) (block $bl_2 (@local_set $l__pipe (@a_const_int 3)) (@record Pair 0 (local.get $l__pipe) (@a_const_string "c"))))))

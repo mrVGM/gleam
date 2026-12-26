@@ -1,3 +1,5 @@
+use std::fmt::Display;
+
 use crate::{docvec, pretty::{Document, Documentable, break_}, webassembly::wasm_value::WasmValueType};
 
 #[derive(Debug)]
@@ -137,6 +139,21 @@ pub struct WasmVariant {
 impl<'a> Documentable<'a> for &WasmVariant {
     fn to_doc(self) -> Document<'a> {
         Document::eco_string(format!["{} {}", self.name, self.index].into())
+    }
+}
+
+/// The name of a function or a constant, which is unique in the whole program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WasmName {
+    /// The module that defines it.
+    pub module: String,
+    pub name: String,
+}
+
+impl Display for WasmName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Gleam names can't contain `.`, so different names never print the same.
+        write!(f, "{}.{}", self.module, self.name)
     }
 }
 
@@ -282,21 +299,21 @@ pub enum WasmOp {
     },
 
     Function {
-        name: String,
+        name: WasmName,
         arguments: Vec<WasmFunctionArg>,
         return_type: WasmValueType,
         body: Box<WasmOp>,
     },
 
-    /// Calls a function of the module by name. The arguments run in order.
+    /// Calls a function by name. The arguments run in order.
     Call {
-        function: String,
+        function: WasmName,
         arguments: Vec<WasmOp>,
         is_tail: bool,
     },
 
-    /// A function of the module, used as a value.
-    FunctionRef(String),
+    /// A named function, used as a value.
+    FunctionRef(WasmName),
     /// An anonymous function.
     Closure {
         /// The locals of the surrounding functions that the body reads. They
@@ -316,11 +333,11 @@ pub enum WasmOp {
 
     /// A constant of the module. It is evaluated only once.
     Constant {
-        name: String,
+        name: WasmName,
         type_: WasmValueType,
         value: Box<WasmOp>,
     },
-    ConstantGet(String),
+    ConstantGet(WasmName),
 
     NotImplemented,
 }

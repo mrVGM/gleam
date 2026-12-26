@@ -20,8 +20,8 @@ pub fn empty() -> Int {}
 
 
 ----- COMPILED WASM
-(func $fn_message (param $arg_reason String) (result String) (block $bl_1 (local.get $arg_reason)))
+(func $fn_my/mod.message (param $arg_reason String) (result String) (block $bl_1 (local.get $arg_reason)))
 
-(func $fn_main (param $arg_reason String) (result Int) (block $bl_1 (block $bl_2 (@if (@bin_op eq (local.get $arg_reason) (@a_const_string "")) (then (@panic panic (@a_const_string "`panic` expression evaluated."))) (else (@if (@bin_op eq (local.get $arg_reason) (@a_const_string "a")) (then (@panic todo (call $fn_message (local.get $arg_reason)))) (else (@bin_op add_int (@a_const_int 1) (@panic panic (block $bl_3 (@bin_op concatenate (@a_const_string "Failed: ") (local.get $arg_reason))))))))))))
+(func $fn_my/mod.main (param $arg_reason String) (result Int) (block $bl_1 (block $bl_2 (@if (@bin_op eq (local.get $arg_reason) (@a_const_string "")) (then (@panic panic (@a_const_string "`panic` expression evaluated."))) (else (@if (@bin_op eq (local.get $arg_reason) (@a_const_string "a")) (then (@panic todo (call $fn_my/mod.message (local.get $arg_reason)))) (else (@bin_op add_int (@a_const_int 1) (@panic panic (block $bl_3 (@bin_op concatenate (@a_const_string "Failed: ") (local.get $arg_reason))))))))))))
 
-(func $fn_empty (result Int) (block $bl_1 (@panic todo (@a_const_string "`todo` expression evaluated. This code has not yet been implemented."))))
+(func $fn_my/mod.empty (result Int) (block $bl_1 (@panic todo (@a_const_string "`todo` expression evaluated. This code has not yet been implemented."))))

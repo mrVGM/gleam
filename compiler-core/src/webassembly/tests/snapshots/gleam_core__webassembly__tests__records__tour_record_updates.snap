@@ -20,4 +20,4 @@ pub fn main() {
 
 
 ----- COMPILED WASM
-(func $fn_main (result Record) (block $bl_1 (@local_set $l_teacher1 (@record Teacher 0 (@a_const_string "Mr Dodd") (@a_const_string "ICT") (@a_const_int 2) (@a_const_int 2))) (@local_set $l_teacher2 (@record Teacher 0 (@record_get (local.get $l_teacher1) 0) (@a_const_string "PE") (@record_get (local.get $l_teacher1) 2) (@a_const_int 6))) (@echo (local.get $l_teacher1)) (@echo (local.get $l_teacher2))))
+(func $fn_my/mod.main (result Record) (block $bl_1 (@local_set $l_teacher1 (@record Teacher 0 (@a_const_string "Mr Dodd") (@a_const_string "ICT") (@a_const_int 2) (@a_const_int 2))) (@local_set $l_teacher2 (@record Teacher 0 (@record_get (local.get $l_teacher1) 0) (@a_const_string "PE") (@record_get (local.get $l_teacher1) 2) (@a_const_int 6))) (@echo (local.get $l_teacher1)) (@echo (local.get $l_teacher2))))

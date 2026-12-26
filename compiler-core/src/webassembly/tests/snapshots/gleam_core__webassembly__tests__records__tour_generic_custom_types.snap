@@ -17,6 +17,6 @@ pub const level: Option(Int) = Some(10)
 
 
 ----- COMPILED WASM
-(global $c_name Record (@record Some 0 (@a_const_string "Annah")))
+(global $c_my/mod.name Record (@record Some 0 (@a_const_string "Annah")))
 
-(global $c_level Record (@record Some 0 (@a_const_int 10)))
+(global $c_my/mod.level Record (@record Some 0 (@a_const_int 10)))
