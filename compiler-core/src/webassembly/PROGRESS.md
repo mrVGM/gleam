@@ -14,9 +14,9 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - `let` with a discard pattern, `_` or `_name`
 - Block expressions
 - List literals, also with a tail: `[1, 2, ..rest]`
-- Calls of functions of the same module, also with labelled arguments
+- Calls of named functions, also with labelled arguments
 - Tail calls
-- Functions of the module as values, and calls of functions held in values
+- Named functions as values, and calls of functions held in values
 - Anonymous functions, including the variables they capture, and function captures
 - Pipelines
 - `case` with Int, Float, String, Bool, Nil and variable patterns, string
@@ -32,6 +32,9 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - `let` with a pattern that always matches, such as `#(a, b)`
 - Module constants holding literals, functions, lists, tuples, records, bit arrays or
   other constants
+- Imports of modules, with qualified, aliased and unqualified functions, constants
+  and constructors
+- One file for the whole program, `build/dev/webassembly/<package>.wat`
 
 ## Tour lessons used
 
@@ -63,6 +66,7 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
 - Let assert: let assert.
 - Todo: todo and panic. This also covers Panic.
 - Use: use expressions. Opaque types needed nothing new.
+- Modules: qualified imports. This also covers Unqualified imports.
 - Guards: guards. No lesson uses `!x` and `-x`, which were added along with them.
 
 ## Design decisions
@@ -88,7 +92,20 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   they are used, as in Erlang. They come before the functions, each after the
   constants it uses. WAT globals only allow simple initial values, so lists and
   concatenations may have to be built when the module starts.
-- `Call` names a function of the module. Labels need nothing here, because the type
+- Functions and constants are named after the module that defines them, as in
+  `$fn_app/math.add` (`WasmName`). The names are unique in the program, so an import
+  needs no op of its own and modules are linked by putting their code together.
+- Each module is still written to a file of its own, and `link.rs` joins those files.
+  A module loaded from the build cache has no syntax tree to lower again. A change of
+  the output format needs `gleam clean`, or old files are linked.
+- The linked file has the module named after the package and what it imports, directly
+  or not. Imported modules come first, because constants can use theirs. `main` is
+  exported.
+- `import app/math.{add} as _` isn't in the `imported_modules` of a module, so the
+  linker also looks at the values it references.
+- An unqualified constant of another module in a guard is replaced by its value. The
+  type checker does that.
+- `Call` names a function. Labels need nothing here, because the type
   checker already puts the arguments in the order of the parameters.
 - `CallValue` calls a function held in a value. It is separate from `Call` because
   a direct call is cheaper, and a value may hold a closure with captured
@@ -149,17 +166,17 @@ Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
   differently, WAT needs a conversion there. A call whose result has to be
   converted can't be a tail call.
 - Records don't hold the labels of their fields, which `echo` may want to print.
-- `ConstantGet` and `Call` have only a name, so they can't refer to another module.
-- The `case` prototype in `webassembly.rs` and `WasmOp::If` are replaced by the
-  lowering in `expr.rs` and `AIf`. They can't be deleted yet, because the dead
-  `if false` block in `codegen.rs` uses them, and the loop may not edit that file.
 - `case` with patterns of bit arrays is not implemented.
 - Blocks and `AIf` don't record the type they result in, which WAT needs.
 - `APanic` doesn't hold the module, function and line that Gleam reports with the
   error.
 - `echo` with a message (`echo x as "..."`) is not implemented. `AEcho` also lacks
   the source location that the other targets print.
-- Functions without a body, which only have externals, make the compiler panic.
+- Functions without a body, which only have externals, make the compiler panic. So
+  projects that depend on `gleam_stdlib` can't be built.
+- Packages without a module named after them get no linked file, and the linked file
+  includes functions that nothing calls.
+- `gleam run` and `gleam test` don't work on this target.
 - A failed `let assert` doesn't report the value that didn't match, and a failed
   `assert` doesn't report the operands or arguments of its condition.
 - Variables don't record their type, and functions don't list their variables.
