@@ -220,6 +220,7 @@ where
         self.warnings.reset_count();
 
         let root_package = self.compile_root_package().into_result()?;
+        self.link_webassembly()?;
 
         // TODO: test
         if self.options.warnings_as_errors && self.warnings.count() > 0 {
@@ -233,6 +234,21 @@ where
             module_interfaces: self.importable_modules,
             compiled_dependency_modules,
         })
+    }
+
+    /// The WebAssembly target has one output file for the whole program.
+    fn link_webassembly(&self) -> Result<()> {
+        if self.target() != Target::WebAssembly || !self.options.codegen.should_codegen(true) {
+            return Ok(());
+        }
+        let build_directory = self
+            .paths
+            .build_directory_for_target(self.mode(), self.target());
+        codegen::WebAssemblyLinker::new(&build_directory).render(
+            &self.io,
+            &self.config.name,
+            &self.importable_modules,
+        )
     }
 
     pub fn compile_root_package(&mut self) -> Outcome<Package, Error> {

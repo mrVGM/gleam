@@ -1,7 +1,7 @@
 use crate::{
     Result, build::{
         ErlangAppCodegenConfiguration, Module, module_erlang_name, package_compiler::StdlibPackage,
-    }, config::PackageConfig, erlang, io::FileSystemWriter, javascript::{self, ModuleConfig}, line_numbers::LineNumbers, pretty::Documentable, webassembly::{expr::module_to_string, wasm_op::WasmOp}
+    }, config::PackageConfig, erlang, io::{FileSystemReader, FileSystemWriter}, javascript::{self, ModuleConfig}, line_numbers::LineNumbers, type_::ModuleInterface, webassembly::{expr::module_to_string, link::link}
 };
 use ecow::EcoString;
 use erlang::escape_atom_string;
@@ -313,51 +313,39 @@ impl<'a> WebAssembly<'a> {
             writer.write(&wat_path, &module_to_string(&module.ast))?;
         }
 
-        if false {
-
-        for module in modules {
-            let wasm_name = &module.name;
-            let wat_name = format!("{wasm_name}.wat");
-            let json_name = format!("{wasm_name}.json");
-
-            let wat_path = self.output_directory.join(wat_name);
-            let json_path = self.output_directory.join(json_name);
-
-            writer.write(
-                &json_path,
-                &format!(
-                    "{:#?}",
-                    module.ast.definitions
-                )
-            )?;
-
-            let analysis = Self::analyze(module);
-            writer.write(&wat_path, &analysis)?;
-
-            let doc = {
-                let la = WasmOp::Local("a".into());
-                WasmOp::Block {
-                    id: 0,
-                    ops: vec![
-                        la,
-                        WasmOp::If {
-                            id: 1,
-                            then: Box::new(WasmOp::Nop),
-                            else_: Box::new(WasmOp::Trap),
-                        },
-                    ]
-                }
-            };
-
-            let doc = doc.to_doc()
-                // .group()
-                // .force_break()
-                .to_pretty_string(80);
-            writer.write(&wat_path, &doc)?;
-        }
-
-        }
-
         Ok(())
+    }
+}
+
+/// Joins the files that `WebAssembly` wrote for each module into a single one for
+/// the whole program.
+#[derive(Debug)]
+pub struct WebAssemblyLinker<'a> {
+    /// The directory that holds the output of every package.
+    build_directory: &'a Utf8Path,
+}
+
+impl<'a> WebAssemblyLinker<'a> {
+    pub fn new(build_directory: &'a Utf8Path) -> Self {
+        Self { build_directory }
+    }
+
+    pub fn render(
+        &self,
+        io: &(impl FileSystemReader + FileSystemWriter),
+        root_package: &EcoString,
+        modules: &im::HashMap<EcoString, ModuleInterface>,
+    ) -> Result<()> {
+        let path = self.build_directory.join(format!("{root_package}.wat"));
+        let linked = link(root_package, modules, |module| {
+            let fragment = format!("{}.wat", module.name);
+            io.read(&self.build_directory.join(module.package.as_str()).join(fragment))
+        })?;
+        match linked {
+            Some(output) => io.write(&path, &output),
+            // The main module was removed since the last build.
+            None if io.is_file(&path) => io.delete_file(&path),
+            None => Ok(()),
+        }
     }
 }
