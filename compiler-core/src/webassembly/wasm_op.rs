@@ -190,11 +190,6 @@ pub enum WasmOp {
     },
     LocalGet(WasmLocal),
 
-    WConstInt(i64),
-    WConstFloat(f64),
-    WConstBool(bool),
-    WConstNil,
-
     /// Holds the content of the string, without any escape sequences.
     AConstString(String),
     AInt(i64),
@@ -202,14 +197,6 @@ pub enum WasmOp {
     ABool(bool),
     ANil,
 
-    W2A(WasmValueType),
-    A2W(WasmValueType),
-
-    APushToTop(usize),
-    APackToRecord {
-        variant: u16,
-        members: u16,
-    },
     /// A list of the elements, in order, followed by those of the tail if there
     /// is one: `[1, 2, ..tail]`.
     AList {
@@ -284,7 +271,6 @@ pub enum WasmOp {
         id: usize,
         ops: Vec<WasmOp>,
     },
-    BreakIf(usize),
     /// Results in the value of one branch, and runs only that one.
     AIf {
         condition: Box<WasmOp>,
@@ -414,27 +400,6 @@ impl<'a> Documentable<'a> for WasmOp {
                                 Document::eco_string(")".into()),
                             ]);
                         }
-                        WasmOp::WConstInt(x) => {
-                            computed.push(Document::eco_string(format![
-                                "i64.const {x}"
-                            ].into()));
-                        }
-                        WasmOp::WConstFloat(x) => {
-                            computed.push(Document::eco_string(format![
-                                "f64.const {x}"
-                            ].into()));
-                        }
-                        WasmOp::WConstBool(x) => {
-                            let x = *x as u8;
-                            computed.push(Document::eco_string(format![
-                                "i32.const {x}"
-                            ].into()));
-                        }
-                        WasmOp::WConstNil => {
-                            computed.push(Document::eco_string(format![
-                                "i32.const 0"
-                            ].into()));
-                        }
                         WasmOp::AConstString(s) => {
                             computed.push(Document::eco_string(format![
                                 "(@a_const_string {})", quoted(s)
@@ -457,22 +422,6 @@ impl<'a> Documentable<'a> for WasmOp {
                         }
                         WasmOp::ANil => {
                             computed.push("(@a_const_nil)".to_doc());
-                        }
-                        WasmOp::W2A(_wasm_value_type) => {
-                            computed.push(Document::eco_string("@w2a".into()));
-                        }
-                        WasmOp::A2W(_wasm_value_type) => {
-                            computed.push(Document::eco_string("@a2w".into()));
-                        }
-                        WasmOp::APushToTop(offset) => {
-                            computed.push(Document::eco_string(format![
-                                "(@push_to_top {offset})"
-                            ].into()));
-                        }
-                        WasmOp::APackToRecord { variant, members } => {
-                            computed.push(Document::eco_string(format![
-                                "(@pack_to_record {variant} {members})"
-                            ].into()));
                         }
                         WasmOp::AList { elements, tail } => {
                             stack.push(Item::ToAssemble(wasm_op));
@@ -541,11 +490,6 @@ impl<'a> Documentable<'a> for WasmOp {
                             stack.push(Item::ToProcess(condition));
                             stack.push(Item::ToProcess(then));
                             stack.push(Item::ToProcess(else_));
-                        }
-                        WasmOp::BreakIf(block) => {
-                            computed.push(Document::eco_string(format![
-                                "@break_if {block}"
-                            ].into()));
                         }
                         WasmOp::Function { body, .. } => {
                             stack.push(Item::ToAssemble(wasm_op));
