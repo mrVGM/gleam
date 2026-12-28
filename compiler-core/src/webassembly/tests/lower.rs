@@ -69,7 +69,8 @@ fn nested_subtractions(last: i64) -> WasmOp {
     })
 }
 
-/// The WAT of a Gleam module, which exports its function `run`.
+/// The WAT of a Gleam module, which exports its function `run`. The tests that use it only call
+/// `$rt.init` and not the init of the module, so there must be no string literals in it.
 fn compile_run(src: &str) -> String {
     format!(r#"{}(export "run" (func $fn_my/mod.run))"#, compile_wat(src))
 }
@@ -100,10 +101,10 @@ pub fn ignore_arguments(_, _name: Int) {
 
 #[test]
 #[should_panic(
-    expected = "the WebAssembly target doesn't support strings yet, which my/mod.main needs"
+    expected = "the WebAssembly target doesn't support lists yet, which my/mod.main needs"
 )]
 fn feature_that_is_not_implemented() {
-    let _ = compile_wat(r#"pub fn main() { echo "a" }"#);
+    let _ = compile_wat("pub fn main() { echo [1] }");
 }
 
 #[test]
@@ -153,9 +154,39 @@ fn float_operator() {
 }
 
 #[test]
-#[should_panic(expected = "doesn't support strings yet, which my/mod.main needs")]
+#[should_panic(expected = "doesn't support string concatenation yet, which my/mod.main needs")]
 fn concatenation() {
     let _ = compile_wat(r#"pub fn main() { "a" <> "b" }"#);
+}
+
+#[test]
+#[should_panic(expected = "doesn't support string prefixes yet, which my/mod.main needs")]
+fn string_prefix() {
+    let _ = compile_wat(r#"pub fn main(x) { case x { "a" <> _ -> 1 _ -> 2 } }"#);
+}
+
+/// Both functions use the same literal. The message of the panic and the code after it are
+/// not compiled, so the module doesn't have their literals.
+#[test]
+fn string_literals() {
+    insta::assert_snapshot!(compile_wat(
+        r#"
+pub fn main() {
+  echo "first"
+  other("shared")
+}
+
+fn other(x: String) {
+  case x {
+    "shared" -> "first"
+    _ -> {
+      panic as "message"
+      "never"
+    }
+  }
+}
+"#
+    ));
 }
 
 #[test]

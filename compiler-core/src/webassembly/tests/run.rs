@@ -86,6 +86,34 @@ pub fn main() {
     );
 }
 
+/// The last one has a character that changes the direction of the text, which wasmtime doesn't
+/// allow in WAT.
+#[test]
+fn echo_strings() {
+    assert_run!(
+        r#"
+pub fn main() {
+  echo "Hello, Joe!"
+  echo ""
+  echo "a\\n b\n c\t d\r e\f f\u{0} (g) \"h\""
+  echo "multi
+  line"
+  echo "\u{1F600} é \u{A0}"
+  echo echo "twice"
+  echo "a\u{202E}b"
+  "last"
+}
+"#,
+        r#""Hello, Joe!"
+""
+"a\\n b\n c\t d\r e\f f\u{0000} (g) \"h\""
+"multi\n  line"
+"#
+        .to_owned()
+            + "\"\u{1F600} é \u{A0}\"\n\"twice\"\n\"twice\"\n\"a\u{202E}b\"\n"
+    );
+}
+
 #[test]
 fn echo_results_in_its_value() {
     assert_run!(
@@ -162,6 +190,81 @@ pub fn main() {
 ",
         "True\nFalse\nFalse\nTrue\nFalse\nTrue\n"
     );
+}
+
+/// The strings come from literals, variables, arguments and patterns. The last call compares
+/// different strings 100,000 times and swaps them each time.
+#[test]
+fn equality_of_strings() {
+    assert_run!(
+        r#"
+pub fn main() {
+  let a = "a"
+  let b = { let c = a c }
+  echo a == b
+  echo a != "a"
+  echo a == "b"
+  echo pick("two", a, "c")
+  echo pick("a\u{0}b", a, "c")
+  echo pick("a", a, "c")
+  echo pick("", a, "c")
+  repeat(100_000, "x", "y")
+}
+
+fn pick(x: String, a: String, b: String) {
+  case x {
+    "two" -> a
+    "a\u{0}b" as y -> y
+    "a" | "b" -> b
+    _ -> "other"
+  }
+}
+
+fn repeat(n, a: String, b: String) {
+  case n, a == b {
+    0, _ -> echo a
+    _, True -> echo "never"
+    _, _ -> repeat(n - 1, b, a)
+  }
+}
+"#,
+        r#"True
+False
+False
+"a"
+"a\u{0000}b"
+"c"
+"other"
+"x"
+"#
+    );
+}
+
+/// Each literal has a data segment, a global and an object of its own.
+#[test]
+fn many_literals() {
+    let echoes: String = (0..2_000).map(|n| format!("  echo \"text {n}\"\n")).collect();
+    let output: String = (0..2_000).map(|n| format!("\"text {n}\"\n")).collect();
+    assert_run!(&format!("pub fn main() {{\n{echoes}}}"), output);
+}
+
+/// It has 100,000 lines, so `echo` prints as many parts and escapes.
+#[test]
+fn long_literal() {
+    let text = r"long é\n".repeat(100_000);
+    let src = format!(
+        r#"
+pub fn main() {{
+  let text = "{text}"
+  echo text
+  echo text == "{text}"
+}}
+"#
+    );
+    let run = run_gleam(&src);
+    assert_eq!(run.trap, None);
+    // Not `assert_eq!`, because it would print both texts.
+    assert!(run.output == format!("\"{text}\"\nTrue\n"), "the text is printed wrong");
 }
 
 /// The `echo` in the operand prints first.

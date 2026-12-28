@@ -1,0 +1,47 @@
+---
+source: compiler-core/src/webassembly/tests/wat_op.rs
+expression: module
+---
+(data $string_my/mod.0 "")
+(global $string_my/mod.0 (mut i32) (i32.const 0))
+
+(data $string_my/mod.1 "a \"b\" ~")
+(global $string_my/mod.1 (mut i32) (i32.const 0))
+
+(data $string_my/mod.2 "\\n")
+(global $string_my/mod.2 (mut i32) (i32.const 0))
+
+(data $string_my/mod.3 "\0a")
+(global $string_my/mod.3 (mut i32) (i32.const 0))
+
+(data $string_my/mod.4 "a\00b\7f")
+(global $string_my/mod.4 (mut i32) (i32.const 0))
+
+(data $string_my/mod.5 "\c3\a9")
+(global $string_my/mod.5 (mut i32) (i32.const 0))
+
+(data $string_my/mod.6 "\e2\80\ae")
+(global $string_my/mod.6 (mut i32) (i32.const 0))
+
+(func $init_my/mod
+ (global.set $string_my/mod.0 (call $rt.create_string (i32.const 0)))
+ (memory.init $string_my/mod.0 (i32.add (global.get $string_my/mod.0) (i32.const 8)) (i32.const 0) (i32.const 0))
+ (global.set $string_my/mod.1 (call $rt.create_string (i32.const 7)))
+ (memory.init $string_my/mod.1 (i32.add (global.get $string_my/mod.1) (i32.const 8)) (i32.const 0) (i32.const 7))
+ (global.set $string_my/mod.2 (call $rt.create_string (i32.const 2)))
+ (memory.init $string_my/mod.2 (i32.add (global.get $string_my/mod.2) (i32.const 8)) (i32.const 0) (i32.const 2))
+ (global.set $string_my/mod.3 (call $rt.create_string (i32.const 1)))
+ (memory.init $string_my/mod.3 (i32.add (global.get $string_my/mod.3) (i32.const 8)) (i32.const 0) (i32.const 1))
+ (global.set $string_my/mod.4 (call $rt.create_string (i32.const 4)))
+ (memory.init $string_my/mod.4 (i32.add (global.get $string_my/mod.4) (i32.const 8)) (i32.const 0) (i32.const 4))
+ (global.set $string_my/mod.5 (call $rt.create_string (i32.const 2)))
+ (memory.init $string_my/mod.5 (i32.add (global.get $string_my/mod.5) (i32.const 8)) (i32.const 0) (i32.const 2))
+ (global.set $string_my/mod.6 (call $rt.create_string (i32.const 3)))
+ (memory.init $string_my/mod.6 (i32.add (global.get $string_my/mod.6) (i32.const 8)) (i32.const 0) (i32.const 3))
+)
+
+(func $fn_my/mod.main
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 0) (i32.const 1)))
+ (call $rt.push_object (i32.const 4) (global.get $string_my/mod.6))
+)

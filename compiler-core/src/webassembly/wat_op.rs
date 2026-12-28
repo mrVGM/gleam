@@ -6,6 +6,8 @@
 
 use std::fmt::{Display, Formatter, Result, Write};
 
+use indexmap::IndexSet;
+
 use crate::webassembly::{
     wasm_op::{ABinOpKind, WasmName},
     wasm_value::WasmValueType,
@@ -15,6 +17,8 @@ use crate::webassembly::{
 #[derive(Debug)]
 pub struct WatModule {
     pub name: String,
+    /// The content of its string literals. Each one is there once, in the order of first use.
+    pub strings: IndexSet<String>,
     pub functions: Vec<WatFunction>,
 }
 
@@ -33,6 +37,9 @@ pub struct WatFunction {
 #[derive(Debug)]
 pub enum WatOp {
     Push(WatConstant),
+    /// Pushes the string literal with this index in `WatModule::strings`, and retains it. The
+    /// module is that of the function.
+    PushString { index: usize },
     /// Pushes a copy of the value in a slot, and retains it.
     PushCopy { offset: u32 },
     /// Removes the newest value and releases it.
@@ -69,9 +76,12 @@ impl WatConstant {
             WatConstant::Int(number) => (WasmValueType::Int, number),
             WatConstant::Bool(value) => (WasmValueType::Bool, value.into()),
         };
-        let tag = value_type.get_value_type_id().expect("the type isn't generic");
-        (tag, data)
+        (tag(value_type), data)
     }
+}
+
+fn tag(value_type: WasmValueType) -> u8 {
+    value_type.get_value_type_id().expect("the type isn't generic")
 }
 
 /// Deeper lines are not indented more than this. Otherwise the size of the text would grow
@@ -90,16 +100,53 @@ enum Pending<'a> {
 ///
 /// Every module has an init function, also when it is empty. So the linker can call it
 /// without looking at the code.
+///
+/// Each string literal is a passive data segment and a global with the same name. The init
+/// creates a String object, fills it from the segment, and keeps its address in the global.
+/// This is the module's own reference to the object, so the literal is never freed.
 impl Display for WatModule {
     fn fmt(&self, f: &mut Formatter<'_>) -> Result {
-        let Self { name, functions } = self;
+        let Self { name, strings, functions } = self;
+        for (index, text) in strings.iter().enumerate() {
+            write!(f, "(data $string_{name}.{index} \"")?;
+            write_escaped(f, text)?;
+            writeln!(f, "\")")?;
+            writeln!(f, "(global $string_{name}.{index} (mut i32) (i32.const 0))\n")?;
+        }
+
         writeln!(f, "(func $init_{name}")?;
+        for (index, text) in strings.iter().enumerate() {
+            let string = format!("$string_{name}.{index}");
+            let length = text.len();
+            writeln!(f, " (global.set {string} (call $rt.create_string (i32.const {length})))")?;
+            // The bytes of a String object start at offset 8.
+            writeln!(
+                f,
+                " (memory.init {string} (i32.add (global.get {string}) (i32.const 8)) (i32.const 0) (i32.const {length}))"
+            )?;
+        }
         f.write_char(')')?;
+
         for function in functions {
             write!(f, "\n\n{function}")?;
         }
         Ok(())
     }
+}
+
+/// Prints the content of a WAT string. Only printable ASCII is written as it is, and every
+/// other byte with its number. WAT also allows other characters, but wasmtime rejects some of
+/// them, such as those that change the direction of the text. And a line break would get the
+/// indentation that `link` adds to each line.
+fn write_escaped(f: &mut Formatter<'_>, text: &str) -> Result {
+    for byte in text.bytes() {
+        match byte {
+            b'"' | b'\\' => write!(f, "\\{}", char::from(byte))?,
+            b' '..=b'~' => f.write_char(char::from(byte))?,
+            _ => write!(f, "\\{byte:02x}")?,
+        }
+    }
+    Ok(())
 }
 
 /// Prints the function as a WAT module field.
@@ -141,6 +188,14 @@ impl Display for WatFunction {
                 Pending::Op(WatOp::Push(constant)) => {
                     let (tag, data) = constant.tag_and_data();
                     writeln!(f, "(call $rt.push (i32.const {tag}) (i64.const {data}))")?;
+                }
+                Pending::Op(WatOp::PushString { index }) => {
+                    let tag = tag(WasmValueType::String);
+                    let module = &name.module;
+                    writeln!(
+                        f,
+                        "(call $rt.push_object (i32.const {tag}) (global.get $string_{module}.{index}))"
+                    )?;
                 }
                 Pending::Op(WatOp::PushCopy { offset }) => {
                     writeln!(f, "(call $rt.push_copy (local.get $start) (i32.const {offset}))")?;

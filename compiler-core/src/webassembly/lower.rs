@@ -6,6 +6,8 @@
 
 use std::{collections::HashMap, mem};
 
+use indexmap::IndexSet;
+
 use crate::webassembly::{
     wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp},
     wat_op::{WatConstant, WatFunction, WatModule, WatOp},
@@ -16,18 +18,20 @@ use crate::webassembly::{
 /// Panics when something in them isn't implemented yet, also in a function that nothing
 /// calls. Only code after an op that never returns can contain anything.
 pub fn lower_module(name: &str, ops: &[WasmOp]) -> WatModule {
-    let functions = ops.iter().map(lower_function).collect();
-    WatModule { name: name.into(), functions }
+    let mut strings = IndexSet::new();
+    let functions = ops.iter().map(|op| lower_function(op, &mut strings)).collect();
+    WatModule { name: name.into(), strings, functions }
 }
 
-/// Panics when something in the function isn't implemented yet.
-fn lower_function(op: &WasmOp) -> WatFunction {
+/// Adds the string literals of the function to those of the module. Panics when something in
+/// the function isn't implemented yet.
+fn lower_function(op: &WasmOp, strings: &mut IndexSet<String>) -> WatFunction {
     match op {
         WasmOp::Function { name, arguments, return_type: _, body } => {
             let WasmOp::Block { id: _, ops } = body.as_ref() else {
                 unreachable!("the body of a function is a block")
             };
-            FunctionLowering::new(name, arguments).lower(ops)
+            FunctionLowering::new(name, arguments, strings).lower(ops)
         }
         WasmOp::Constant { name, .. } => not_implemented("constants", name),
         _ => unreachable!("a module has only constants and functions"),
@@ -78,10 +82,12 @@ enum Step<'a> {
 }
 
 /// The state while a function is lowered.
-struct FunctionLowering<'a> {
+struct FunctionLowering<'a, 'module> {
     name: &'a WasmName,
     /// All of them, including the unnamed ones. The slot of each is its position.
     arguments: &'a [WasmFunctionArg],
+    /// The string literals of the module so far.
+    strings: &'module mut IndexSet<String>,
     /// How many slots there are above the start index, at this point of the code.
     height: u32,
     /// Whether the code can get to this point. It can't after an op that never returns, and
@@ -106,12 +112,17 @@ struct FunctionLowering<'a> {
     steps: Vec<Step<'a>>,
 }
 
-impl<'a> FunctionLowering<'a> {
-    fn new(name: &'a WasmName, arguments: &'a [WasmFunctionArg]) -> Self {
+impl<'a, 'module> FunctionLowering<'a, 'module> {
+    fn new(
+        name: &'a WasmName,
+        arguments: &'a [WasmFunctionArg],
+        strings: &'module mut IndexSet<String>,
+    ) -> Self {
         let height = arguments.len() as u32;
         Self {
             name,
             arguments,
+            strings,
             height,
             is_reachable: true,
             max_height: height,
@@ -245,6 +256,12 @@ impl<'a> FunctionLowering<'a> {
             WasmOp::ANil => return self.push(WatConstant::Nil),
             WasmOp::AInt(number) => return self.push(WatConstant::Int(*number)),
             WasmOp::ABool(value) => return self.push(WatConstant::Bool(*value)),
+            WasmOp::AConstString(text) => {
+                // If the module already has this literal, this gives its index.
+                let (index, _) = self.strings.insert_full(text.clone());
+                self.code.push(WatOp::PushString { index });
+                return self.raise_height();
+            }
             WasmOp::AEcho { value } => {
                 self.steps.push(Step::Echo);
                 self.steps.push(Step::Lower(value));
@@ -276,7 +293,7 @@ impl<'a> FunctionLowering<'a> {
                 | ABinOpKind::LtEqFloat
                 | ABinOpKind::GtFloat
                 | ABinOpKind::GtEqFloat => "floats",
-                ABinOpKind::Concatenate => "strings",
+                ABinOpKind::Concatenate => "string concatenation",
             },
 
             WasmOp::LocalGet(local) => {
@@ -311,16 +328,17 @@ impl<'a> FunctionLowering<'a> {
                 self.steps.extend(arguments.iter().rev().map(Step::Lower));
                 return;
             }
-            // The message is a string, which isn't implemented yet. So its code doesn't run.
+            // Printing the message isn't implemented yet. So its code isn't lowered, and
+            // doesn't run.
             WasmOp::APanic { .. } | WasmOp::Trap => {
                 self.code.push(WatOp::Unreachable);
                 self.is_reachable = false;
                 return;
             }
             WasmOp::AFloat(_) => "floats",
-            WasmOp::AConstString(_)
-            | WasmOp::AStringStartsWith { .. }
-            | WasmOp::AStringAfterPrefix { .. } => "strings",
+            WasmOp::AStringStartsWith { .. } | WasmOp::AStringAfterPrefix { .. } => {
+                "string prefixes"
+            }
             WasmOp::AList { .. }
             | WasmOp::AListIsEmpty(_)
             | WasmOp::AListFirst(_)

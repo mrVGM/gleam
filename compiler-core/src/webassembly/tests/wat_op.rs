@@ -1,4 +1,5 @@
-//! Tests of printing `WatOp` functions and running the result, with trees written by hand.
+//! Tests of printing `WatOp` modules and functions, and of running the result, with trees
+//! written by hand.
 
 use super::{
     heap::Heap,
@@ -7,7 +8,7 @@ use super::{
 };
 use crate::webassembly::{
     wasm_op::{ABinOpKind, WasmName},
-    wat_op::{WatConstant, WatFunction, WatOp},
+    wat_op::{WatConstant, WatFunction, WatModule, WatOp},
 };
 
 fn name(module: &str, name: &str) -> WasmName {
@@ -42,6 +43,7 @@ fn every_op() {
                     WatOp::Push(WatConstant::Bool(false)),
                     WatOp::Push(WatConstant::Nil),
                     WatOp::Push(WatConstant::Int(i64::MIN)),
+                    WatOp::PushString { index: 12 },
                     WatOp::ReleaseBelow { offset: 0, count: 3 },
                     WatOp::ReturnCall(name("app/v2/mod", "every_op")),
                 ],
@@ -60,6 +62,24 @@ fn every_op() {
         ],
     };
     insta::assert_snapshot!(function);
+}
+
+/// The last string has a character that changes the direction of the text.
+#[test]
+fn module_with_strings() {
+    let texts = ["", "a \"b\" ~", "\\n", "\n", "a\0b\u{7f}", "é", "\u{202e}"];
+    let main = WatFunction {
+        name: name("my/mod", "main"),
+        arguments: 0,
+        space: 1,
+        body: vec![WatOp::PushString { index: 6 }],
+    };
+    let module = WatModule {
+        name: "my/mod".into(),
+        strings: texts.map(String::from).into_iter().collect(),
+        functions: vec![main],
+    };
+    insta::assert_snapshot!(module);
 }
 
 #[test]

@@ -11,6 +11,7 @@ expression: function
    (call $rt.push (i32.const 3) (i64.const 0))
    (call $rt.push (i32.const 0) (i64.const 0))
    (call $rt.push (i32.const 1) (i64.const -9223372036854775808))
+   (call $rt.push_object (i32.const 4) (global.get $string_app/v2/mod.12))
    (call $rt.release_below (local.get $start) (i32.const 0) (i32.const 3))
    (return_call $fn_app/v2/mod.every_op)
   )
