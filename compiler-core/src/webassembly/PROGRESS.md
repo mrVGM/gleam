@@ -1,6 +1,20 @@
 # WasmOp progress
 
-Kept up to date by the development loop in `.claude/skills/wasm-loop/SKILL.md`.
+Kept up to date by the development loops: `.claude/skills/wasm-loop/SKILL.md` for `WasmOp`
+and `.claude/skills/wat-loop/SKILL.md` for generating WAT.
+
+## WAT generation
+
+The design and the content of each stage are in `wat_implementations.md`.
+
+| Stage | Status |
+|---|---|
+| 1. Test setup | not started |
+| 2. Complete `WasmOp` | not started |
+| 3. First running programs | not started |
+| 4. The rest of the values | not started |
+| 5. Whole programs | not started |
+| 6. `gleam run --target wasm` | not started |
 
 ## Implemented
 

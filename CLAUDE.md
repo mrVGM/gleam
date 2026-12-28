@@ -5,12 +5,14 @@ able to produce WebAssembly code, as it already does with JavaScript.
 
 ## Plan
 
-1. **Immediate goal:** compile Gleam to an intermediate pseudo-language,
+1. **Mostly done:** compile Gleam to an intermediate pseudo-language,
    `WasmOp`. It is a tree-like structure that organizes the code of a single
    module.
-2. **Later:** compile the `WasmOp` tree to real WebAssembly text (WAT) code.
+2. **Immediate goal:** compile the `WasmOp` tree to real WebAssembly text (WAT)
+   code. The design is in
+   `compiler-core/src/webassembly/wat_implementations.md`.
 
-Focus on step 1 for now. Generating real WAT comes after it.
+Focus on step 2 for now.
 
 ## Not resolved yet
 
@@ -23,14 +25,18 @@ Focus on step 1 for now. Generating real WAT comes after it.
 
 ## Development loop
 
-Work is done in small passes, described in `.claude/skills/wasm-loop/SKILL.md`.
-`/wasm-loop` runs one pass and `/loop /wasm-loop` keeps going. What is
-implemented so far, and why `WasmOp` looks the way it does, is in
+Work is done in small passes, by one of two skills in `.claude/skills/`:
+
+- `/wat-loop` implements the WAT design, one small task at a time.
+- `/wasm-loop` adds language features that are still missing in `WasmOp`.
+
+Each runs one pass, and `/loop /wat-loop` or `/loop /wasm-loop` keeps going.
+What is implemented so far, and why `WasmOp` looks the way it does, is in
 `compiler-core/src/webassembly/PROGRESS.md`.
 
 The wasm tests run with `cargo test -p gleam-core webassembly`.
 
-A dashboard at http://localhost:3000 shows the progress of the loop. It starts
+A dashboard at http://localhost:3000 shows the progress of the loops. It starts
 with each session, or by hand with `bun .claude/dashboard/server.ts`.
 
 ## Rules
@@ -39,8 +45,9 @@ with each session, or by hand with `bun .claude/dashboard/server.ts`.
   directory, the `compiler-core/src/webassembly.rs` file and the
   `.claude/dashboard/` directory. If a task needs a change anywhere else, stop
   and tell the user what change is needed and why, instead of making it.
-- Work happens on the `wasm_target_gen` branch. Claude may commit to it, but
-  must not merge it into other branches and must not push to GitHub.
+- `/wat-loop` works on the `wat_generation` branch, and `/wasm-loop` on
+  `wasm_target_gen`. Claude may commit to them, but must not merge them into
+  other branches and must not push to GitHub.
 - Agents that write code should use the LSP tool (rust-analyzer) to understand
   the repository better: go to definition, find references, hover for types,
   and diagnostics after edits. It can return empty results while it is still
