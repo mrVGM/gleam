@@ -77,10 +77,6 @@ Not decided yet:
   and whether a bit array with valid UTF-8 is a string. The other targets differ for the last
   two. Printing the names of variants needs them as fixed strings. In a prototype, that made
   the init of a module with 4,000 variants take 8 s more to compile, so measure it.
-- Equality of Floats, in stage 4: `0.0 == -0.0` is True on the JavaScript target, but
-  comparing the bits gives False. NaN may be possible too, as infinity minus infinity.
-- Whether `f == f` is True for a named function, in stage 4. It is on the JavaScript target,
-  also between modules. Comparing addresses gives that only if both are the same object.
 - `$rt.echo` calls `gleam.print` several times for one `echo`, and twice for each escaped
   character of a string. In stage 6 each call would
   be a write to stderr, unless the host or the runtime collects the text first.

@@ -48,7 +48,10 @@ Decided for now, and may change later:
   their content comes later. Until then the names of variants aren't stored, and the pointer
   to the name is 0.
 - **Panics** print one line to stderr and then trap, such as `panic: Still working on it`.
-- **Equality** is one runtime function that compares contents, and functions by address.
+- **Equality** is one runtime function that compares contents. A named function is equal to
+  itself everywhere, also between modules. Any other function, such as a closure or a
+  constructor used as a value, is only equal if it is the same object. For Floats,
+  `0.0 == -0.0` is True, and NaN isn't equal to itself. All of this is as in JavaScript.
 
 ## Design
 
@@ -90,7 +93,7 @@ the values that point to the object, so the object doesn't repeat it.
 | BitArray | length in bits, bytes |
 | List cell | pointer to the next cell or 0, first element (a slot) |
 | Composite (Tuple, Record) | variant index, number of fields, pointer to the variant name (for `echo`), fields (slots) |
-| Function | table index, number of captures, 4 unused bytes, captures (slots) |
+| Function | table index, number of captures, pointer to the name (a String) or 0, captures (slots) |
 
 Strings store their length because `"a\u{0000}b"` is a valid Gleam string, which a
 terminator would cut short, and because `<>`, `==` and printing all need the length.
@@ -101,6 +104,10 @@ is enough.
 Tuples and records share the Composite layout, so they also share the code for creating,
 reading, comparing and freeing them. They keep separate tags, which tell `echo` how to
 print them. A tuple has no variant name, so its pointer is 0, and its variant index is 0.
+
+A Function has the same layout, so it is created in the same way. Its name is
+`<module>.<name>`, which is unique in the program, or 0 for an anonymous function. The
+pointers to names aren't counted references.
 
 Fixed objects, such as string literals, start with a count of 1 held by the module that
 creates them, so they are never freed and need no special check.
@@ -161,9 +168,15 @@ parameters and locals.
   3. move them down to the start index
   4. `return_call`
 - **Calling a function value.** The function is evaluated before its arguments, so it is
-  below them. A helper moves the arguments down over it, pushes copies of its captures,
-  releases the Function object and makes the call. In a tail call, the slots of the caller
-  are released first, as above. Named functions are values without captures.
+  below them. The helper `$rt.call_value` moves the arguments down over it, reserves room
+  for its captures and pushes copies of them, releases the Function object and makes the
+  call with `return_call_indirect`. In a tail call, the slots of the caller are released
+  first, as above, except for the function and the arguments. The number of arguments isn't
+  checked, because the type checker guarantees it.
+- **Anonymous functions** become functions of the module, named after the function around
+  them, such as `main$1`. Function captures and constructors used as values are anonymous
+  functions too. Each evaluation creates a new object. Named functions are values without
+  captures.
 - **Indices, not addresses.** The stack moves in memory when it grows, so code never keeps
   the address of a slot.
 - **Space** is checked once when a function starts, for the most slots it can use, and not
@@ -235,6 +248,10 @@ greatest height minus the number of arguments.
 | `ARecord` | the fields in order, then `$rt.create_composite`, as for a tuple, with the variant index. Without fields, only `(call $rt.push_object <tag> <record>)` with the fixed object, retained |
 | `ARecordIsVariant` | the record, then `(call $rt.is_variant <variant>)`, which consumes it |
 | `ARecordGet` | as `ATupleGet` |
+| `FunctionRef` | `(call $rt.push_object <tag> <function>)` with the fixed object of the module for it, retained |
+| `Closure` | `PushCopy` for each capture, then `$rt.create_composite`, as for a record, with the table index as the variant index |
+| `CallValue` | the function, the arguments in order, then `(call $rt.call_value <arguments>)`. With `is_tail`, `ReleaseBelow { offset: 0, count: arguments + 1 }` if there is anything below them, then `return_call` |
+| `LocalGet` of a capture | `PushCopy` with its position after the arguments |
 | anything else | the compiler stops with a clear message |
 
 A chain of `AIf` or of operands can be very long, so neither the lowering nor the printer
@@ -258,7 +275,7 @@ whenever a comparison starts. An item is a pair of objects that still have to be
 their tag, and both addresses in the data. It isn't a Gleam value and holds no references.
 The next cell of a list and the last field are compared last, as in `$rt.release`, so long
 lists need little space. The same address always means equal. Different addresses only mean
-different for functions.
+different for anonymous functions. Named functions are compared by their names.
 
 A helper can read a fixed object of the module by its address, without a slot or a
 reference, because the module's own reference keeps the object alive. The prefix helpers do
@@ -319,7 +336,9 @@ may contain an absolute address or table index:
   the program stack, which has room for them in its first 16 slots. The same variant can have
   a different object in each module, so equal addresses can only be a shortcut for equality.
 - **Function values** are passive `elem` segments. At start, a module grows the shared
-  table and remembers where its part begins.
+  table and remembers where its part begins. A module has a fixed object for each named
+  function that it uses as a value. Each module has its own table entry for such a function,
+  so the table index doesn't identify it, but its name does.
 - **Constants** are pairs of mutable globals, for the tag and the data, set at start in the existing order.
 - **The runtime** has names that start with `$rt.`, which compiled names can't. It is the
   first fragment of a program, because imports have to come before everything else.
