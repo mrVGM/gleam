@@ -1313,6 +1313,18 @@
     (i32.load offset=16 (local.get $slot))
     (i64.load offset=24 (local.get $slot))))
 
+;; Replaces the newest value, a record, with a Bool: whether it is of the variant with this
+;; index. Variants without fields are records too.
+(func $rt.is_variant (param $variant i32)
+  (local $record i32)
+  (local $result i32)
+  (local.set $record (call $rt.pop_object (global.get $rt.tag_record)))
+  (local.set $result
+    (i32.eq (i32.load offset=4 (local.get $record)) (local.get $variant)))
+  ;; Only after reading the index, because this can free the record.
+  (call $rt.release (global.get $rt.tag_record) (i64.extend_i32_u (local.get $record)))
+  (call $rt.push_bool (local.get $result)))
+
 ;; Removes the newest value, which must have the tag $expected, and returns the address of its
 ;; object, or 0 for the empty list. Any other tag traps. The reference moves to the caller.
 (func $rt.pop_object (param $expected i32) (result i32)

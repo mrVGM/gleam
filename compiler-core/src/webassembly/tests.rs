@@ -55,6 +55,7 @@ mod operators;
 mod panics;
 mod pipelines;
 mod program_stack;
+mod record_values;
 mod records;
 mod reference_counting;
 mod run;
