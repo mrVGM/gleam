@@ -132,6 +132,8 @@ parameters and locals.
 - **Blocks and branches** leave exactly one value. At the end of a block its variables are
   released, and the result moves down into their place. When a block ends with a `let`,
   the result is a copy of the variable.
+- **After a panic**, the rest of the block is not compiled. It never runs, and can name
+  variables that were never set, after a `let assert` whose pattern never matches.
 - **Results.** A function releases all its slots and leaves its result at the start index.
   For the caller, a call replaces the arguments with one result.
 - **Tail calls** compute the new arguments first, because they may use the old ones:
