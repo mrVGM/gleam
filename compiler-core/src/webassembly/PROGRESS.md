@@ -11,7 +11,7 @@ The design and the content of each stage are in `wat_implementations.md`.
 |---|---|
 | 1. Test setup | done |
 | 2. Complete `WasmOp` | done |
-| 3. First running programs | not started |
+| 3. First running programs | in progress |
 | 4. The rest of the values | not started |
 | 5. Whole programs | not started |
 | 6. `gleam run --target wasm` | not started |
@@ -20,6 +20,8 @@ What works:
 
 - Tests can run a WAT module in wasmtime: `run_wat` returns what it printed and the trap
   that stopped it, if any. `assert_run!` checks the output of a module that must not trap.
+- The allocator in `runtime.wat`: `$rt.alloc` and `$rt.free`. Its tests drive it from
+  Rust and check the whole heap. No program uses it yet.
 
 Decisions that are not in the design:
 
@@ -191,6 +193,7 @@ Decisions that are not in the design:
 
 ## Known gaps
 
+- A program that runs out of memory traps without a message.
 - Int literals must fit in 64 bits. Larger ones make the compiler panic.
 - Records don't hold the labels of their fields, which `echo` may want to print.
 - `case` with patterns of bit arrays is not implemented. A `let assert` with one, such as
