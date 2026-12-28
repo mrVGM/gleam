@@ -12,7 +12,7 @@ The design and the content of each stage are in `wat_implementations.md`.
 | 1. Test setup | done |
 | 2. Complete `WasmOp` | done |
 | 3. First running programs | done |
-| 4. The rest of the values | not started |
+| 4. The rest of the values | in progress |
 | 5. Whole programs | not started |
 | 6. `gleam run --target wasm` | not started |
 
@@ -21,8 +21,8 @@ What works:
 - Tests compile a Gleam module to real WAT and run its `main` in wasmtime.
   `assert_run!` checks what it prints, that it releases everything, that it never uses a
   freed object, and that the heap is intact. `gleam build` still writes the pseudo code.
-- Programs of one module can use Int, Bool and Nil, with `echo`, all operators on them,
-  `let`, blocks, `case`, guards, calls of named functions, tail calls, `assert` and
+- Programs of one module can use Int, Bool, Nil and String, with `echo`, all operators on
+  them except `<>`, `let`, blocks, `case`, guards, calls of named functions, tail calls, `assert` and
   `let assert`. Panics only trap, without a message. For everything else `lower.rs` panics
   with the name of the missing feature, also in functions that nothing calls and branches
   that never run. Only code after an op that never returns is skipped.
@@ -36,8 +36,8 @@ What works:
   - reference counting for all objects: `$rt.retain` and `$rt.release`
   - the helpers that compiled code uses for the program stack, such as `$rt.push` and
     `$rt.release_below`
-  - the operators on Int, and equality of Nil, Int and Bool, such as `$rt.add_int`
-  - printing Nil, Bool and Int: `$rt.echo`. The line with the source location, colours and
+  - the operators on Int, and equality of Nil, Int, Bool and String, such as `$rt.add_int`
+  - printing Nil, Bool, Int and String: `$rt.echo`. The line with the source location, colours and
     the message of `echo ... as` are missing.
 
   Their tests drive them from Rust and check the whole heap (`tests/heap.rs`).
@@ -60,11 +60,18 @@ Decisions that are not in the design:
   functions that it calls. These need a test like `space_is_the_greatest_height` in
   `tests/lower.rs`.
 
+- A program can have at most 100,000 different string literals, because each one has a data
+  segment and wasmtime allows no more of them.
+
 Not decided yet:
 
+- What `panic` prints, `echo` of a list of printable Ints (the other targets print it as a
+  charlist), whether `echo` of a record has field labels, and whether `echo` of a bit array
+  with valid UTF-8 prints a string. The other targets differ for the last two.
 - Equality of Floats, in stage 4: `0.0 == -0.0` is True on the JavaScript target, but
   comparing the bits gives False.
-- `$rt.echo` calls `gleam.print` several times for one `echo`. In stage 6 each call would
+- `$rt.echo` calls `gleam.print` several times for one `echo`, and twice for each escaped
+  character of a string. In stage 6 each call would
   be a write to stderr, unless the host or the runtime collects the text first.
 
 ## Implemented
