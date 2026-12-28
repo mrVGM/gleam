@@ -157,7 +157,7 @@ pub fn run_wat(wat: &str) -> Run {
 /// The import `gleam.print(pointer, length)`, which here collects the text.
 fn print(mut caller: Caller<'_, String>, pointer: u32, length: u32) -> wasmtime::Result<()> {
     let Some(Extern::Memory(memory)) = caller.get_export("memory") else {
-        wasmtime::bail!("the module doesn't export its memory");
+        return Err(wasmtime::Error::msg("the module doesn't export its memory"));
     };
     let mut bytes = vec![0; length as usize];
     memory.read(&caller, pointer as usize, &mut bytes)?;
