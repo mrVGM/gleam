@@ -218,8 +218,12 @@ greatest height minus the number of arguments.
 A chain of `AIf` or of operands can be very long, so neither the lowering nor the printer
 may use recursion for it.
 
-Int operators wrap. `$rt.div_int` gives 0 for `x / 0`, and must handle the smallest Int
-divided by -1, where `i64.div_s` traps.
+Int operators wrap. Division rounds towards 0, and a remainder has the sign of the left
+operand, as on the other targets. `$rt.div_int` gives 0 for `x / 0`, and must handle the
+smallest Int divided by -1, where `i64.div_s` traps. The result wraps to the smallest Int.
+
+`$rt.eq` and `$rt.not_eq` remove both operands, so they release them after comparing. They
+trap for types that can't be compared yet, which in stage 3 are all but Nil, Int and Bool.
 
 ### Reference counting
 
