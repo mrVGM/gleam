@@ -37,6 +37,7 @@ mod let_assert;
 mod list_patterns;
 mod link;
 mod lists;
+mod lower;
 mod generics;
 mod literals;
 mod nil;

@@ -1,0 +1,26 @@
+---
+source: compiler-core/src/webassembly/tests/lower.rs
+expression: "compile_wat(\"\npub fn main() {\n  echo 1\n  True\n  echo echo Nil\n}\n\npub fn ignore_arguments(_, _name: Int) {\n  echo False\n  -2\n}\n\")"
+---
+(func $fn_my/mod.main
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 0) (i32.const 1)))
+ (call $rt.push (i32.const 1) (i64.const 1))
+ (call $rt.echo)
+ (call $rt.drop)
+ (call $rt.push (i32.const 3) (i64.const 1))
+ (call $rt.drop)
+ (call $rt.push (i32.const 0) (i64.const 0))
+ (call $rt.echo)
+ (call $rt.echo)
+)
+
+(func $fn_my/mod.ignore_arguments
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 2) (i32.const 1)))
+ (call $rt.push (i32.const 3) (i64.const 0))
+ (call $rt.echo)
+ (call $rt.drop)
+ (call $rt.push (i32.const 1) (i64.const -2))
+ (call $rt.release_below (local.get $start) (i32.const 0) (i32.const 1))
+)
