@@ -10,7 +10,7 @@ The design and the content of each stage are in `wat_implementations.md`.
 | Stage | Status |
 |---|---|
 | 1. Test setup | done |
-| 2. Complete `WasmOp` | in progress |
+| 2. Complete `WasmOp` | done |
 | 3. First running programs | not started |
 | 4. The rest of the values | not started |
 | 5. Whole programs | not started |
@@ -101,8 +101,10 @@ Decisions that are not in the design:
 - Blocks are numbered per function, starting from 1 (`BlockIds` in `expr.rs`).
   A counter shared by the whole process made the output depend on what else was
   compiled before, so snapshots could change between test runs.
-- A `Block` lists one op per statement and results in the value of the last one.
+- A `Block` lists the ops of its statements and results in the value of the last one.
   The values of the others are unused, so generating WAT will have to drop them.
+  Every block and branch leaves one value or never returns, and the variables of a block
+  aren't read after it.
 - `AEcho` results in the value it prints, because `echo` can be used inside
   other expressions.
 - `LocalSet` holds the value it stores and also results in it, because a function
@@ -161,8 +163,9 @@ Decisions that are not in the design:
   depend on how strings are encoded.
 - Tuples have ops and a value type of their own, not those of records, so that
   `echo` can tell them apart.
-- `let` with a pattern lowers to a `Block` that stores the variables, which stay
-  visible after it, and results in the whole value.
+- `let` with a pattern puts its checks and variables directly into the surrounding
+  block, since later statements read the variables. Only when it comes last does it add
+  the whole value, as the result.
 - A record holds its variant and its fields in order. Labels are gone, because the
   type checker turns them into positions. `Result` is a custom type like any other,
   but `Bool` and `Nil` have ops of their own.
@@ -190,7 +193,8 @@ Decisions that are not in the design:
 
 - Int literals must fit in 64 bits. Larger ones make the compiler panic.
 - Records don't hold the labels of their fields, which `echo` may want to print.
-- `case` with patterns of bit arrays is not implemented.
+- `case` with patterns of bit arrays is not implemented. A `let assert` with one, such as
+  `let assert <<a>> = x`, makes the compiler panic when its variables are used later.
 - `APanic` doesn't hold the module, function and line that Gleam reports with the
   error.
 - `echo` with a message (`echo x as "..."`) is not implemented. `AEcho` also lacks

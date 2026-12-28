@@ -250,6 +250,11 @@ Each stage is a few small commits, and all tests pass after each commit.
    - `WatOp`, its printer, retain and release
    - lowering of Int, Bool, Nil, variables, blocks, `AIf`, direct and tail calls, panics,
      and `echo` of those types
+   - a function in `link.rs` that joins the runtime and one compiled module into a program,
+     which `assert_run!` uses. The real linked file still holds the pseudo code until
+     stage 5.
+   - panics only trap here. They print their message from stage 4 on, when there are
+     strings.
 4. **The rest of the values**, one commit group each:
    - strings and prefixes
    - lists, tuples and records, with structural equality
