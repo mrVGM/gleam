@@ -539,3 +539,19 @@
 (global $rt.tag_tuple i32 (i32.const 7))
 (global $rt.tag_record i32 (i32.const 8))
 (global $rt.tag_function i32 (i32.const 9))
+
+;; ---------------------------------------------------------------------------------------
+;; Start
+;; ---------------------------------------------------------------------------------------
+
+;; The arguments, variables and temporary values of all running functions.
+(global $rt.program_stack (mut i32) (i32.const 0))
+
+;; The objects that $rt.release still has to go through. Empty at any other time.
+(global $rt.work_stack (mut i32) (i32.const 0))
+
+;; Creates the stacks of the runtime. It must be called once, before anything that uses
+;; one of them. Without it their address is 0, where the allocator keeps its lists.
+(func $rt.init
+  (global.set $rt.program_stack (call $rt.stack_create))
+  (global.set $rt.work_stack (call $rt.stack_create)))
