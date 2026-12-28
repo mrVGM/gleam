@@ -62,6 +62,8 @@ fn every_op() {
             WatOp::PushNamedFunction { index: 9 },
             WatOp::CreateFunction { index: 10, captures: 2 },
             WatOp::CallValue { arguments: 3 },
+            WatOp::PushConstant(name("a/b", "limit")),
+            WatOp::SetConstant(name("a/b", "limit")),
             WatOp::BinOp(ABinOpKind::SubInt),
             WatOp::StringStartsWith { prefix: 3 },
             WatOp::StringAfterPrefix { length: 7 },
@@ -85,7 +87,8 @@ fn every_op() {
 
 /// The string before the names has a character that changes the direction of the text. The
 /// variant index of each fixed record is different from its position. The function values are
-/// an anonymous function between two named ones, and the last one is of another module.
+/// an anonymous function between two named ones, and the last one is of another module. The init
+/// sets the constant last, because its code can use everything else.
 #[test]
 fn module_with_strings() {
     let texts =
@@ -95,6 +98,15 @@ fn module_with_strings() {
         arguments: 0,
         space: 1,
         body: vec![WatOp::PushString { index: 6 }],
+    };
+    let limit = WatFunction {
+        name: name("my/mod", "limit"),
+        arguments: 0,
+        space: 1,
+        body: vec![
+            WatOp::Push(WatConstant::Int(5)),
+            WatOp::SetConstant(name("my/mod", "limit")),
+        ],
     };
     let module = WatModule {
         name: "my/mod".into(),
@@ -107,7 +119,8 @@ fn module_with_strings() {
         ]
         .into_iter()
         .collect(),
-        functions: vec![main],
+        constants: vec![name("my/mod", "limit")],
+        functions: vec![limit, main],
     };
     insta::assert_snapshot!(module);
 }
@@ -245,8 +258,8 @@ fn run_deeply_nested_ifs() {
     assert_eq!(stack.values(), [int(2_000)]);
 }
 
-/// A module without records. The function values are pairs of a name and its index in the
-/// strings, or `None`.
+/// A module without records and constants. The function values are pairs of a name and its index
+/// in the strings, or `None`.
 fn module_with_function_values(
     module: &str,
     strings: &[&str],
@@ -258,6 +271,7 @@ fn module_with_function_values(
         strings: strings.iter().copied().map(String::from).collect(),
         fixed_records: [].into_iter().collect(),
         function_values: function_values.iter().cloned().collect(),
+        constants: vec![],
         functions,
     }
 }

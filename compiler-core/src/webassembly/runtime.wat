@@ -781,7 +781,8 @@
 ;;   ^ start index
 ;;
 ;; The caller pushes the arguments, and $rt.call_value the captures. When the function
-;; returns, all its slots are gone, and its result is at the start index.
+;; returns, all its slots are gone, and its result is at the start index. The function of a
+;; constant leaves no result, because it moves the value into globals.
 ;;
 ;; $start is always the start index of the running function, and $offset counts slots from
 ;; there. The compiler knows all offsets, so they are constants in the code. The items move
@@ -808,14 +809,17 @@
     (local.get $tag)
     (local.get $data)))
 
+;; Pushes a value and retains it, for a value that is also kept somewhere else, such as that
+;; of a constant. Like $rt.push, it doesn't check that there is room.
+(func $rt.push_retained (param $tag i32) (param $data i64)
+  (call $rt.retain (local.get $tag) (local.get $data))
+  (call $rt.push (local.get $tag) (local.get $data)))
+
 ;; Pushes a new reference to an object, so it retains the object. This is for the fixed
 ;; objects of a module, such as string literals. The module keeps a reference of its own to
 ;; each of them, so they are never freed. Like $rt.push, it doesn't check that there is room.
 (func $rt.push_object (param $tag i32) (param $object i32)
-  (local $data i64)
-  (local.set $data (i64.extend_i32_u (local.get $object)))
-  (call $rt.retain (local.get $tag) (local.get $data))
-  (call $rt.push (local.get $tag) (local.get $data)))
+  (call $rt.push_retained (local.get $tag) (i64.extend_i32_u (local.get $object))))
 
 ;; Pushes a copy of the value in a slot. Like $rt.push, it is only for functions that
 ;; reserved the room for it.

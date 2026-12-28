@@ -32,7 +32,14 @@ pub fn lower_module(name: &str, ops: &[WasmOp]) -> WatModule {
         }
     }
     let ModuleLowering { strings, fixed_records, function_values, .. } = module;
-    WatModule { name: name.into(), strings, fixed_records, function_values, functions }
+    WatModule {
+        name: name.into(),
+        strings,
+        fixed_records,
+        function_values,
+        constants: vec![],
+        functions,
+    }
 }
 
 /// An anonymous function, which becomes a function of the module.

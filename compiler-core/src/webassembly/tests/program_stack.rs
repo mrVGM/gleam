@@ -10,6 +10,7 @@ use crate::webassembly::wasm_value::WasmValueType;
 const PROGRAM_STACK_EXPORTS: &str = r#"
 (export "enter" (func $rt.enter))
 (export "push" (func $rt.push))
+(export "push_retained" (func $rt.push_retained))
 (export "push_object" (func $rt.push_object))
 (export "push_copy" (func $rt.push_copy))
 (export "drop" (func $rt.drop))
@@ -59,6 +60,10 @@ impl ProgramStack {
 
     fn enter(&mut self, arguments: u32, space: u32) -> Result<u32, Trap> {
         self.call("enter", (arguments, space))
+    }
+
+    fn push_retained(&mut self, value: Value) -> Result<(), Trap> {
+        self.call("push_retained", value)
     }
 
     fn push_object(&mut self, object: Value) -> Result<(), Trap> {
@@ -152,6 +157,19 @@ fn push_a_copy() {
         stack.push_copy(0, 0).expect("the slot exists");
         assert_eq!(stack.values(), [int(9), a, b, a, b, int(9)]);
         stack.check_freed(&[], 2);
+    }
+}
+
+#[test]
+fn push_a_retained_value() {
+    for mut stack in ProgramStack::both() {
+        let string = stack.objects.string("abc");
+
+        stack.push_retained(string).expect("the object exists");
+        stack.push_retained(int(-9)).expect("an Int has no object");
+        assert_eq!(stack.values(), [string, int(-9)]);
+        assert_eq!(stack.objects.count(string), 2);
+        stack.check_freed(&[], 1);
     }
 }
 

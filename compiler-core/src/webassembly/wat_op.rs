@@ -28,11 +28,17 @@ pub struct WatModule {
     /// one has the index in `strings` of its name, and a fixed object. It can also be a function
     /// of another module. An anonymous one has `None`, because each evaluation creates an object.
     pub function_values: IndexMap<WasmName, Option<usize>>,
+    /// Its constants, in the order in which the init sets them. Each one comes after those that
+    /// it uses. Its code is the function with the same name in `functions`.
+    pub constants: Vec<WasmName>,
     pub functions: Vec<WatFunction>,
 }
 
 /// A compiled function. Its start index is the slot of its first argument, and all offsets
 /// in its body count from there.
+///
+/// It replaces its arguments with its result. Only the function of a constant leaves nothing on
+/// the program stack, because it ends with `SetConstant`.
 #[derive(Debug)]
 pub struct WatFunction {
     pub name: WasmName,
@@ -74,6 +80,10 @@ pub enum WatOp {
     /// A tail call of a function value. The function and its arguments must be the only slots of
     /// the caller that are left.
     ReturnCallValue { arguments: u32 },
+    /// Pushes the value of a constant, and retains it.
+    PushConstant(WasmName),
+    /// Moves the newest value into the globals of a constant.
+    SetConstant(WasmName),
     /// Takes a Bool off the program stack.
     If { then: Vec<WatOp>, else_: Vec<WatOp> },
     /// Replaces the two newest values, the left and then the right operand, with the result.
@@ -169,9 +179,13 @@ enum Pending<'a> {
 /// The function values are a passive element segment. The init adds them to the table of the
 /// runtime, and a global with the same name as the segment has the index of the first one. Each
 /// named function also has a fixed object, which works as that of a record.
+///
+/// Each constant has two globals, for the tag and the data of its value. The init ends with
+/// calls of the functions that set them, because their code uses everything else that the init
+/// creates. The globals keep their reference to the value, so it is never freed.
 impl Display for WatModule {
     fn fmt(&self, f: &mut Formatter<'_>) -> Result {
-        let Self { name, strings, fixed_records, function_values, functions } = self;
+        let Self { name, strings, fixed_records, function_values, constants, functions } = self;
         // The indices of the named functions, with those of their names.
         let named_functions: Vec<_> = function_values
             .values()
@@ -198,6 +212,10 @@ impl Display for WatModule {
         }
         for (index, _) in &named_functions {
             writeln!(f, "(global $function_{name}.{index} (mut i32) (i32.const 0))\n")?;
+        }
+        for constant in constants {
+            writeln!(f, "(global $constant_tag_{constant} (mut i32) (i32.const 0))")?;
+            writeln!(f, "(global $constant_data_{constant} (mut i64) (i64.const 0))\n")?;
         }
 
         writeln!(f, "(func $init_{name}")?;
@@ -244,6 +262,9 @@ impl Display for WatModule {
                 f,
                 " (global.set $function_{name}.{index} (call $rt.pop_object (i32.const {function_tag})))"
             )?;
+        }
+        for constant in constants {
+            writeln!(f, " (call $fn_{constant})")?;
         }
         f.write_char(')')?;
 
@@ -305,7 +326,8 @@ impl Display for WatFunction {
             if let Pending::Close = next {
                 depth -= 1;
             }
-            write!(f, "{:1$}", "", depth.min(MAX_INDENTATION))?;
+            let indentation = depth.min(MAX_INDENTATION);
+            write!(f, "{:indentation$}", "")?;
             match next {
                 Pending::Op(WatOp::If { then, else_ }) => {
                     writeln!(f, "(if (call $rt.pop_bool)")?;
@@ -359,6 +381,16 @@ impl Display for WatFunction {
                 }
                 Pending::Op(WatOp::ReturnCallValue { arguments }) => {
                     writeln!(f, "(return_call $rt.call_value (i32.const {arguments}))")?;
+                }
+                Pending::Op(WatOp::PushConstant(name)) => writeln!(
+                    f,
+                    "(call $rt.push_retained (global.get $constant_tag_{name}) (global.get $constant_data_{name}))"
+                )?,
+                Pending::Op(WatOp::SetConstant(name)) => {
+                    // It returns the tag and then the data, so the data is on top.
+                    writeln!(f, "(call $rt.stack_pop (global.get $rt.program_stack))")?;
+                    writeln!(f, "{:indentation$}(global.set $constant_data_{name})", "")?;
+                    writeln!(f, "{:indentation$}(global.set $constant_tag_{name})", "")?;
                 }
                 Pending::Op(WatOp::BinOp(kind)) => writeln!(f, "(call $rt.{})", kind.name())?,
                 Pending::Op(WatOp::StringStartsWith { prefix }) => {

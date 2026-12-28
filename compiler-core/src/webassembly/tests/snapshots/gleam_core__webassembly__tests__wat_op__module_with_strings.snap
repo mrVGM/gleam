@@ -40,6 +40,9 @@ expression: module
 
 (global $function_my/mod.2 (mut i32) (i32.const 0))
 
+(global $constant_tag_my/mod.limit (mut i32) (i32.const 0))
+(global $constant_data_my/mod.limit (mut i64) (i64.const 0))
+
 (func $init_my/mod
  (global.set $string_my/mod.0 (call $rt.create_string (i32.const 0)))
  (memory.init $string_my/mod.0 (i32.add (global.get $string_my/mod.0) (i32.const 8)) (i32.const 0) (i32.const 0))
@@ -69,6 +72,16 @@ expression: module
  (global.set $function_my/mod.0 (call $rt.pop_object (i32.const 9)))
  (call $rt.create_composite (i32.const 9) (i32.add (global.get $functions_my/mod) (i32.const 2)) (i32.const 0) (global.get $string_my/mod.7))
  (global.set $function_my/mod.2 (call $rt.pop_object (i32.const 9)))
+ (call $fn_my/mod.limit)
+)
+
+(func $fn_my/mod.limit
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 0) (i32.const 1)))
+ (call $rt.push (i32.const 1) (i64.const 5))
+ (call $rt.stack_pop (global.get $rt.program_stack))
+ (global.set $constant_data_my/mod.limit)
+ (global.set $constant_tag_my/mod.limit)
 )
 
 (func $fn_my/mod.main
