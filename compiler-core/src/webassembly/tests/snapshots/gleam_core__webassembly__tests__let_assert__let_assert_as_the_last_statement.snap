@@ -14,6 +14,6 @@ pub fn never_matches() {
 
 
 ----- COMPILED WASM
-(func $fn_my/mod.can_match (param $arg_x Record) (result Record) (block $bl_1 (block $bl_2 (@if (@record_is_variant (local.get $arg_x) Ok 0) (then nop) (else (@panic let_assert (@a_const_string "Pattern match failed, no pattern matched the value.")))) (local.get $arg_x))))
+(func $fn_my/mod.can_match (param $arg_x Record) (result Record) (block $bl_1 (block $bl_2 (@if (@record_is_variant (local.get $arg_x) Ok 0) (then (@a_const_nil)) (else (@panic let_assert (@a_const_string "Pattern match failed, no pattern matched the value.")))) (local.get $arg_x))))
 
 (func $fn_my/mod.never_matches (result Record) (block $bl_1 (block $bl_2 (@local_set $l__subject (@record Ok 0 (@a_const_int 1))) (@panic let_assert (@a_const_string "Pattern match failed, no pattern matched the value.")))))

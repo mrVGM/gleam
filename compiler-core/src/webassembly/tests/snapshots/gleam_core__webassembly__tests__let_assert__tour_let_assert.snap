@@ -21,6 +21,6 @@ pub fn unsafely_get_first_element(items: List(a)) -> a {
 
 
 ----- COMPILED WASM
-(func $fn_my/mod.unsafely_get_first_element (param $arg_items List) (result Generic) (block $bl_1 (block $bl_2 (@if (@bin_op eq (@list_is_empty (local.get $arg_items)) (@a_const_bool false)) (then nop) (else (@panic let_assert (@a_const_string "List should not be empty")))) (@local_set $l__part (@list_first (local.get $arg_items))) (@local_set $l_first (local.get $l__part)) (local.get $arg_items)) (local.get $l_first)))
+(func $fn_my/mod.unsafely_get_first_element (param $arg_items List) (result Generic) (block $bl_1 (block $bl_2 (@if (@bin_op eq (@list_is_empty (local.get $arg_items)) (@a_const_bool false)) (then (@a_const_nil)) (else (@panic let_assert (@a_const_string "List should not be empty")))) (@local_set $l__part (@list_first (local.get $arg_items))) (@local_set $l_first (local.get $l__part)) (local.get $arg_items)) (local.get $l_first)))
 
 (func $fn_my/mod.main (result Generic) (block $bl_1 (@local_set $l_a (call $fn_my/mod.unsafely_get_first_element (@list (@a_const_int 123)))) (@echo (local.get $l_a)) (@local_set $l_b (call $fn_my/mod.unsafely_get_first_element (@list))) (@echo (local.get $l_b))))

@@ -178,7 +178,7 @@ fn destructuring_to_op(assignment: &TypedAssignment, scope: &mut Scope, block_id
         if let Some(condition) = condition {
             ops.push(WasmOp::AIf {
                 condition: Box::new(condition),
-                then: Box::new(WasmOp::Nop),
+                then: Box::new(WasmOp::ANil),
                 else_: Box::new(failed_match_to_op(assignment, scope, block_ids)),
             });
         }

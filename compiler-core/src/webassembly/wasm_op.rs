@@ -261,7 +261,6 @@ pub enum WasmOp {
         message: Box<WasmOp>,
     },
 
-    Nop,
     Trap,
 
     Block {
@@ -469,9 +468,6 @@ impl<'a> Documentable<'a> for WasmOp {
                         WasmOp::APanic { message, .. } => {
                             stack.push(Item::ToAssemble(wasm_op));
                             stack.push(Item::ToProcess(message));
-                        }
-                        WasmOp::Nop => {
-                            computed.push(Document::eco_string("nop".into()));
                         }
                         WasmOp::Trap => {
                             computed.push(Document::eco_string("unreachable".into()));
