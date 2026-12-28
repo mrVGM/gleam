@@ -1,10 +1,9 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // https://tour.gleam.run/functions/higher-order-functions/
 #[test]
 fn tour_higher_order_functions() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   // Call a function with another function
   echo twice(1, add_one)
@@ -21,14 +20,14 @@ fn twice(argument: Int, passed_function: fn(Int) -> Int) -> Int {
 fn add_one(argument: Int) -> Int {
   argument + 1
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "3\n101\n");
 }
 
 #[test]
 fn function_types_are_inferred() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   apply(negate, 1)
 }
@@ -40,8 +39,9 @@ fn apply(function, argument) {
 fn negate(x: Int) -> Int {
   0 - x
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "");
 }
 
 #[test]

@@ -94,6 +94,10 @@ fn call(arguments: Vec<WasmOp>, is_tail: bool) -> WasmOp {
     WasmOp::Call { function, arguments, is_tail }
 }
 
+fn call_value(function: WasmOp, arguments: Vec<WasmOp>, is_tail: bool) -> WasmOp {
+    WasmOp::CallValue { function: Box::new(function), arguments, is_tail }
+}
+
 /// The tree of `0 - (1 - (2 - ... last))`. All numbers are on the stack before the first
 /// subtraction. For an even `last` the result is `last / 2`.
 fn nested_subtractions(last: i64) -> WasmOp {
@@ -104,7 +108,7 @@ fn nested_subtractions(last: i64) -> WasmOp {
 
 /// The WAT of a Gleam module, which exports its function `run`. The tests that use it only call
 /// `$rt.init` and not the init of the module, so there must be no string literals in it, and it
-/// can't create variants without fields.
+/// can't create variants without fields or use functions as values.
 fn compile_run(src: &str) -> String {
     format!(r#"{}(export "run" (func $fn_my/mod.run))"#, compile_wat(src))
 }
@@ -514,6 +518,9 @@ fn code_after_an_op_that_never_returns() {
         (if_(is_true, WasmOp::Trap, WasmOp::Trap), 2),
         (call(vec![WasmOp::ANil, WasmOp::Trap, unset()], false), 2),
         (call(vec![], true), 1),
+        (call_value(WasmOp::Trap, vec![unset()], false), 1),
+        (call_value(WasmOp::ANil, vec![WasmOp::Trap, unset()], false), 2),
+        (call_value(WasmOp::ANil, vec![], true), 2),
     ] {
         let function = lower_main(block(vec![op, unset()]));
         assert_eq!(function.body.len(), length, "{function}");
@@ -808,9 +815,68 @@ fn call_of_another_module() {
 }
 
 #[test]
-#[should_panic(expected = "doesn't support function values yet, which my/mod.main needs")]
-fn call_of_a_function_value() {
-    let _ = compile_wat("pub fn main(f) { f(1) }");
+#[should_panic(
+    expected = "doesn't support functions of other modules yet, which my/mod.main needs"
+)]
+fn function_of_another_module() {
+    let modules = compile_modules(&[
+        ("a", "pub fn f() { 1 }"),
+        ("my/mod", "import a\npub fn main() { a.f }"),
+    ]);
+    let _ = lower_module("my/mod", &module_to_ops(&modules[1]));
+}
+
+/// `one` is used as a value twice, but the module has it only once. The tail call of a value in
+/// `apply` has other slots to release first, and the one in `three` has nothing below the function.
+#[test]
+fn function_values() {
+    insta::assert_snapshot!(compile_wat(
+        "
+pub fn main() {
+  apply(one, { two }(2) + one())
+}
+
+fn apply(f, x) {
+  let y = f() + x
+  case y {
+    0 -> two(y)
+    _ -> f()
+  }
+}
+
+fn one() {
+  1
+}
+
+fn two(x) {
+  x + 1
+}
+
+fn three() {
+  { one }()
+}
+"
+    ));
+}
+
+/// The result of each call is the function of the next one.
+#[test]
+fn deeply_nested_called_functions() {
+    let op = (0..10_000).fold(WasmOp::ANil, |function, _| call_value(function, vec![], false));
+    let function = lower_main(op);
+    assert_eq!(function.body.len(), 10_001);
+    assert_eq!(function.space, 1);
+}
+
+/// Each function is on the stack while its argument runs.
+#[test]
+fn deeply_nested_arguments_of_function_values() {
+    let op = (0..10_000).fold(WasmOp::ANil, |argument, _| {
+        call_value(WasmOp::ANil, vec![argument], false)
+    });
+    let function = lower_main(op);
+    assert_eq!(function.body.len(), 20_001);
+    assert_eq!(function.space, 10_001);
 }
 
 /// It only needs a slot. The code after the panic isn't compiled, so the module doesn't have
@@ -847,7 +913,7 @@ pub fn is_a(x) {
 
 /// Only a direct call of a constructor creates a record.
 #[test]
-#[should_panic(expected = "doesn't support function values yet, which my/mod.main needs")]
+#[should_panic(expected = "doesn't support anonymous functions yet, which my/mod.main needs")]
 fn constructor_as_a_function() {
     let _ = compile_wat("pub type T { T(Int) }\npub fn main() { let f = T f(1) }");
 }

@@ -18,26 +18,21 @@ use crate::webassembly::{
 /// Panics when something in them isn't implemented yet, also in a function that nothing
 /// calls. Only code after an op that never returns can contain anything.
 pub fn lower_module(name: &str, ops: &[WasmOp]) -> WatModule {
-    let mut fixed_objects = FixedObjects::default();
-    let functions = ops.iter().map(|op| lower_function(op, &mut fixed_objects)).collect();
-    let FixedObjects { strings, records } = fixed_objects;
-    WatModule {
-        name: name.into(),
-        strings,
-        fixed_records: records,
-        function_values: IndexMap::new(),
-        functions,
-    }
+    let mut module = ModuleLowering::default();
+    let functions = ops.iter().map(|op| lower_function(op, &mut module)).collect();
+    let ModuleLowering { strings, fixed_records, function_values } = module;
+    WatModule { name: name.into(), strings, fixed_records, function_values, functions }
 }
 
 /// What the functions of a module need from its init, as in `WatModule`.
 #[derive(Default)]
-struct FixedObjects {
+struct ModuleLowering {
     strings: IndexSet<String>,
-    records: IndexSet<usize>,
+    fixed_records: IndexSet<usize>,
+    function_values: IndexMap<WasmName, Option<usize>>,
 }
 
-impl FixedObjects {
+impl ModuleLowering {
     /// The index of the string literal with this text, which is added if the module doesn't have
     /// it yet.
     fn string(&mut self, text: &str) -> usize {
@@ -48,20 +43,29 @@ impl FixedObjects {
     /// The index of the record without fields for the variant with this index, which is added if
     /// the module doesn't have it yet.
     fn record(&mut self, variant: usize) -> usize {
-        let (index, _) = self.records.insert_full(variant);
+        let (index, _) = self.fixed_records.insert_full(variant);
+        index
+    }
+
+    /// The index of this named function in the function values, where it is added if the module
+    /// doesn't use it as a value yet.
+    fn named_function(&mut self, function: &WasmName) -> usize {
+        // The name identifies the function in the whole program.
+        let string = self.string(&function.to_string());
+        let (index, _) = self.function_values.insert_full(function.clone(), Some(string));
         index
     }
 }
 
-/// Adds the fixed objects of the function to those of the module. Panics when something in
-/// the function isn't implemented yet.
-fn lower_function(op: &WasmOp, fixed_objects: &mut FixedObjects) -> WatFunction {
+/// Adds what the function needs from the init to the module. Panics when something in the
+/// function isn't implemented yet.
+fn lower_function(op: &WasmOp, module: &mut ModuleLowering) -> WatFunction {
     match op {
         WasmOp::Function { name, arguments, return_type: _, body } => {
             let WasmOp::Block { id: _, ops } = body.as_ref() else {
                 unreachable!("the body of a function is a block")
             };
-            FunctionLowering::new(name, arguments, fixed_objects).lower(ops)
+            FunctionLowering::new(name, arguments, module).lower(ops)
         }
         WasmOp::Constant { name, .. } => not_implemented("constants", name),
         _ => unreachable!("a module has only constants and functions"),
@@ -102,6 +106,9 @@ enum Step<'a> {
         arguments: u32,
         is_tail: bool,
     },
+    /// Adds the call of a function value, after the code of the function and then of this many
+    /// arguments.
+    CallValue { arguments: u32, is_tail: bool },
     /// Makes the newest value a variable. It stays in its slot, so this adds no code.
     SetVariable(&'a WasmLocal),
     /// Adds the code that releases the variables of a block, and leaves only its result.
@@ -133,8 +140,7 @@ struct FunctionLowering<'a, 'module> {
     name: &'a WasmName,
     /// All of them, including the unnamed ones. The slot of each is its position.
     arguments: &'a [WasmFunctionArg],
-    /// Those of the module so far.
-    fixed_objects: &'module mut FixedObjects,
+    module: &'module mut ModuleLowering,
     /// How many slots there are above the start index, at this point of the code.
     height: u32,
     /// Whether the code can get to this point. It can't after an op that never returns, and
@@ -163,13 +169,13 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
     fn new(
         name: &'a WasmName,
         arguments: &'a [WasmFunctionArg],
-        fixed_objects: &'module mut FixedObjects,
+        module: &'module mut ModuleLowering,
     ) -> Self {
         let height = arguments.len() as u32;
         Self {
             name,
             arguments,
-            fixed_objects,
+            module,
             height,
             is_reachable: true,
             max_height: height,
@@ -210,7 +216,7 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 Step::StringStartsWith(prefix) => {
                     // Not in `lower_op`, so the module only gets the literal if the code of the
                     // string returns.
-                    let prefix = self.fixed_objects.string(prefix);
+                    let prefix = self.module.string(prefix);
                     self.code.push(WatOp::StringStartsWith { prefix });
                 }
                 Step::StringAfterPrefix(prefix) => {
@@ -248,6 +254,20 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                         self.code.push(WatOp::ReleaseBelow { offset: 0, count: arguments });
                     }
                     self.code.push(WatOp::ReturnCall(function.clone()));
+                    self.is_reachable = false;
+                }
+                Step::CallValue { arguments, is_tail: false } => {
+                    self.code.push(WatOp::CallValue { arguments });
+                    // The result replaces the function and its arguments.
+                    self.height -= arguments;
+                }
+                Step::CallValue { arguments, is_tail: true } => {
+                    // As for other tail calls, but the function is a value that is left too.
+                    let count = arguments + 1;
+                    if self.height > count {
+                        self.code.push(WatOp::ReleaseBelow { offset: 0, count });
+                    }
+                    self.code.push(WatOp::ReturnCallValue { arguments });
                     self.is_reachable = false;
                 }
                 Step::SetVariable(local) => {
@@ -332,7 +352,7 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
             WasmOp::AInt(number) => return self.push(WatConstant::Int(*number)),
             WasmOp::ABool(value) => return self.push(WatConstant::Bool(*value)),
             WasmOp::AConstString(text) => {
-                let index = self.fixed_objects.string(text);
+                let index = self.module.string(text);
                 self.code.push(WatOp::PushString { index });
                 return self.raise_height();
             }
@@ -410,7 +430,7 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
             }
 
             WasmOp::ARecord { variant, fields } if fields.is_empty() => {
-                let index = self.fixed_objects.record(variant.index);
+                let index = self.module.record(variant.index);
                 self.code.push(WatOp::PushFixedRecord { index });
                 return self.raise_height();
             }
@@ -463,6 +483,24 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 self.steps.extend(arguments.iter().rev().map(Step::Lower));
                 return;
             }
+            WasmOp::FunctionRef(function) if function.module != self.name.module => {
+                "functions of other modules"
+            }
+            WasmOp::FunctionRef(function) => {
+                let index = self.module.named_function(function);
+                self.code.push(WatOp::PushNamedFunction { index });
+                return self.raise_height();
+            }
+            WasmOp::CallValue { function, arguments, is_tail } => {
+                self.steps.push(Step::CallValue {
+                    arguments: arguments.len() as u32,
+                    is_tail: *is_tail,
+                });
+                // In reverse, so the function runs first, and then the first argument.
+                self.steps.extend(arguments.iter().rev().map(Step::Lower));
+                self.steps.push(Step::Lower(function));
+                return;
+            }
             // Printing the message isn't implemented yet. So its code isn't lowered, and
             // doesn't run.
             WasmOp::APanic { .. } | WasmOp::Trap => {
@@ -472,9 +510,7 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
             }
             WasmOp::AFloat(_) => "floats",
             WasmOp::ABitArray(_) => "bit arrays",
-            WasmOp::FunctionRef(_) | WasmOp::Closure { .. } | WasmOp::CallValue { .. } => {
-                "function values"
-            }
+            WasmOp::Closure { .. } => "anonymous functions",
             WasmOp::ConstantGet(_) => "constants",
             // It doesn't say what was missing.
             WasmOp::NotImplemented => "some of the code",
