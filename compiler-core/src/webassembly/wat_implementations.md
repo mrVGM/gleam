@@ -203,6 +203,7 @@ greatest height minus the number of arguments.
 | `WasmOp` | Instructions |
 |---|---|
 | `AInt`, `ABool`, `ANil` | `Push` |
+| `AConstString` | `PushString`, which pushes the object that the module created for the literal, retained |
 | `LocalGet` of an argument | `PushCopy` with its position |
 | `LocalGet` of a variable | `PushCopy` with the height before its value was pushed |
 | `LocalSet`, not last in its block | the value. It stays where it is and becomes the variable, so there is no other instruction |
@@ -232,6 +233,7 @@ smallest Int divided by -1, where `i64.div_s` traps. The result wraps to the sma
 
 `$rt.eq` and `$rt.not_eq` remove both operands, so they release them after comparing. They
 trap for types that can't be compared yet, which in stage 3 are all but Nil, Int and Bool.
+Stage 4 adds the others, starting with String.
 
 ### Reference counting
 
@@ -277,10 +279,11 @@ may contain an absolute address or table index:
 - **Constants** are pairs of mutable globals, for the tag and the data, set at start in the existing order.
 - **The runtime** has names that start with `$rt.`, which compiled names can't. It is the
   first fragment of a program, because imports have to come before everything else.
-- All of this happens in one `$init_<module>` function. The linker adds the runtime once
-  and writes two functions. `$init` calls `$rt.init`, which creates the stacks of the
-  runtime, and then every init in link order. The exported `main` calls `$init`, then the
-  program's `main`, and releases its result.
+- All of this happens in one `$init_<module>` function. Every module has one, also when it
+  is empty, so the linker can call it without looking at the code.
+- The linker adds the runtime once and writes two functions. `$init` calls `$rt.init`,
+  which creates the stacks of the runtime, and then every init in link order. The exported
+  `main` calls `$init`, then the program's `main`, and releases its result.
 
 ## Files
 
@@ -356,6 +359,9 @@ the compiler stops with a clear message instead of writing broken WAT.
   reserves, and one value too many overwrites the next block of the heap. Other functions
   can get more than they reserve, because the stack at least doubles when it grows. And if
   `main` reserves nothing at all, the stack keeps its first 16 slots.
+- **Fixed objects** are still there after `main`, with the same content as after the inits.
+  This includes their counts, because a literal that is retained too often is no leaked
+  block, so no other check finds it.
 - **Endless loops:** the tests stop a module after 30 seconds, with the epoch interruption
   of wasmtime. Its fuel would make the tests much slower.
 - **Double frees:** in tests, freed objects get a marker as their count and their memory
