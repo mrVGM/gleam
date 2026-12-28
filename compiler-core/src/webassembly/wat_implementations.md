@@ -1,6 +1,7 @@
 # From WasmOp to real WAT
 
-Status: draft, under discussion. Nothing here is implemented yet.
+Status: accepted. It is implemented in small tasks by the loop in
+`.claude/skills/wat-loop/SKILL.md`, and `PROGRESS.md` shows how far it is.
 
 ## Context
 
@@ -180,9 +181,15 @@ The pointer to the next cell of a list counts too.
 - Captures are retained when the Function object is created and released when it is freed,
   which can be after the function that created it returned.
 - Retain and release do nothing for tags stored in place and for `[]`.
-- Freeing an object pushes the counted values it holds on a separate stack kept for this,
-  and goes on until that is empty. For a list it loops over the cells, so the stack stays
-  small.
+- `release` is a runtime helper that also frees what an object holds. It works through a
+  separate stack kept for this, and returns when that is empty. It never calls itself:
+  1. push the value
+  2. pop a value and lower its count by one
+  3. if the count is now 0, push the counted values the object holds, and free its memory
+  4. go on with step 2 until the stack is empty
+- For a list cell, the next cell is pushed first and the element after it. The element is
+  then popped first and fully released before the next cell, so the stack stays small for
+  long lists too.
 - Panics release nothing, because the program ends there.
 
 The costs, accepted for the first version: every value goes through memory, so arithmetic
