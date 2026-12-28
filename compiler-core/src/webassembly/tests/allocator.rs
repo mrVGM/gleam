@@ -12,6 +12,7 @@ use crate::webassembly::link::RUNTIME;
 /// The runtime doesn't export these, because only the tests call them from outside.
 const TEST_EXPORTS: &str = r#"
 (export "alloc" (func $rt.alloc))
+(export "free" (func $rt.free))
 (export "first_level" (global $rt.first_level))
 "#;
 
@@ -33,10 +34,12 @@ struct Heap {
     store: Store<StoreLimits>,
     memory: Memory,
     alloc: TypedFunc<u32, u32>,
+    free: TypedFunc<u32, ()>,
     live_blocks: Global,
     first_level: Global,
-    /// The requested size for each pointer that is allocated.
-    allocated: BTreeMap<u32, u32>,
+    /// The requested size for each pointer that is allocated, and the byte that fills it.
+    allocated: BTreeMap<u32, (u32, u8)>,
+    last_fill: u8,
 }
 
 impl Heap {
@@ -52,10 +55,12 @@ impl Heap {
         Self {
             memory: instance.get_memory(&mut store, "memory").expect("memory"),
             alloc: instance.get_typed_func(&mut store, "alloc").expect("alloc"),
+            free: instance.get_typed_func(&mut store, "free").expect("free"),
             live_blocks: instance.get_global(&mut store, "live_blocks").expect("live_blocks"),
             first_level: instance.get_global(&mut store, "first_level").expect("first_level"),
             store,
             allocated: BTreeMap::new(),
+            last_fill: 0,
         }
     }
 
@@ -66,12 +71,40 @@ impl Heap {
             .map_err(|error| error.downcast().expect("only traps can happen"))
     }
 
+    /// Fills the block, and checks the heap.
     fn alloc(&mut self, size: u32) -> u32 {
         let pointer = self.try_alloc(size).expect("there is enough memory");
         assert_eq!(pointer % 8, 0, "{pointer} is not aligned");
-        let existing = self.allocated.insert(pointer, size);
+        let fill = self.last_fill.wrapping_add(1);
+        self.last_fill = fill;
+        self.payload(pointer, size).fill(fill);
+        let existing = self.allocated.insert(pointer, (size, fill));
         assert_eq!(existing, None, "{pointer} is already allocated");
+        let _ = self.check();
         pointer
+    }
+
+    /// Only calls the runtime, like `try_alloc`.
+    fn try_free(&mut self, pointer: u32) -> Result<(), Trap> {
+        self.free
+            .call(&mut self.store, pointer)
+            .map_err(|error| error.downcast().expect("only traps can happen"))
+    }
+
+    /// Checks that nothing else wrote to the block, and then the heap.
+    fn free(&mut self, pointer: u32) {
+        let (size, fill) = self.allocated.remove(&pointer).expect("the pointer is allocated");
+        assert!(
+            self.payload(pointer, size).iter().all(|byte| *byte == fill),
+            "the {size} bytes at {pointer} were overwritten"
+        );
+        self.try_free(pointer).expect("the pointer is allocated");
+        let _ = self.check();
+    }
+
+    fn payload(&mut self, pointer: u32, size: u32) -> &mut [u8] {
+        let start = pointer as usize;
+        &mut self.memory.data_mut(&mut self.store)[start..start + size as usize]
     }
 
     fn pages(&self) -> u64 {
@@ -116,7 +149,7 @@ impl Heap {
             } else {
                 let pointer = address + 4;
                 let requested = self.allocated.get(&pointer);
-                let requested = requested.expect("only allocated blocks are in use");
+                let (requested, _) = requested.expect("only allocated blocks are in use");
                 assert!(requested + 4 <= size, "the block at {address} is too small");
                 pointers.push(pointer);
             }
@@ -219,7 +252,6 @@ fn first_allocation() {
 fn growing_continues_in_the_free_end_of_the_old_memory() {
     let mut heap = Heap::new();
     assert_eq!(heap.alloc(60_000), 65536);
-    let _ = heap.check();
     assert_eq!(heap.alloc(100_000), 125_544);
     assert_eq!(heap.pages(), 4);
     assert_eq!(
@@ -251,4 +283,72 @@ fn too_large() {
         // It traps before it tries to grow.
         assert_eq!(heap.pages(), 1);
     }
+}
+
+#[test]
+fn reuse() {
+    let mut heap = Heap::new();
+    let pointer = heap.alloc(24);
+    heap.free(pointer);
+    assert_eq!(heap.alloc(24), pointer);
+}
+
+/// 128 and 136 bytes are in different classes, so neither block is taken for the other.
+#[test]
+fn reuse_of_exact_sizes() {
+    let mut heap = Heap::new();
+    let small = heap.alloc(124);
+    let _ = heap.alloc(0);
+    let large = heap.alloc(125);
+    let _ = heap.alloc(0);
+    heap.free(small);
+    heap.free(large);
+
+    assert_eq!(heap.alloc(125), large);
+    assert_eq!(heap.alloc(124), small);
+}
+
+#[test]
+fn splitting() {
+    let mut heap = Heap::new();
+    let pointer = heap.alloc(1000);
+    let _ = heap.alloc(24);
+    heap.free(pointer);
+
+    assert_eq!(heap.alloc(24), pointer);
+    assert_eq!(
+        heap.check(),
+        [(65532, 32, false), (65564, 976, true), (66540, 32, false), (66572, 64496, true)]
+    );
+}
+
+#[test]
+fn merging_in_every_order() {
+    for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+        let mut heap = Heap::new();
+        let _ = heap.alloc(24);
+        let middle = [heap.alloc(24), heap.alloc(200), heap.alloc(1000)];
+        let _ = heap.alloc(24);
+        for index in order {
+            heap.free(middle[index]);
+        }
+        assert_eq!(
+            heap.check(),
+            [(65532, 32, false), (65564, 1248, true), (66812, 32, false), (66844, 64224, true)],
+            "freed in the order {order:?}"
+        );
+    }
+}
+
+/// The second block has no header of its own any more, because it was merged into the first.
+#[test]
+fn freed_twice() {
+    let mut heap = Heap::new();
+    let first = heap.alloc(24);
+    let second = heap.alloc(24);
+    let _ = heap.alloc(24);
+    heap.free(first);
+    heap.free(second);
+    assert_eq!(heap.try_free(second), Err(Trap::UnreachableCodeReached));
+    let _ = heap.check();
 }

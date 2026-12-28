@@ -152,6 +152,22 @@
     (i32.add (global.get $rt.live_blocks) (i32.const 1)))
   (i32.add (local.get $block) (i32.const 4)))
 
+;; Frees the block of a pointer that $rt.alloc returned. Freeing it twice traps, as long as
+;; the memory wasn't used again in between.
+(func $rt.free (param $pointer i32)
+  (local $block i32)
+  (local $header i32)
+  (local.set $block (i32.sub (local.get $pointer) (i32.const 4)))
+  (local.set $header (i32.load (local.get $block)))
+  (if (i32.and (local.get $header) (i32.const 1))
+    (then (unreachable)))
+  ;; Also needed when the block is merged into its left neighbour. This header is then
+  ;; inside a free block, where only the check above still reads it.
+  (i32.store (local.get $block) (i32.or (local.get $header) (i32.const 1)))
+  (global.set $rt.live_blocks
+    (i32.sub (global.get $rt.live_blocks) (i32.const 1)))
+  (call $rt.insert_block (local.get $block)))
+
 ;; The class that blocks of this size belong to.
 (func $rt.size_class (param $size i32) (result i32)
   (local $log i32)
@@ -200,7 +216,7 @@
         (i32.ctz (local.get $map)))
       (i32.const 2))))
 
-;; Adds a block to the free list of its class, after merging it with a free left neighbour.
+;; Adds a block to the free list of its class, after merging it with its free neighbours.
 ;; Its header must have the size and both flags, and it must not be in a list.
 (func $rt.insert_block (param $block i32)
   (local $header i32)
@@ -213,6 +229,16 @@
   (local $map_address i32)
   (local.set $header (i32.load (local.get $block)))
   (local.set $size (i32.and (local.get $header) (i32.const -8)))
+
+  ;; Merge with the right neighbour. The end marker is never free, so there always is one.
+  (local.set $right (i32.add (local.get $block) (local.get $size)))
+  (if (i32.and (i32.load (local.get $right)) (i32.const 1))
+    (then
+      (call $rt.unlink_block (local.get $right))
+      (local.set $size
+        (i32.add
+          (local.get $size)
+          (i32.and (i32.load (local.get $right)) (i32.const -8))))))
 
   ;; Merge with the left neighbour. Its address is in its last word, before this header.
   (if (i32.and (local.get $header) (i32.const 2))
