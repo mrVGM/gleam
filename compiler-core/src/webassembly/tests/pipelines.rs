@@ -4,8 +4,7 @@ use crate::webassembly::tests::{assert_run, assert_wasm};
 // The functions of the standard library are replaced with one of the module.
 #[test]
 fn tour_pipelines() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   // Without the pipe operator
   echo append(append("Hello", ", "), "Mike!")
@@ -26,8 +25,9 @@ pub fn main() {
 fn append(first: String, second: String) -> String {
   first <> second
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "\"Hello, Mike!\"\n\"Hello, Mike!\"\n\"312\"\n");
 }
 
 #[test]

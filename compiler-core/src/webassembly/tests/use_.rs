@@ -1,11 +1,10 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // Simplified from https://tour.gleam.run/advanced-features/use/
 // The functions of `gleam/result` are defined in the module.
 #[test]
 fn tour_use() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   let _ = echo with_use()
   let _ = echo without_use()
@@ -53,8 +52,9 @@ fn get_password() -> Result(String, Nil) {
 fn log_in(_username: String, _password: String) -> Result(String, Nil) {
   Ok("Welcome")
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "Internal Record\nInternal Record\n");
 }
 
 #[test]

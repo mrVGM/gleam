@@ -1,10 +1,9 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // https://tour.gleam.run/functions/generic-functions/
 #[test]
 fn tour_generic_functions() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   let add_one = fn(x) { x + 1 }
   let exclaim = fn(x) { x <> "!" }
@@ -23,14 +22,14 @@ pub fn main() {
 fn twice(argument: value, my_function: fn(value) -> value) -> value {
   my_function(my_function(argument))
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "12\n\"Hello!!\"\n");
 }
 
 #[test]
 fn inferred_generic_types() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   identity(fn(x) { x })(1)
 }
@@ -46,6 +45,7 @@ pub fn first(a, _b) {
 pub fn wrap(x: a) -> List(a) {
   [x]
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "");
 }

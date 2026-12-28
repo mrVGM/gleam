@@ -1,0 +1,79 @@
+---
+source: compiler-core/src/webassembly/tests/lower.rs
+expression: "compile_wat(\"\npub type T {\n  T(Int, Int)\n}\n\npub fn main(a: Int) {\n  let b = 2\n  let f = fn(c) {\n    let d = c\n    fn() { a + d }\n  }\n  let g = fn(a) { a + b }\n  g(f(3)())\n}\n\nfn other() {\n  #(T, fn() { Nil })\n}\n\")"
+---
+(elem $functions_my/mod func $fn_my/mod.main$1 $fn_my/mod.main$2 $fn_my/mod.main$3 $fn_my/mod.other$1 $fn_my/mod.other$2)
+(global $functions_my/mod (mut i32) (i32.const 0))
+
+(func $init_my/mod
+ (global.set $functions_my/mod (table.grow $rt.functions (ref.null func) (i32.const 5)))
+ (table.init $rt.functions $functions_my/mod (global.get $functions_my/mod) (i32.const 0) (i32.const 5))
+)
+
+(func $fn_my/mod.main
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 1) (i32.const 6)))
+ (call $rt.push (i32.const 1) (i64.const 2))
+ (call $rt.push_copy (local.get $start) (i32.const 0))
+ (call $rt.create_composite (i32.const 9) (i32.add (global.get $functions_my/mod) (i32.const 0)) (i32.const 1) (i32.const 0))
+ (call $rt.push_copy (local.get $start) (i32.const 1))
+ (call $rt.create_composite (i32.const 9) (i32.add (global.get $functions_my/mod) (i32.const 1)) (i32.const 1) (i32.const 0))
+ (call $rt.push_copy (local.get $start) (i32.const 3))
+ (call $rt.push_copy (local.get $start) (i32.const 2))
+ (call $rt.push (i32.const 1) (i64.const 3))
+ (call $rt.call_value (i32.const 1))
+ (call $rt.call_value (i32.const 0))
+ (call $rt.release_below (local.get $start) (i32.const 0) (i32.const 2))
+ (return_call $rt.call_value (i32.const 1))
+)
+
+(func $fn_my/mod.main$1
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 2) (i32.const 3)))
+ (call $rt.push_copy (local.get $start) (i32.const 0))
+ (call $rt.push_copy (local.get $start) (i32.const 1))
+ (call $rt.push_copy (local.get $start) (i32.const 2))
+ (call $rt.create_composite (i32.const 9) (i32.add (global.get $functions_my/mod) (i32.const 2)) (i32.const 2) (i32.const 0))
+ (call $rt.release_below (local.get $start) (i32.const 0) (i32.const 1))
+)
+
+(func $fn_my/mod.main$2
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 2) (i32.const 2)))
+ (call $rt.push_copy (local.get $start) (i32.const 0))
+ (call $rt.push_copy (local.get $start) (i32.const 1))
+ (call $rt.add_int)
+ (call $rt.release_below (local.get $start) (i32.const 0) (i32.const 1))
+)
+
+(func $fn_my/mod.main$3
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 2) (i32.const 2)))
+ (call $rt.push_copy (local.get $start) (i32.const 0))
+ (call $rt.push_copy (local.get $start) (i32.const 1))
+ (call $rt.add_int)
+ (call $rt.release_below (local.get $start) (i32.const 0) (i32.const 1))
+)
+
+(func $fn_my/mod.other
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 0) (i32.const 2)))
+ (call $rt.create_composite (i32.const 9) (i32.add (global.get $functions_my/mod) (i32.const 3)) (i32.const 0) (i32.const 0))
+ (call $rt.create_composite (i32.const 9) (i32.add (global.get $functions_my/mod) (i32.const 4)) (i32.const 0) (i32.const 0))
+ (call $rt.create_composite (i32.const 7) (i32.const 0) (i32.const 2) (i32.const 0))
+)
+
+(func $fn_my/mod.other$1
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 2) (i32.const 2)))
+ (call $rt.push_copy (local.get $start) (i32.const 0))
+ (call $rt.push_copy (local.get $start) (i32.const 1))
+ (call $rt.create_composite (i32.const 8) (i32.const 0) (i32.const 2) (i32.const 0))
+ (call $rt.release_below (local.get $start) (i32.const 0) (i32.const 1))
+)
+
+(func $fn_my/mod.other$2
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 0) (i32.const 1)))
+ (call $rt.push (i32.const 0) (i64.const 0))
+)

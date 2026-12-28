@@ -14,21 +14,27 @@ use crate::webassembly::{
     },
     wasm_op::{ABinOpKind, WasmLocal, WasmName, WasmOp, WasmVariant},
     wasm_value::WasmValueType,
-    wat_op::WatFunction,
+    wat_op::{WatFunction, WatModule},
 };
 
-/// Lowers a function `main` without arguments that has only this op in its body. For trees
-/// that can't come from source, or are nested so deeply that the earlier steps of the
+/// Lowers a module with a function `main` without arguments that has only this op in its body.
+/// For trees that can't come from source, or are nested so deeply that the earlier steps of the
 /// compiler overflow the stack.
-fn lower_main(op: WasmOp) -> WatFunction {
+fn lower_main_module(op: WasmOp) -> WatModule {
     let main = WasmOp::Function {
         name: WasmName { module: "my/mod".into(), name: "main".into() },
         arguments: vec![],
         return_type: WasmValueType::Int,
         body: Box::new(WasmOp::Block { id: 1, ops: vec![op] }),
     };
-    let mut module = lower_module("my/mod", &[main]);
-    module.functions.pop().expect("the module has one function")
+    lower_module("my/mod", &[main])
+}
+
+/// The only function of such a module.
+fn lower_main(op: WasmOp) -> WatFunction {
+    let mut module = lower_main_module(op);
+    assert_eq!(module.functions.len(), 1);
+    module.functions.pop().expect("the module has a function")
 }
 
 fn echo(value: WasmOp) -> WasmOp {
@@ -92,6 +98,16 @@ fn if_(condition: WasmOp, then: WasmOp, else_: WasmOp) -> WasmOp {
 fn call(arguments: Vec<WasmOp>, is_tail: bool) -> WasmOp {
     let function = WasmName { module: "my/mod".into(), name: "f".into() };
     WasmOp::Call { function, arguments, is_tail }
+}
+
+/// An anonymous function without arguments and captures.
+fn closure(body: WasmOp) -> WasmOp {
+    WasmOp::Closure {
+        captures: vec![],
+        arguments: vec![],
+        return_type: WasmValueType::Nil,
+        body: Box::new(body),
+    }
 }
 
 fn call_value(function: WasmOp, arguments: Vec<WasmOp>, is_tail: bool) -> WasmOp {
@@ -859,6 +875,57 @@ fn three() {
     ));
 }
 
+/// `main$3` is inside `main$1`, and gets the argument `a` of `main` from it. `main$2` has an
+/// argument with the same name, so it only captures `b`. `T` has fields, so it is a function
+/// too. The numbers start again in `other`.
+#[test]
+fn anonymous_functions() {
+    insta::assert_snapshot!(compile_wat(
+        "
+pub type T {
+  T(Int, Int)
+}
+
+pub fn main(a: Int) {
+  let b = 2
+  let f = fn(c) {
+    let d = c
+    fn() { a + d }
+  }
+  let g = fn(a) { a + b }
+  g(f(3)())
+}
+
+fn other() {
+  #(T, fn() { Nil })
+}
+"
+    ));
+}
+
+/// The code after the panic isn't compiled, so the module has no function for it.
+#[test]
+fn anonymous_function_that_is_never_reached() {
+    let modules = compile_modules(&[(
+        "my/mod",
+        "pub fn main() { let f = fn() { 1 } panic fn() { 2 } }",
+    )]);
+    let module = lower_module("my/mod", &module_to_ops(&modules[0]));
+    assert_eq!(module.functions.len(), 2);
+    assert_eq!(module.function_values.len(), 1);
+}
+
+#[test]
+fn deeply_nested_anonymous_functions() {
+    let op = (0..10_000).fold(WasmOp::ANil, |body, _| closure(body));
+    let module = lower_main_module(op);
+    assert_eq!(module.function_values.len(), 10_000);
+    assert_eq!(module.functions.len(), 10_001);
+    for function in module.functions {
+        assert_eq!((function.body.len(), function.space), (1, 1));
+    }
+}
+
 /// The result of each call is the function of the next one.
 #[test]
 fn deeply_nested_called_functions() {
@@ -909,11 +976,4 @@ pub fn is_a(x) {
     )]);
     let module = lower_module("my/mod", &module_to_ops(&modules[0]));
     assert_eq!(module.fixed_records.into_iter().collect::<Vec<_>>(), [2, 1]);
-}
-
-/// Only a direct call of a constructor creates a record.
-#[test]
-#[should_panic(expected = "doesn't support anonymous functions yet, which my/mod.main needs")]
-fn constructor_as_a_function() {
-    let _ = compile_wat("pub type T { T(Int) }\npub fn main() { let f = T f(1) }");
 }

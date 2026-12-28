@@ -1,4 +1,4 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // https://tour.gleam.run/basics/modules/
 #[test]
@@ -96,13 +96,13 @@ pub fn main(s: shape.Shape) {
 
 #[test]
 fn qualified_prelude_values() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 import gleam
 
 pub fn main() {
   #(gleam.True, gleam.False, gleam.Nil, gleam.Ok(1), gleam.Error)
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "");
 }

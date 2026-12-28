@@ -4,7 +4,10 @@
 //! The code of every op leaves exactly one more value on the program stack, unless it never
 //! returns, like a panic or a tail call.
 
-use std::{collections::HashMap, mem};
+use std::{
+    collections::{HashMap, VecDeque},
+    mem, slice,
+};
 
 use indexmap::{IndexMap, IndexSet};
 
@@ -19,20 +22,54 @@ use crate::webassembly::{
 /// calls. Only code after an op that never returns can contain anything.
 pub fn lower_module(name: &str, ops: &[WasmOp]) -> WatModule {
     let mut module = ModuleLowering::default();
-    let functions = ops.iter().map(|op| lower_function(op, &mut module)).collect();
-    let ModuleLowering { strings, fixed_records, function_values } = module;
+    let mut functions = vec![];
+    for op in ops {
+        module.anonymous_functions = 0;
+        functions.push(lower_function(op, &mut module));
+        // Each of these can add the anonymous functions that are inside it.
+        while let Some(function) = module.waiting_functions.pop_front() {
+            functions.push(function.lower(&mut module));
+        }
+    }
+    let ModuleLowering { strings, fixed_records, function_values, .. } = module;
     WatModule { name: name.into(), strings, fixed_records, function_values, functions }
 }
 
-/// What the functions of a module need from its init, as in `WatModule`.
+/// An anonymous function, which becomes a function of the module.
+struct AnonymousFunction<'a> {
+    name: WasmName,
+    arguments: &'a [WasmFunctionArg],
+    captures: &'a [WasmLocal],
+    body: &'a WasmOp,
+}
+
+impl<'a> AnonymousFunction<'a> {
+    fn lower(self, module: &mut ModuleLowering<'a>) -> WatFunction {
+        let body = match self.body {
+            WasmOp::Block { id: _, ops } => ops,
+            // A constructor has only the op that creates the record.
+            op => slice::from_ref(op),
+        };
+        FunctionLowering::new(&self.name, self.arguments, self.captures, module).lower(body)
+    }
+}
+
+/// The state while a module is lowered.
 #[derive(Default)]
-struct ModuleLowering {
+struct ModuleLowering<'a> {
+    // What the functions so far need from the init, as in `WatModule`.
     strings: IndexSet<String>,
     fixed_records: IndexSet<usize>,
     function_values: IndexMap<WasmName, Option<usize>>,
+    /// The anonymous functions that were found but not lowered yet. Lowering them inside the
+    /// function around them would need recursion, which could overflow the stack.
+    waiting_functions: VecDeque<AnonymousFunction<'a>>,
+    /// How many anonymous functions were found so far in the current function of the source,
+    /// also inside other anonymous ones.
+    anonymous_functions: usize,
 }
 
-impl ModuleLowering {
+impl<'a> ModuleLowering<'a> {
     /// The index of the string literal with this text, which is added if the module doesn't have
     /// it yet.
     fn string(&mut self, text: &str) -> usize {
@@ -55,17 +92,42 @@ impl ModuleLowering {
         let (index, _) = self.function_values.insert_full(function.clone(), Some(string));
         index
     }
+
+    /// Adds an anonymous function to the function values and returns its index there. Its code
+    /// is lowered later. `outer` is the function around it, which can be anonymous too.
+    ///
+    /// The first one in a function `main` is called `main$1`, and the first one inside that is
+    /// not `main$1$1` but has the next number. Names in Gleam have no `$`, so no other function
+    /// has the same name.
+    fn anonymous_function(
+        &mut self,
+        outer: &WasmName,
+        arguments: &'a [WasmFunctionArg],
+        captures: &'a [WasmLocal],
+        body: &'a WasmOp,
+    ) -> usize {
+        self.anonymous_functions += 1;
+        let source_name = outer.name.split('$').next().unwrap_or_default();
+        let name = WasmName {
+            module: outer.module.clone(),
+            name: format!("{source_name}${}", self.anonymous_functions),
+        };
+        let (index, existing) = self.function_values.insert_full(name.clone(), None);
+        assert_eq!(existing, None, "there are two functions {name}");
+        self.waiting_functions.push_back(AnonymousFunction { name, arguments, captures, body });
+        index
+    }
 }
 
 /// Adds what the function needs from the init to the module. Panics when something in the
 /// function isn't implemented yet.
-fn lower_function(op: &WasmOp, module: &mut ModuleLowering) -> WatFunction {
+fn lower_function<'a>(op: &'a WasmOp, module: &mut ModuleLowering<'a>) -> WatFunction {
     match op {
         WasmOp::Function { name, arguments, return_type: _, body } => {
             let WasmOp::Block { id: _, ops } = body.as_ref() else {
                 unreachable!("the body of a function is a block")
             };
-            FunctionLowering::new(name, arguments, module).lower(ops)
+            FunctionLowering::new(name, arguments, &[], module).lower(ops)
         }
         WasmOp::Constant { name, .. } => not_implemented("constants", name),
         _ => unreachable!("a module has only constants and functions"),
@@ -137,10 +199,13 @@ enum Step<'a> {
 
 /// The state while a function is lowered.
 struct FunctionLowering<'a, 'module> {
-    name: &'a WasmName,
+    name: &'module WasmName,
     /// All of them, including the unnamed ones. The slot of each is its position.
     arguments: &'a [WasmFunctionArg],
-    module: &'module mut ModuleLowering,
+    /// How many slots are filled when the function starts, by its arguments and then its
+    /// captures.
+    filled_slots: u32,
+    module: &'module mut ModuleLowering<'a>,
     /// How many slots there are above the start index, at this point of the code.
     height: u32,
     /// Whether the code can get to this point. It can't after an op that never returns, and
@@ -150,8 +215,9 @@ struct FunctionLowering<'a, 'module> {
     max_height: u32,
     /// The variables that can be read at this point, from the oldest to the newest.
     variables: Vec<&'a WasmLocal>,
-    /// The slot of each of these variables. Every variable of a function has a name of its
-    /// own, so shadowing needs nothing special.
+    /// The slot of each of these variables, and of each capture. Captures can be read
+    /// everywhere, so they are never removed. Every variable of a function has a name of its
+    /// own, also different from those of the captures, so shadowing needs nothing special.
     slots: HashMap<&'a WasmLocal, u32>,
     /// The code of the innermost branch that isn't finished, or of the function.
     code: Vec<WatOp>,
@@ -167,20 +233,23 @@ struct FunctionLowering<'a, 'module> {
 
 impl<'a, 'module> FunctionLowering<'a, 'module> {
     fn new(
-        name: &'a WasmName,
+        name: &'module WasmName,
         arguments: &'a [WasmFunctionArg],
-        module: &'module mut ModuleLowering,
+        captures: &'a [WasmLocal],
+        module: &'module mut ModuleLowering<'a>,
     ) -> Self {
-        let height = arguments.len() as u32;
+        let first_capture = arguments.len() as u32;
+        let filled_slots = first_capture + captures.len() as u32;
         Self {
             name,
             arguments,
+            filled_slots,
             module,
-            height,
+            height: filled_slots,
             is_reachable: true,
-            max_height: height,
+            max_height: filled_slots,
             variables: vec![],
-            slots: HashMap::new(),
+            slots: captures.iter().zip(first_capture..).collect(),
             code: vec![],
             outer_code: vec![],
             steps: vec![],
@@ -315,15 +384,14 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
             }
         }
 
-        // The caller expects the result in the place of the arguments.
+        // The caller expects the result in the first slot.
         if self.is_reachable && self.height > 1 {
             self.code.push(WatOp::ReleaseBelow { offset: 0, count: 1 });
         }
-        let arguments = self.arguments.len() as u32;
         WatFunction {
             name: self.name.clone(),
-            arguments,
-            space: self.max_height - arguments,
+            arguments: self.filled_slots,
+            space: self.max_height - self.filled_slots,
             body: self.code,
         }
     }
@@ -451,10 +519,7 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 return self.add_read_steps(record, WatOp::RecordGet { index: *index });
             }
 
-            WasmOp::LocalGet(local) => {
-                self.code.push(WatOp::PushCopy { offset: self.slot(local) });
-                return self.raise_height();
-            }
+            WasmOp::LocalGet(local) => return self.push_copy(local),
             // Only the last op of a block gets here, because `add_block_steps` handles the
             // others. Nothing can read the variable after it, so only the value matters.
             WasmOp::LocalSet { local: _, value } => return self.steps.push(Step::Lower(value)),
@@ -491,6 +556,18 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 self.code.push(WatOp::PushNamedFunction { index });
                 return self.raise_height();
             }
+            WasmOp::Closure { captures, arguments, return_type: _, body } => {
+                let index =
+                    self.module.anonymous_function(self.name, arguments, captures, body);
+                for local in captures {
+                    self.push_copy(local);
+                }
+                let captures = captures.len() as u32;
+                self.code.push(WatOp::CreateFunction { index, captures });
+                // The function replaces its captures. Without captures it needs a new slot.
+                self.height -= captures;
+                return self.raise_height();
+            }
             WasmOp::CallValue { function, arguments, is_tail } => {
                 self.steps.push(Step::CallValue {
                     arguments: arguments.len() as u32,
@@ -510,7 +587,6 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
             }
             WasmOp::AFloat(_) => "floats",
             WasmOp::ABitArray(_) => "bit arrays",
-            WasmOp::Closure { .. } => "anonymous functions",
             WasmOp::ConstantGet(_) => "constants",
             // It doesn't say what was missing.
             WasmOp::NotImplemented => "some of the code",
@@ -533,19 +609,27 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
         self.raise_height();
     }
 
-    /// The slot of an argument or a variable, counted from the start index.
+    fn push_copy(&mut self, local: &WasmLocal) {
+        self.code.push(WatOp::PushCopy { offset: self.slot(local) });
+        self.raise_height();
+    }
+
+    /// The slot of an argument, a capture or a variable, counted from the start index.
     ///
     /// Panics when it can't be read at this point, which is a mistake in the compiler.
     fn slot(&self, local: &WasmLocal) -> u32 {
-        let slot = match local {
-            WasmLocal::Argument(name) => self
-                .arguments
-                .iter()
-                .position(|argument| argument.name == *name)
-                .map(|index| index as u32),
-            WasmLocal::Variable { .. } => self.slots.get(local).copied(),
+        let argument = match local {
+            WasmLocal::Argument(name) => {
+                self.arguments.iter().position(|argument| argument.name == *name)
+            }
+            WasmLocal::Variable { .. } => None,
         };
-        slot.unwrap_or_else(|| panic!("{} reads {local} where it isn't set", self.name))
+        // An argument of a function around this one is a capture. If this function has an
+        // argument with the same name, it can't read the other one, so it doesn't capture it.
+        argument
+            .map(|index| index as u32)
+            .or_else(|| self.slots.get(local).copied())
+            .unwrap_or_else(|| panic!("{} reads {local} where it isn't set", self.name))
     }
 
     /// For code that leaves one more value on the program stack.

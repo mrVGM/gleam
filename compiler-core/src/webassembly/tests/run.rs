@@ -557,24 +557,6 @@ pub fn main() {
     );
 }
 
-/// The first two parts of `tour_pipelines`, whose third part needs closures.
-#[test]
-fn string_pipeline() {
-    assert_run!(
-        r#"
-pub fn main() {
-  echo append(append("Hello", ", "), "Mike!")
-  "Hello" |> append(", ") |> append("Mike!") |> echo
-}
-
-fn append(first: String, second: String) -> String {
-  first <> second
-}
-"#,
-        "\"Hello, Mike!\"\n\"Hello, Mike!\"\n"
-    );
-}
-
 /// The right operand only runs, and prints, when the left one doesn't decide the result.
 #[test]
 fn logical_operators() {

@@ -1,10 +1,9 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // https://tour.gleam.run/functions/anonymous-functions/
 #[test]
 fn tour_anonymous_functions() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   // Assign an anonymous function to a variable
   let add_one = fn(a) { a + 1 }
@@ -22,15 +21,15 @@ pub fn main() {
 fn twice(argument: Int, my_function: fn(Int) -> Int) -> Int {
   my_function(my_function(argument))
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "3\n4\n42\n");
 }
 
 // https://tour.gleam.run/functions/function-captures/
 #[test]
 fn tour_function_captures() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   // These two statements are equivalent
   let add_one_v1 = fn(x) { add(1, x) }
@@ -43,8 +42,9 @@ pub fn main() {
 fn add(a: Int, b: Int) -> Int {
   a + b
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "11\n11\n");
 }
 
 #[test]
