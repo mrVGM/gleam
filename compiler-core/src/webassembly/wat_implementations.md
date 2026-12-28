@@ -218,6 +218,11 @@ greatest height minus the number of arguments.
 A chain of `AIf` or of operands can be very long, so neither the lowering nor the printer
 may use recursion for it.
 
+Every variable of a function has a name of its own in `WasmOp`, so one map from names to
+slots is enough. The end of a block removes its variables from it. Reading a variable that
+isn't in it is a bug in the compiler, and stops it with a message. A `LocalSet` that isn't
+directly in a block doesn't occur. It would only give its value.
+
 Int operators wrap. Division rounds towards 0, and a remainder has the sign of the left
 operand, as on the other targets. `$rt.div_int` gives 0 for `x / 0`, and must handle the
 smallest Int divided by -1, where `i64.div_s` traps. The result wraps to the smallest Int.
@@ -342,6 +347,10 @@ the compiler stops with a clear message instead of writing broken WAT.
   that it is the same after `main` as after the inits, except for programs that panic. The
   blocks of the runtime's own stacks count too, so these are created before the inits end.
   The program stack must be empty after `main`.
+- **Heap and space:** `assert_run!` also checks the whole heap after `main`. Before `main`
+  it sets the capacity of the program stack to 0, so `main` gets exactly the space that it
+  reserves, and one value too many overwrites the next block of the heap. Other functions
+  can get more than they reserve, because the stack at least doubles when it grows.
 - **Endless loops:** the tests stop a module after 30 seconds, with the epoch interruption
   of wasmtime. Its fuel would make the tests much slower.
 - **Double frees:** in tests, freed objects get a marker as their count and their memory
