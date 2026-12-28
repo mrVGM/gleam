@@ -1,0 +1,17 @@
+---
+source: compiler-core/src/webassembly/tests/tail_calls.rs
+expression: "\npub fn both(x: Bool) -> Bool { x && both(!x) }\npub fn either(x: Bool) -> Bool { both(x) || either(x) }\npub fn neither(x: Bool) -> Bool { !{ x || neither(x) } }\n"
+---
+----- SOURCE CODE
+
+pub fn both(x: Bool) -> Bool { x && both(!x) }
+pub fn either(x: Bool) -> Bool { both(x) || either(x) }
+pub fn neither(x: Bool) -> Bool { !{ x || neither(x) } }
+
+
+----- COMPILED WASM
+(func $fn_my/mod.both (param $arg_x Bool) (result Bool) (block $bl_1 (@bin_op and (local.get $arg_x) (call $fn_my/mod.both (@bin_op eq (local.get $arg_x) (@a_const_bool false))))))
+
+(func $fn_my/mod.either (param $arg_x Bool) (result Bool) (block $bl_1 (@bin_op or (call $fn_my/mod.both (local.get $arg_x)) (call $fn_my/mod.either (local.get $arg_x)))))
+
+(func $fn_my/mod.neither (param $arg_x Bool) (result Bool) (block $bl_1 (@bin_op eq (block $bl_2 (@bin_op or (local.get $arg_x) (call $fn_my/mod.neither (local.get $arg_x)))) (@a_const_bool false))))

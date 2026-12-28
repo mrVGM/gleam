@@ -100,3 +100,18 @@ pub fn main(x: Int, y: Bool) {
 "#
     );
 }
+
+#[test]
+fn variables_in_the_right_operand() {
+    assert_wasm!(
+        r#"
+pub fn main(x: Int) {
+  let y = 1
+  x > y && {
+    let y = 2
+    x < y
+  } || x == y
+}
+"#
+    );
+}

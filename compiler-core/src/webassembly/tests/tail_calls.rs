@@ -55,3 +55,14 @@ pub fn ending_with_let(x: Int) {
 "#
     );
 }
+
+#[test]
+fn calls_in_operands_of_boolean_operators() {
+    assert_wasm!(
+        r#"
+pub fn both(x: Bool) -> Bool { x && both(!x) }
+pub fn either(x: Bool) -> Bool { both(x) || either(x) }
+pub fn neither(x: Bool) -> Bool { !{ x || neither(x) } }
+"#
+    );
+}
