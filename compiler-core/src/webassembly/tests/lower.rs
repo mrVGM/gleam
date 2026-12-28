@@ -3,9 +3,10 @@
 //! the test needs more than the output.
 
 use crate::webassembly::{
-    lower::lower_function,
+    expr::module_to_ops,
+    lower::{lower_function, module_to_wat},
     tests::{
-        Run, assert_run, compile_wat,
+        Run, assert_run, compile_modules, compile_wat,
         objects::int,
         program_stack::{ProgramStack, bool},
         run_code,
@@ -52,6 +53,12 @@ fn if_(condition: WasmOp, then: WasmOp, else_: WasmOp) -> WasmOp {
     WasmOp::AIf { condition: Box::new(condition), then: Box::new(then), else_: Box::new(else_) }
 }
 
+/// A call of a function `f` in the same module.
+fn call(arguments: Vec<WasmOp>, is_tail: bool) -> WasmOp {
+    let function = WasmName { module: "my/mod".into(), name: "f".into() };
+    WasmOp::Call { function, arguments, is_tail }
+}
+
 /// The tree of `0 - (1 - (2 - ... last))`. All numbers are on the stack before the first
 /// subtraction. For an even `last` the result is `last / 2`.
 fn nested_subtractions(last: i64) -> WasmOp {
@@ -60,11 +67,15 @@ fn nested_subtractions(last: i64) -> WasmOp {
     })
 }
 
+/// The WAT of a Gleam module, which exports its function `run`.
+fn compile_run(src: &str) -> String {
+    format!(r#"{}(export "run" (func $fn_my/mod.run))"#, compile_wat(src))
+}
+
 /// The program stack with the function `run` of a Gleam module, which a test can call with
 /// objects that it builds itself.
 fn stacks_with_run(src: &str) -> [ProgramStack; 2] {
-    let export = r#"(export "run" (func $fn_my/mod.run))"#;
-    ProgramStack::both_with_exports(&format!("{}{export}", compile_wat(src)))
+    ProgramStack::both_with_exports(&compile_run(src))
 }
 
 #[test]
@@ -413,10 +424,37 @@ fn code_after_an_op_that_never_returns() {
         (set(variable("b", 0), WasmOp::Trap), 1),
         (if_(WasmOp::Trap, unset(), unset()), 1),
         (if_(is_true, WasmOp::Trap, WasmOp::Trap), 2),
+        (call(vec![WasmOp::ANil, WasmOp::Trap, unset()], false), 2),
     ] {
         let function = lower_main(block(vec![op, unset()]));
         assert_eq!(function.body.len(), length, "{function}");
     }
+}
+
+/// It has a block and branches that end with a panic, next to a branch that returns. The last
+/// `case` has only branches that never return, so nothing comes after it.
+#[test]
+fn code_that_never_returns() {
+    insta::assert_snapshot!(compile_wat(
+        r#"
+pub fn run(x: Int) {
+  let y = 1 + case x {
+    0 -> panic
+    1 -> {
+      let a = x
+      let b = a
+      todo as "later"
+    }
+    _ -> x
+  }
+  let z = case y {
+    1 -> panic
+    _ -> run(2 - panic)
+  }
+  echo z + y
+}
+"#
+    ));
 }
 
 /// The code after an `AIf` is compiled when only one of its branches never returns.
@@ -467,4 +505,68 @@ fn deeply_nested_right_operands_that_never_return() {
     // The left operands and the `Trap`, but no operators.
     assert_eq!(function.body.len(), 10_001);
     assert_eq!(function.space, 10_000);
+}
+
+#[test]
+fn deeply_nested_calls() {
+    let op = (0..10_000).fold(WasmOp::AInt(1), |argument, _| call(vec![argument], false));
+    let function = lower_main(op);
+    assert_eq!(function.body.len(), 10_001);
+    assert_eq!(function.space, 1);
+}
+
+/// `run_code` only gives `main` exactly the space that it reserves. This does it for a function
+/// with arguments. When the capacity is the length, the stack grows by the reserved 7 slots,
+/// because doubling the 2 slots isn't enough.
+#[test]
+fn space_of_a_function_with_arguments() {
+    let code = compile_run(
+        "
+pub fn run(a, b) {
+  let c = a + b
+  case c {
+    0 -> 0
+    _ -> {
+      let d = c * 2
+      a + { b + { c + { d + 1 } } }
+    }
+  }
+}
+",
+    );
+    assert!(code.contains("(call $rt.enter (i32.const 2) (i32.const 7))"), "{code}");
+
+    let mut stack = ProgramStack::with_exports(&code, false);
+    stack.push(&[int(1), int(2)]);
+    let capacity = stack.objects.program_stack + 8;
+    stack.objects.write(capacity, &2_u32.to_le_bytes());
+    stack.call::<(), ()>("run", ()).expect("the function returns");
+    assert_eq!(stack.values(), [int(13)]);
+    assert_eq!(stack.size(), (1, 9));
+    // This checks the whole heap, so also the block after the stack.
+    stack.check_freed(&[], 0);
+}
+
+#[test]
+#[should_panic(
+    expected = "doesn't support calls of functions in other modules yet, which my/mod.main needs"
+)]
+fn call_of_another_module() {
+    let modules = compile_modules(&[
+        ("a", "pub fn f() { 1 }"),
+        ("my/mod", "import a\npub fn main() { a.f() }"),
+    ]);
+    let _ = module_to_wat(&module_to_ops(&modules[1]));
+}
+
+#[test]
+#[should_panic(expected = "doesn't support function values yet, which my/mod.main needs")]
+fn call_of_a_function_value() {
+    let _ = compile_wat("pub fn main(f) { f(1) }");
+}
+
+#[test]
+#[should_panic(expected = "doesn't support records yet, which my/mod.main needs")]
+fn call_of_a_constructor() {
+    let _ = compile_wat("pub type T { T(Int) }\npub fn main() { T(1) }");
 }

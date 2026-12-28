@@ -45,6 +45,13 @@ enum Step<'a> {
     Echo,
     /// Adds the code that replaces the two newest values with the result of the operator.
     BinOp(ABinOpKind),
+    /// Adds the call, after the code of its arguments.
+    Call {
+        function: &'a WasmName,
+        /// How many there are.
+        arguments: u32,
+        is_tail: bool,
+    },
     /// Makes the newest value a variable. It stays in its slot, so this adds no code.
     SetVariable(&'a WasmLocal),
     /// Adds the code that releases the variables of a block, and leaves only its result.
@@ -143,6 +150,13 @@ impl<'a> FunctionLowering<'a> {
                     self.code.push(WatOp::BinOp(kind));
                     self.height -= 1;
                 }
+                Step::Call { function, arguments, is_tail: false } => {
+                    self.code.push(WatOp::Call(function.clone()));
+                    // The result replaces the arguments. Without arguments it needs a new slot.
+                    self.height -= arguments;
+                    self.raise_height();
+                }
+                Step::Call { is_tail: true, .. } => not_implemented("tail calls", self.name),
                 Step::SetVariable(local) => {
                     let existing = self.slots.insert(local, self.height - 1);
                     assert_eq!(existing, None, "{} sets {local} twice", self.name);
@@ -277,7 +291,19 @@ impl<'a> FunctionLowering<'a> {
                 self.steps.push(Step::Lower(condition));
                 return;
             }
-            WasmOp::Call { .. } => "calls",
+            WasmOp::Call { function, .. } if function.module != self.name.module => {
+                "calls of functions in other modules"
+            }
+            WasmOp::Call { function, arguments, is_tail } => {
+                self.steps.push(Step::Call {
+                    function,
+                    arguments: arguments.len() as u32,
+                    is_tail: *is_tail,
+                });
+                // In reverse, so the first argument runs first.
+                self.steps.extend(arguments.iter().rev().map(Step::Lower));
+                return;
+            }
             // The message is a string, which isn't implemented yet. So its code doesn't run.
             WasmOp::APanic { .. } | WasmOp::Trap => {
                 self.code.push(WatOp::Unreachable);

@@ -98,7 +98,7 @@ impl ProgramStack {
     }
 
     /// The length and the capacity.
-    fn size(&self) -> (u32, u32) {
+    pub fn size(&self) -> (u32, u32) {
         self.objects.stack_size(self.objects.program_stack)
     }
 

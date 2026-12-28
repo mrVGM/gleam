@@ -403,14 +403,69 @@ fn panics() {
         ("echo case echo 1 { 1 -> panic _ -> todo } echo 2", "1\n"),
         ("let x = echo 1 echo x + case x { 1 -> panic _ -> 2 }", "1\n"),
         ("echo { echo True } && panic", "True\n"),
+        // In an argument and in a called function.
+        ("add(echo 1, panic, echo 2)", "1\n"),
+        ("print_and_panic() echo 2", "1\n"),
         // From assertions.
         ("assert 1 + 1 == 2 echo 1 assert 1 == 2 echo 2", "1\n"),
         ("let assert 5 as x = 2 + 3 echo x let assert 6 = x echo 7", "5\n"),
     ] {
-        let run = run_gleam(&format!("pub fn main() {{ {body} }}"));
+        let run = run_gleam(&format!(
+            "
+pub fn main() {{ {body} }}
+fn add(a, b, c) {{ echo 3 a + b + c }}
+fn print_and_panic() {{ let x = echo 1 panic x }}
+"
+        ));
         let expected = Run { output: output.into(), trap: Some(Trap::UnreachableCodeReached) };
         assert_eq!(run, expected, "{body}");
     }
+}
+
+/// The result of a call takes the place of its arguments, so the variables after it have the
+/// right slots.
+#[test]
+fn variables_after_calls() {
+    assert_run!(
+        "
+pub fn main() {
+  let a = subtract(10, 1)
+  let b = subtract(a, two())
+  echo a
+  echo b
+  echo subtract({ let c = subtract(b, 1) c * 2 }, a)
+}
+
+fn subtract(a, b) {
+  a - b
+}
+
+fn two() {
+  2
+}
+",
+        "9\n7\n3\n"
+    );
+}
+
+/// Each call is an operand, so all of them are running at the same time.
+#[test]
+fn recursion_without_tail_calls() {
+    assert_run!(
+        "
+pub fn main() {
+  echo sum(5000)
+}
+
+fn sum(n) {
+  case n {
+    0 -> 0
+    _ -> n + sum(n - 1)
+  }
+}
+",
+        "12502500\n"
+    );
 }
 
 #[test]
