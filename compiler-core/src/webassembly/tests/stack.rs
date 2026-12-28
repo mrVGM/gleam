@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use wasmtime::{Trap, TypedFunc, WasmParams, WasmResults};
 
-use super::heap::{Heap, MIB};
+use super::heap::{Heap, MIB, Random};
 
 /// The runtime doesn't export these, because only the tests call them from outside.
 const STACK_EXPORTS: &str = r#"
@@ -308,4 +308,77 @@ fn two_stacks() {
         stacks.pop(second);
         stacks.check();
     }
+}
+
+// One test for each seed, so that they run in parallel.
+
+#[test]
+fn random_operations_with_seed_1() {
+    use_stacks_at_random(1);
+}
+
+#[test]
+fn random_operations_with_seed_2() {
+    use_stacks_at_random(2);
+}
+
+/// Three stacks grow and shrink, between other blocks that come and go.
+fn use_stacks_at_random(seed: u64) {
+    let mut random = Random::new(seed);
+    let mut stacks = Stacks::new();
+    let first_block = stacks.heap.alloc_unchecked(100);
+    let addresses = [stacks.create(), stacks.create(), stacks.create()];
+    let mut pointers = vec![];
+    for step in 0..20_000 {
+        let stack = addresses[random.below(3) as usize];
+        match random.below(10) {
+            0 => pointers.push(stacks.heap.alloc_unchecked(random.below(5000))),
+            1 if !pointers.is_empty() => {
+                stacks.heap.free_unchecked(random.take(&mut pointers));
+            }
+            2 => {
+                let count = random.below(40);
+                stacks.try_reserve(stack, count).expect("there is enough memory");
+            }
+            _ => {
+                // The stacks get longer and shorter in turns.
+                let pushes_in_10 = if step / 2500 % 2 == 0 { 7 } else { 3 };
+                if stacks.values(stack).is_empty() || random.below(10) < pushes_in_10 {
+                    stacks.push(stack, random_value(&mut random));
+                } else {
+                    stacks.pop(stack);
+                }
+            }
+        }
+        if step % 16 == 0 {
+            stacks.check();
+        }
+    }
+
+    for stack in addresses {
+        while !stacks.values(stack).is_empty() {
+            stacks.pop(stack);
+        }
+    }
+    for pointer in pointers {
+        stacks.heap.free_unchecked(pointer);
+    }
+    stacks.check();
+    // Two for each stack, and the first one.
+    assert_eq!(stacks.heap.live_blocks(), 7);
+
+    for stack in addresses {
+        stacks.destroy(stack);
+        stacks.check();
+    }
+    assert_eq!(stacks.heap.live_blocks(), 1);
+
+    stacks.heap.free_unchecked(first_block);
+    let blocks = stacks.heap.check();
+    assert_eq!(blocks.len(), 1, "everything is merged into one free block");
+}
+
+fn random_value(random: &mut Random) -> Value {
+    let [tag, high, low] = [(); 3].map(|()| random.below(u32::MAX));
+    (tag, u64::from(high) << 32 | u64::from(low))
 }
