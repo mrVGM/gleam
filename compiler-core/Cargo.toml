@@ -80,6 +80,13 @@ pretty_assertions.workspace = true
 insta.workspace = true
 # Random value generation
 rand = "0.9"
+# Running generated WebAssembly in tests
+wasmtime = { version = "52", default-features = false, features = [
+  "cranelift",
+  "runtime",
+  "std",
+  "wat",
+] }
 
 [build-dependencies]
 # Data (de)serialisation
