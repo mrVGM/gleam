@@ -217,6 +217,8 @@ greatest height minus the number of arguments.
 | `APanic`, `Trap` | `Unreachable`. The message isn't lowered in this stage, because it is a String. So it doesn't run either, and an `echo` in it prints nothing |
 | `AEcho` | the value, then `(call $rt.echo)`, a helper without parameters that prints the newest value and leaves it |
 | `ABinOp` | left, right, then `(call $rt.<kind>)`, such as `$rt.add_int`: a helper without parameters that replaces both operands with the result |
+| `AStringStartsWith` | the string, then `(call $rt.string_starts_with <prefix>)` with the address of the prefix, which is a literal of the module |
+| `AStringAfterPrefix` | the string, then `(call $rt.string_after_prefix <length>)` with the length of the prefix in bytes |
 | anything else | the compiler stops with a clear message |
 
 A chain of `AIf` or of operands can be very long, so neither the lowering nor the printer
@@ -234,6 +236,12 @@ smallest Int divided by -1, where `i64.div_s` traps. The result wraps to the sma
 `$rt.eq` and `$rt.not_eq` remove both operands, so they release them after comparing. They
 trap for types that can't be compared yet, which in stage 3 are all but Nil, Int and Bool.
 Stage 4 adds the others, starting with String.
+
+A helper can read a fixed object of the module by its address, without a slot or a
+reference, because the module's own reference keeps the object alive. The prefix helpers do
+this. They replace the string, which they release, with the result.
+
+`<>` always makes a new String and copies both operands, also when one is empty.
 
 ### Reference counting
 
