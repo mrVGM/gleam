@@ -34,7 +34,7 @@ fn handle_ice_cream(ice_cream: IceCream) {
 
 
 ----- COMPILED WASM
-(func $fn_my/mod.handle_ice_cream (param $arg_ice_cream Record) (result String) (block $bl_1 (block $bl_2 (@local_set $l__part (@record_get (local.get $arg_ice_cream) 0)) (@local_set $l_flavour (local.get $l__part)) (local.get $arg_ice_cream)) (@echo (local.get $l_flavour))))
+(func $fn_my/mod.handle_ice_cream (param $arg_ice_cream Record) (result String) (block $bl_1 (@local_set $l__part (@record_get (local.get $arg_ice_cream) 0)) (@local_set $l_flavour (local.get $l__part)) (@echo (local.get $l_flavour))))
 
 (func $fn_my/mod.handle_fish (param $arg_fish Record) (result String) (block $bl_1 (block $bl_2 (@if (@record_is_variant (local.get $arg_fish) Starfish 0) (then (block $bl_3 (@local_set $l__part (@record_get (local.get $arg_fish) 1)) (block $bl_4 (@local_set $l_favourite_colour (local.get $l__part)) (@echo (local.get $l_favourite_colour))))) (else (block $bl_5 (@local_set $l__part$1 (@record_get (local.get $arg_fish) 0)) (block $bl_6 (@local_set $l_name (local.get $l__part$1)) (@echo (local.get $l_name)))))))))
 

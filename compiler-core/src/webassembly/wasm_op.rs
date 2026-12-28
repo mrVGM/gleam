@@ -263,6 +263,8 @@ pub enum WasmOp {
 
     Trap,
 
+    /// Runs the ops in order and results in the value of the last one. The values
+    /// of the others are unused. The variables it stores aren't read after it.
     Block {
         id: usize,
         ops: Vec<WasmOp>,

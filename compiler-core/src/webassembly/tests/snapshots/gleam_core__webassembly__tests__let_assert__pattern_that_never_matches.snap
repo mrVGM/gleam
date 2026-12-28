@@ -11,4 +11,4 @@ pub fn main() {
 
 
 ----- COMPILED WASM
-(func $fn_my/mod.main (result Generic) (block $bl_1 (block $bl_2 (@local_set $l__subject (@record Ok 0 (@a_const_int 10))) (@panic let_assert (@a_const_string "Pattern match failed, no pattern matched the value."))) (local.get $l_e)))
+(func $fn_my/mod.main (result Generic) (block $bl_1 (@local_set $l__subject (@record Ok 0 (@a_const_int 10))) (@panic let_assert (@a_const_string "Pattern match failed, no pattern matched the value.")) (local.get $l_e)))

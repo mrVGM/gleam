@@ -116,36 +116,49 @@ fn wasm_value_type_of(type_: &Type) -> WasmValueType {
     }
 }
 
-fn assignment_to_op(assignment: &TypedAssignment, scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
+/// Adds the ops of a `let` to those of the block it is in.
+fn assignment_to_ops(
+    assignment: &TypedAssignment,
+    is_last: bool,
+    ops: &mut Vec<WasmOp>,
+    scope: &mut Scope,
+    block_ids: &mut BlockIds,
+) {
     match &assignment.pattern {
         Pattern::Variable { name, .. } => {
             // The value comes first, because it can use a variable that the new
             // one shadows: `let x = x + 1`.
             let value = Box::new(expression_to_op(&assignment.value, scope, block_ids));
-            WasmOp::LocalSet { local: scope.define(name), value }
+            ops.push(WasmOp::LocalSet { local: scope.define(name), value });
         }
         // There is no variable to store, but the value can have side effects and
         // is the result when the `let` ends a block.
-        Pattern::Discard { .. } => expression_to_op(&assignment.value, scope, block_ids),
-        _ => destructuring_to_op(assignment, scope, block_ids),
+        Pattern::Discard { .. } => ops.push(expression_to_op(&assignment.value, scope, block_ids)),
+        _ => destructuring_to_ops(assignment, is_last, ops, scope, block_ids),
     }
 }
 
-/// A `let` with a pattern that gives access to parts of the value. The variables
-/// stay visible after the block that stores them.
+/// A `let` with a pattern that gives access to parts of the value. Its ops go
+/// directly into the surrounding block, since the statements after it can read the
+/// variables. It adds none if there is nothing to check or to store, unless it is
+/// the last statement, which gives the block its value.
 ///
 /// There is only one pattern, so at most one path through the decision tree leads
 /// to a match. The checks on it run one after the other, and stop the program when
 /// one fails, which only `let assert` allows.
-fn destructuring_to_op(assignment: &TypedAssignment, scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
+fn destructuring_to_ops(
+    assignment: &TypedAssignment,
+    is_last: bool,
+    ops: &mut Vec<WasmOp>,
+    scope: &mut Scope,
+    block_ids: &mut BlockIds,
+) {
     let CompiledCase { tree, subject_variables } = &assignment.compiled_case;
     let [subject] = subject_variables.as_slice() else {
         unreachable!("a `let` has exactly one subject")
     };
 
-    let id = block_ids.next();
-    let mut ops = vec![];
-    let local = subject_to_local(&assignment.value, &mut ops, scope, block_ids);
+    let local = subject_to_local(&assignment.value, ops, scope, block_ids);
     let mut case = CaseLowering { clauses: &[], locals: HashMap::from([(subject.id, local.clone())]) };
 
     let mut decision = tree;
@@ -155,7 +168,8 @@ fn destructuring_to_op(assignment: &TypedAssignment, scope: &mut Scope, block_id
             FallbackCheck::InfiniteCatchAll | FallbackCheck::CatchAll { .. } => None,
         };
         if !choices.iter().map(|(check, _)| check).chain(last_check).all(is_implemented) {
-            return WasmOp::NotImplemented;
+            ops.push(WasmOp::NotImplemented);
+            return;
         }
 
         let matching = choices.iter().find(|(_, decision)| can_match(decision));
@@ -173,7 +187,10 @@ fn destructuring_to_op(assignment: &TypedAssignment, scope: &mut Scope, block_id
             // Every value that gets here matches.
             (None, _) if choices.is_empty() => None,
             (_, Some(check)) => Some(case.check_to_op(check, var)),
-            (_, None) => return WasmOp::NotImplemented,
+            (_, None) => {
+                ops.push(WasmOp::NotImplemented);
+                return;
+            }
         };
         if let Some(condition) = condition {
             ops.push(WasmOp::AIf {
@@ -189,8 +206,11 @@ fn destructuring_to_op(assignment: &TypedAssignment, scope: &mut Scope, block_id
     }
     if let Decision::Run { body } = decision {
         ops.extend(case.bindings_to_ops(body, scope));
-        // The result of a `let` is the whole value.
-        ops.push(WasmOp::LocalGet(local));
+        // The result of a `let` is the whole value, which only the last statement
+        // of a block needs.
+        if is_last {
+            ops.push(WasmOp::LocalGet(local));
+        }
     } else {
         // The pattern never matches. The code after it can't run, but it can still
         // name the variables.
@@ -199,8 +219,6 @@ fn destructuring_to_op(assignment: &TypedAssignment, scope: &mut Scope, block_id
             let _ = scope.define(&variable.name());
         }
     }
-
-    WasmOp::Block { id, ops }
 }
 
 /// Whether the decision tree has a path that leads to a match.
@@ -227,14 +245,20 @@ fn failed_match_to_op(assignment: &TypedAssignment, scope: &mut Scope, block_ids
     WasmOp::APanic { kind: WasmPanicKind::LetAssert, message: Box::new(message) }
 }
 
-fn statement_to_op(statement: &Statement<Arc<Type>, TypedExpr>, scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
+/// Adds the ops of a statement to those of the block it is in. The last statement
+/// always adds one, which gives the block its value or never returns.
+fn statement_to_ops(
+    statement: &Statement<Arc<Type>, TypedExpr>,
+    is_last: bool,
+    ops: &mut Vec<WasmOp>,
+    scope: &mut Scope,
+    block_ids: &mut BlockIds,
+) {
     match statement {
-        Statement::Expression(expression) => {
-            expression_to_op(expression, scope, block_ids)
-        }
-        Statement::Assignment(assignment) => assignment_to_op(assignment, scope, block_ids),
+        Statement::Expression(expression) => ops.push(expression_to_op(expression, scope, block_ids)),
+        Statement::Assignment(assignment) => assignment_to_ops(assignment, is_last, ops, scope, block_ids),
         // The type checker already turned it into a call with a callback.
-        Statement::Use(use_) => expression_to_op(&use_.call, scope, block_ids),
+        Statement::Use(use_) => ops.push(expression_to_op(&use_.call, scope, block_ids)),
         Statement::Assert(assert) => {
             let condition = Box::new(expression_to_op(&assert.value, scope, block_ids));
             let message = match &assert.message {
@@ -242,12 +266,12 @@ fn statement_to_op(statement: &Statement<Arc<Type>, TypedExpr>, scope: &mut Scop
                 // The same as in JavaScript.
                 None => WasmOp::AConstString("Assertion failed.".into()),
             };
-            WasmOp::AIf {
+            ops.push(WasmOp::AIf {
                 condition,
                 // An `assert` results in `Nil`.
                 then: Box::new(WasmOp::ANil),
                 else_: Box::new(WasmOp::APanic { kind: WasmPanicKind::Assert, message: Box::new(message) }),
-            }
+            });
         }
     }
 }
@@ -660,9 +684,11 @@ fn record_update_to_op(
 fn block_to_op(statements: &[Statement<Arc<Type>, TypedExpr>], scope: &mut Scope, block_ids: &mut BlockIds) -> WasmOp {
     let id = block_ids.next();
     let visible_outside = scope.visible.clone();
-    let ops = statements.iter()
-        .map(|statement| statement_to_op(statement, scope, block_ids))
-        .collect();
+    let mut ops = vec![];
+    for (index, statement) in statements.iter().enumerate() {
+        let is_last = index + 1 == statements.len();
+        statement_to_ops(statement, is_last, &mut ops, scope, block_ids);
+    }
     scope.visible = visible_outside;
 
     WasmOp::Block { id, ops }

@@ -15,4 +15,4 @@ pub fn main() {
 
 
 ----- COMPILED WASM
-(func $fn_my/mod.main (result Float) (block $bl_1 (@local_set $l_triple (@tuple (@a_const_int 1) (@a_const_float 2.2) (@a_const_string "three"))) (@echo (local.get $l_triple)) (block $bl_2 (@local_set $l__part (@tuple_get (local.get $l_triple) 0)) (@local_set $l_a (local.get $l__part)) (local.get $l_triple)) (@echo (local.get $l_a)) (@echo (@tuple_get (local.get $l_triple) 1))))
+(func $fn_my/mod.main (result Float) (block $bl_1 (@local_set $l_triple (@tuple (@a_const_int 1) (@a_const_float 2.2) (@a_const_string "three"))) (@echo (local.get $l_triple)) (@local_set $l__part (@tuple_get (local.get $l_triple) 0)) (@local_set $l_a (local.get $l__part)) (@echo (local.get $l_a)) (@echo (@tuple_get (local.get $l_triple) 1))))

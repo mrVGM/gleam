@@ -23,8 +23,8 @@ pub fn in_an_anonymous_function(x: Int) {
 
 
 ----- COMPILED WASM
-(func $fn_my/mod.in_a_function (param $arg_x Int) (result Tuple) (block $bl_1 (block $bl_2 (@local_set $l__subject (call $fn_my/mod.in_a_function (local.get $arg_x))) (@local_set $l__part (@tuple_get (local.get $l__subject) 0)) (@local_set $l_a (local.get $l__part)) (local.get $l__subject))))
+(func $fn_my/mod.in_a_function (param $arg_x Int) (result Tuple) (block $bl_1 (@local_set $l__subject (call $fn_my/mod.in_a_function (local.get $arg_x))) (@local_set $l__part (@tuple_get (local.get $l__subject) 0)) (@local_set $l_a (local.get $l__part)) (local.get $l__subject)))
 
-(func $fn_my/mod.in_a_block (param $arg_x Tuple) (result Int) (block $bl_1 (@local_set $l_y (block $bl_2 (block $bl_3 (@local_set $l__part (@tuple_get (local.get $arg_x) 0)) (@local_set $l_a (local.get $l__part)) (local.get $arg_x)))) (@tuple_get (local.get $l_y) 1)))
+(func $fn_my/mod.in_a_block (param $arg_x Tuple) (result Int) (block $bl_1 (@local_set $l_y (block $bl_2 (@local_set $l__part (@tuple_get (local.get $arg_x) 0)) (@local_set $l_a (local.get $l__part)) (local.get $arg_x))) (@tuple_get (local.get $l_y) 1)))
 
-(func $fn_my/mod.in_an_anonymous_function (param $arg_x Int) (result Function) (block $bl_1 (@closure (@captures $arg_x) (result Tuple) (block $bl_2 (block $bl_3 (@local_set $l__subject (@tuple (local.get $arg_x) (@a_const_int 1))) (@local_set $l__part (@tuple_get (local.get $l__subject) 0)) (@local_set $l_a (local.get $l__part)) (local.get $l__subject))))))
+(func $fn_my/mod.in_an_anonymous_function (param $arg_x Int) (result Function) (block $bl_1 (@closure (@captures $arg_x) (result Tuple) (block $bl_2 (@local_set $l__subject (@tuple (local.get $arg_x) (@a_const_int 1))) (@local_set $l__part (@tuple_get (local.get $l__subject) 0)) (@local_set $l_a (local.get $l__part)) (local.get $l__subject)))))
