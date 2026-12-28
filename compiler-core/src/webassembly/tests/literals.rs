@@ -36,8 +36,7 @@ pub fn main() -> String {
 // https://tour.gleam.run/basics/strings/
 #[test]
 fn tour_strings() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   // String literals
   echo "👩‍💻 こんにちは Gleam 🏳️‍🌈"
@@ -52,6 +51,15 @@ pub fn main() {
   // String concatenation
   echo "One " <> "Two"
 }
+"#;
+    assert_wasm!(src);
+    assert_run!(
+        src,
+        r#""👩‍💻 こんにちは Gleam 🏳️‍🌈"
+"multi\n    line\n    string"
+"😀"
+"\"X\" marks the spot"
+"One Two"
 "#
     );
 }

@@ -240,6 +240,44 @@ False
     );
 }
 
+/// The operands are literals, variables, blocks that print, and results of other `<>`. The
+/// two at the end aren't printed, so one is dropped and the other is the result of `main`.
+#[test]
+fn concatenation() {
+    assert_run!(
+        r#"
+pub fn main() {
+  let a = "one"
+  echo a <> " " <> "two"
+  echo "" <> ""
+  echo a <> ""
+  echo "" <> a
+  echo a <> a
+  echo "é" <> "\u{0}\n" <> "👩" <> "\u{200D}💻"
+  echo { echo "x" } <> { echo "y" }
+  echo { a <> "!" } == "one!"
+  echo case "one" <> "two" { "onetwo" -> 1 _ -> 2 }
+  echo a
+  a <> "unused"
+  a <> "result"
+}
+"#,
+        "\"one two\"
+\"\"
+\"one\"
+\"one\"
+\"oneone\"
+\"é\\u{0000}\\n👩\u{200D}💻\"
+\"x\"
+\"y\"
+\"xy\"
+True
+1
+\"one\"
+"
+    );
+}
+
 /// Each literal has a data segment, a global and an object of its own.
 #[test]
 fn many_literals() {
@@ -360,6 +398,24 @@ pub fn main() {
 }
 ",
         "1\n1\n"
+    );
+}
+
+/// The first two parts of `tour_pipelines`, whose third part needs closures.
+#[test]
+fn string_pipeline() {
+    assert_run!(
+        r#"
+pub fn main() {
+  echo append(append("Hello", ", "), "Mike!")
+  "Hello" |> append(", ") |> append("Mike!") |> echo
+}
+
+fn append(first: String, second: String) -> String {
+  first <> second
+}
+"#,
+        "\"Hello, Mike!\"\n\"Hello, Mike!\"\n"
     );
 }
 
@@ -498,6 +554,7 @@ fn panics() {
         // In an operand.
         ("echo { echo 1 } + panic", "1\n"),
         ("echo panic + { echo 1 }", ""),
+        ("echo \"a\" <> panic", ""),
         // In the value of a variable.
         ("let x = panic echo x", ""),
         ("let x = 1 let y = { let z = 2 panic } echo x + y", ""),

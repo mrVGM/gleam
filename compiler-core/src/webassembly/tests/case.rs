@@ -32,8 +32,7 @@ fn number() -> Int {
 // The functions of `gleam/int` are replaced with functions of the module.
 #[test]
 fn tour_variable_patterns() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   let result = case number() {
     // Match specific values
@@ -53,8 +52,9 @@ fn number() -> Int {
 fn describe(_number: Int) -> String {
   "a number"
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "\"It is a number\"\n");
 }
 
 #[test]

@@ -278,7 +278,8 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 | ABinOpKind::GtInt
                 | ABinOpKind::GtEqInt
                 | ABinOpKind::Eq
-                | ABinOpKind::NotEq => {
+                | ABinOpKind::NotEq
+                | ABinOpKind::Concatenate => {
                     // In reverse, so the left operand runs first.
                     self.steps.push(Step::BinOp(*kind));
                     self.steps.push(Step::Lower(right));
@@ -293,7 +294,6 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 | ABinOpKind::LtEqFloat
                 | ABinOpKind::GtFloat
                 | ABinOpKind::GtEqFloat => "floats",
-                ABinOpKind::Concatenate => "string concatenation",
             },
 
             WasmOp::LocalGet(local) => {

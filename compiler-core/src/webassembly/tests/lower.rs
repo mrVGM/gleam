@@ -154,12 +154,6 @@ fn float_operator() {
 }
 
 #[test]
-#[should_panic(expected = "doesn't support string concatenation yet, which my/mod.main needs")]
-fn concatenation() {
-    let _ = compile_wat(r#"pub fn main() { "a" <> "b" }"#);
-}
-
-#[test]
 #[should_panic(expected = "doesn't support string prefixes yet, which my/mod.main needs")]
 fn string_prefix() {
     let _ = compile_wat(r#"pub fn main(x) { case x { "a" <> _ -> 1 _ -> 2 } }"#);
