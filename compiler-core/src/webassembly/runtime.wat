@@ -873,6 +873,98 @@
     (i32.add (local.get $index) (local.get $count))))
 
 ;; ---------------------------------------------------------------------------------------
+;; Operators
+;; ---------------------------------------------------------------------------------------
+;;
+;; Each operator takes the right operand off the program stack, then the left one, and
+;; pushes the result. It pops two values before it pushes one, so the caller doesn't have to
+;; reserve room for it.
+;;
+;; The names are those of ABinOpKind in the compiler.
+
+;; Int operators wrap when the result doesn't fit into 64 bits. The order of the operands
+;; doesn't matter for an addition and a multiplication, so these two need no local.
+(func $rt.add_int
+  (call $rt.push_int (i64.add (call $rt.pop_int) (call $rt.pop_int))))
+
+(func $rt.sub_int
+  (local $right i64)
+  (local.set $right (call $rt.pop_int))
+  (call $rt.push_int (i64.sub (call $rt.pop_int) (local.get $right))))
+
+(func $rt.mult_int
+  (call $rt.push_int (i64.mul (call $rt.pop_int) (call $rt.pop_int))))
+
+;; Rounds towards 0. Dividing by 0 gives 0.
+(func $rt.div_int
+  (local $left i64)
+  (local $right i64)
+  (local.set $right (call $rt.pop_int))
+  (local.set $left (call $rt.pop_int))
+  (if (i64.eqz (local.get $right))
+    (then
+      (call $rt.push_int (i64.const 0))
+      (return)))
+  ;; i64.div_s traps for the smallest Int divided by -1, because the result doesn't fit. The
+  ;; subtraction wraps to the smallest Int instead, and is the same for all other numbers.
+  (if (i64.eq (local.get $right) (i64.const -1))
+    (then
+      (call $rt.push_int (i64.sub (i64.const 0) (local.get $left)))
+      (return)))
+  (call $rt.push_int (i64.div_s (local.get $left) (local.get $right))))
+
+;; The result has the sign of the left operand. The remainder of a division by 0 is 0.
+(func $rt.remainder_int
+  (local $left i64)
+  (local $right i64)
+  (local.set $right (call $rt.pop_int))
+  (local.set $left (call $rt.pop_int))
+  (if (i64.eqz (local.get $right))
+    (then
+      (call $rt.push_int (i64.const 0))
+      (return)))
+  ;; Unlike i64.div_s, this doesn't trap for the smallest Int and -1. It gives 0.
+  (call $rt.push_int (i64.rem_s (local.get $left) (local.get $right))))
+
+(func $rt.lt_int
+  (local $right i64)
+  (local.set $right (call $rt.pop_int))
+  (call $rt.push_bool (i64.lt_s (call $rt.pop_int) (local.get $right))))
+
+(func $rt.lt_eq_int
+  (local $right i64)
+  (local.set $right (call $rt.pop_int))
+  (call $rt.push_bool (i64.le_s (call $rt.pop_int) (local.get $right))))
+
+(func $rt.gt_int
+  (local $right i64)
+  (local.set $right (call $rt.pop_int))
+  (call $rt.push_bool (i64.gt_s (call $rt.pop_int) (local.get $right))))
+
+(func $rt.gt_eq_int
+  (local $right i64)
+  (local.set $right (call $rt.pop_int))
+  (call $rt.push_bool (i64.ge_s (call $rt.pop_int) (local.get $right))))
+
+;; Removes the newest value, which must be an Int, and returns it. Like in $rt.pop_bool, the
+;; tag isn't checked, and there is nothing to release.
+(func $rt.pop_int (result i64)
+  (local $data i64)
+  (call $rt.stack_pop (global.get $rt.program_stack))
+  (local.set $data)
+  ;; The tag.
+  (drop)
+  (local.get $data))
+
+;; Pushes an Int. Like $rt.push, it doesn't check that there is room.
+(func $rt.push_int (param $number i64)
+  (call $rt.push (global.get $rt.tag_int) (local.get $number)))
+
+;; Pushes a Bool, from 1 for True and 0 for False. It doesn't check that there is room.
+(func $rt.push_bool (param $value i32)
+  (call $rt.push (global.get $rt.tag_bool) (i64.extend_i32_u (local.get $value))))
+
+;; ---------------------------------------------------------------------------------------
 ;; Echo
 ;; ---------------------------------------------------------------------------------------
 ;;

@@ -47,6 +47,7 @@ mod literals;
 mod nil;
 mod objects;
 mod opaque_types;
+mod operator_values;
 mod operators;
 mod panics;
 mod pipelines;
