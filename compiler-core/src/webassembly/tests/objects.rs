@@ -101,12 +101,37 @@ impl Objects {
     /// it is one of the objects that must exist.
     pub fn add_created_string(&mut self, string: Value) -> String {
         assert_eq!(string.0, tag(WasmValueType::String));
-        assert_eq!(self.count(string), 1);
         let address = string.1 as u32;
         let length = self.heap.word(address + 4);
-        let existing = self.sizes.insert(address, 8 + length);
-        assert_eq!(existing, None, "there already is an object at {address}");
+        self.add_created(string, 8 + length);
         String::from_utf8(self.bytes(address + 8, length).to_vec()).expect("the text is UTF-8")
+    }
+
+    /// The element and the next cell, or `[]`, of a list cell that the runtime created. It must
+    /// have a count of 1. From now on, it is one of the objects that must exist.
+    pub fn add_created_cell(&mut self, list: Value) -> (Value, Value) {
+        assert_eq!(list.0, tag(WasmValueType::List));
+        assert_ne!(list, empty_list());
+        self.add_created(list, 24);
+        let address = list.1 as u32;
+        let next = self.heap.word(address + 4);
+        (self.slot(address + 8), (tag(WasmValueType::List), next.into()))
+    }
+
+    /// Adds an object of this size to those that must exist.
+    fn add_created(&mut self, object: Value, size: u32) {
+        assert_eq!(self.count(object), 1);
+        let address = object.1 as u32;
+        let existing = self.sizes.insert(address, size);
+        assert_eq!(existing, None, "there already is an object at {address}");
+    }
+
+    /// The value in the slot at this address, on a stack or in an object.
+    pub fn slot(&self, address: u32) -> Value {
+        let [tag, unused, low, high] =
+            [0, 4, 8, 12].map(|offset| self.heap.word(address + offset));
+        assert_eq!(unused, 0, "the 4 bytes after the tag at {address}");
+        (tag, u64::from(high) << 32 | u64::from(low))
     }
 
     pub fn bit_array(&mut self, bytes: &[u8]) -> Value {

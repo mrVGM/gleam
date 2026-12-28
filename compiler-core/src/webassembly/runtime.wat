@@ -1176,6 +1176,113 @@
   (call $rt.push_string (local.get $result)))
 
 ;; ---------------------------------------------------------------------------------------
+;; Lists, tuples and records
+;; ---------------------------------------------------------------------------------------
+;;
+;; These helpers create the objects for lists, and read parts of them. They take their operands
+;; off the program stack and push one result.
+;;
+;; Creating moves the values into the new object, so no count changes. The object has a count
+;; of 1, for its slot on the stack.
+;;
+;; Reading copies a part out of an object and releases the object. When the object is in a
+;; variable, the slot on the stack is only a copy, and the variable keeps its own reference.
+;; Otherwise it can be the last reference, and the object is freed with all its other parts.
+;;
+;; Like $rt.push, they don't check that there is room for the result. It fits, because each
+;; one takes at least one value.
+;;
+;; The compiler only reads a part after checking that it exists. So everything else is a bug
+;; in the compiler, and traps.
+
+;; Creates a list from $count elements and the list after them, its tail. The tail is the
+;; newest value, and the last element is right below it. With a $count of 0, the result is the
+;; tail.
+(func $rt.create_list (param $count i32)
+  (local $list i32)
+  (local $cell i32)
+  (local $tag i32)
+  (local $data i64)
+  ;; The reference to the tail moves into the last new cell.
+  (local.set $list (call $rt.pop_object (global.get $rt.tag_list)))
+  ;; From the last to the first element, each one gets a cell in front of the list so far.
+  (loop $next
+    (if (local.get $count)
+      (then
+        (call $rt.stack_pop (global.get $rt.program_stack))
+        (local.set $data)
+        (local.set $tag)
+        (local.set $cell (call $rt.alloc (i32.const 24)))
+        (i32.store (local.get $cell) (i32.const 1))
+        (i32.store offset=4 (local.get $cell) (local.get $list))
+        ;; As 64 bits, the tag also sets the 4 bytes after it to 0.
+        (i64.store offset=8 (local.get $cell) (i64.extend_i32_u (local.get $tag)))
+        (i64.store offset=16 (local.get $cell) (local.get $data))
+        (local.set $list (local.get $cell))
+        (local.set $count (i32.sub (local.get $count) (i32.const 1)))
+        (br $next))))
+  (call $rt.push (global.get $rt.tag_list) (i64.extend_i32_u (local.get $list))))
+
+;; Replaces the newest value, a list, with a Bool: whether it is empty.
+(func $rt.list_is_empty
+  (local $list i32)
+  (local.set $list (call $rt.pop_object (global.get $rt.tag_list)))
+  (call $rt.release (global.get $rt.tag_list) (i64.extend_i32_u (local.get $list)))
+  ;; This only looks at the address, so the list can be freed already.
+  (call $rt.push_bool (i32.eqz (local.get $list))))
+
+;; Replaces the newest value, a list, with its first element. Traps when the list is empty.
+(func $rt.list_first
+  (local $list i32)
+  (local.set $list (call $rt.pop_object (global.get $rt.tag_list)))
+  (if (i32.eqz (local.get $list))
+    (then (unreachable)))
+  (call $rt.replace_with_part
+    (global.get $rt.tag_list)
+    (local.get $list)
+    (i32.load offset=8 (local.get $list))
+    (i64.load offset=16 (local.get $list))))
+
+;; Replaces the newest value, a list, with the list after its first element. Traps when the
+;; list is empty.
+(func $rt.list_rest
+  (local $list i32)
+  (local.set $list (call $rt.pop_object (global.get $rt.tag_list)))
+  (if (i32.eqz (local.get $list))
+    (then (unreachable)))
+  (call $rt.replace_with_part
+    (global.get $rt.tag_list)
+    (local.get $list)
+    (global.get $rt.tag_list)
+    ;; The address of the next cell has only 4 bytes.
+    (i64.load32_u offset=4 (local.get $list))))
+
+;; Removes the newest value, which must have the tag $expected, and returns the address of its
+;; object, or 0 for the empty list. Any other tag traps. The reference moves to the caller.
+(func $rt.pop_object (param $expected i32) (result i32)
+  (local $tag i32)
+  (local $data i64)
+  (call $rt.stack_pop (global.get $rt.program_stack))
+  (local.set $data)
+  (local.set $tag)
+  (if (i32.ne (local.get $tag) (local.get $expected))
+    (then (unreachable)))
+  (i32.wrap_i64 (local.get $data)))
+
+;; Finishes reading a part of an object that was taken off the program stack: pushes a copy of
+;; the part and releases the object. The caller has already loaded the tag and the data of the
+;; part.
+(func $rt.replace_with_part
+  (param $object_tag i32) (param $object i32) (param $tag i32) (param $data i64)
+  ;; The part must be retained first. If this is the last reference to the object, releasing it
+  ;; also releases its parts, and would free this one.
+  (call $rt.retain (local.get $tag) (local.get $data))
+  (call $rt.release
+    (local.get $object_tag)
+    (i64.extend_i32_u (local.get $object)))
+  (call $rt.push (local.get $tag) (local.get $data)))
+
+;; ---------------------------------------------------------------------------------------
 ;; Echo
 ;; ---------------------------------------------------------------------------------------
 ;;

@@ -91,18 +91,9 @@ impl ProgramStack {
 
     /// Everything on the stack, from the oldest to the newest value.
     pub fn values(&self) -> Vec<Value> {
-        let heap = &self.objects.heap;
-        let items = heap.word(self.objects.program_stack);
+        let items = self.objects.heap.word(self.objects.program_stack);
         let (length, _) = self.size();
-        (0..length)
-            .map(|index| {
-                let slot = items + index * 16;
-                let [tag, unused, low, high] =
-                    [0, 4, 8, 12].map(|offset| heap.word(slot + offset));
-                assert_eq!(unused, 0, "the 4 bytes after the tag of item {index}");
-                (tag, u64::from(high) << 32 | u64::from(low))
-            })
-            .collect()
+        (0..length).map(|index| self.objects.slot(items + index * 16)).collect()
     }
 
     /// The length and the capacity.
