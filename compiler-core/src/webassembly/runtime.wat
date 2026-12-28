@@ -1045,6 +1045,38 @@
         (br $next))))
   (i32.const 0))
 
+;; Joins two Strings. It always copies both texts to a new object, also when one of them is
+;; empty.
+(func $rt.concatenate
+  (local $left i32)
+  (local $left_length i32)
+  (local $right i32)
+  (local $right_length i32)
+  (local $result i32)
+  (local.set $right (call $rt.pop_string))
+  (local.set $left (call $rt.pop_string))
+  (local.set $left_length (i32.load offset=4 (local.get $left)))
+  (local.set $right_length (i32.load offset=4 (local.get $right)))
+  ;; Each length is at most 0x7fffffec, the limit of $rt.create_string. So the sum is at most
+  ;; 0xffffffd8 and can't wrap, and $rt.create_string traps if it is above the limit.
+  (local.set $result
+    (call $rt.create_string
+      (i32.add (local.get $left_length) (local.get $right_length))))
+  (memory.copy
+    (i32.add (local.get $result) (i32.const 8))
+    (i32.add (local.get $left) (i32.const 8))
+    (local.get $left_length))
+  (memory.copy
+    (i32.add
+      (i32.add (local.get $result) (i32.const 8))
+      (local.get $left_length))
+    (i32.add (local.get $right) (i32.const 8))
+    (local.get $right_length))
+  ;; Only after copying, because this can free them.
+  (call $rt.release_string (local.get $left))
+  (call $rt.release_string (local.get $right))
+  (call $rt.push_string (local.get $result)))
+
 ;; Removes the newest value, which must be an Int, and returns it. Like in $rt.pop_bool, the
 ;; tag isn't checked, and there is nothing to release.
 (func $rt.pop_int (result i64)
@@ -1058,6 +1090,29 @@
 ;; Pushes an Int. Like $rt.push, it doesn't check that there is room.
 (func $rt.push_int (param $number i64)
   (call $rt.push (global.get $rt.tag_int) (local.get $number)))
+
+;; Removes the newest value, which must be a String, and returns the address of its object.
+;; The tag isn't checked. The reference moves to the caller, who has to release it.
+(func $rt.pop_string (result i32)
+  (local $data i64)
+  (call $rt.stack_pop (global.get $rt.program_stack))
+  (local.set $data)
+  ;; The tag.
+  (drop)
+  (i32.wrap_i64 (local.get $data)))
+
+;; Pushes a String object without retaining it, so the reference of the caller moves to the
+;; stack. It doesn't check that there is room.
+(func $rt.push_string (param $string i32)
+  (call $rt.push
+    (global.get $rt.tag_string)
+    (i64.extend_i32_u (local.get $string))))
+
+;; Removes a reference to a String object, and frees it if that was the last one.
+(func $rt.release_string (param $string i32)
+  (call $rt.release
+    (global.get $rt.tag_string)
+    (i64.extend_i32_u (local.get $string))))
 
 ;; Pushes a Bool, from 1 for True and 0 for False. It doesn't check that there is room.
 (func $rt.push_bool (param $value i32)

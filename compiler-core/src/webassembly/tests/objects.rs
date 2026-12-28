@@ -97,6 +97,18 @@ impl Objects {
         self.object(WasmValueType::String, &[1, length], text.as_bytes())
     }
 
+    /// The text of a String that the runtime created. It must have a count of 1. From now on,
+    /// it is one of the objects that must exist.
+    pub fn add_created_string(&mut self, string: Value) -> String {
+        assert_eq!(string.0, tag(WasmValueType::String));
+        assert_eq!(self.count(string), 1);
+        let address = string.1 as u32;
+        let length = self.heap.word(address + 4);
+        let existing = self.sizes.insert(address, 8 + length);
+        assert_eq!(existing, None, "there already is an object at {address}");
+        String::from_utf8(self.bytes(address + 8, length).to_vec()).expect("the text is UTF-8")
+    }
+
     pub fn bit_array(&mut self, bytes: &[u8]) -> Value {
         let bits = bytes.len() as u32 * 8;
         self.object(WasmValueType::BitArray, &[1, bits], bytes)

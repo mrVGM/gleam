@@ -59,6 +59,7 @@ mod reference_counting;
 mod run;
 mod stack;
 mod string_patterns;
+mod string_values;
 mod tail_calls;
 mod tuples;
 mod use_;
