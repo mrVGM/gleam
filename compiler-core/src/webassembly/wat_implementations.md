@@ -199,7 +199,10 @@ The pointer to the next cell of a list counts too.
   4. go on with step 2 until the stack is empty
 - For a list cell, the next cell is pushed first and the element after it. The element is
   then popped first and fully released before the next cell, so the stack stays small for
-  long lists too.
+  long lists too. Fields and captures are pushed from the last to the first, so that
+  records that form a list, such as `Cons(first, rest)`, are as cheap.
+- The count is signed. Retaining or releasing an object whose count isn't positive traps,
+  and so does going beyond 0x7fffffff, which 4 GiB of memory can't reach.
 - Panics release nothing, because the program ends there.
 
 The costs, accepted for the first version: every value goes through memory, so arithmetic
@@ -289,7 +292,9 @@ the compiler stops with a clear message instead of writing broken WAT.
   that it is the same after `main` as after the inits, except for programs that panic. The
   blocks of the runtime's own stacks count too, so these are created before the inits end.
 - **Double frees:** in tests, freed objects get a marker as their count and their memory
-  isn't reused. Retaining or releasing one traps. They don't count as live blocks.
+  isn't reused. Retaining or releasing one traps. They don't count as live blocks. Tests
+  switch this on with the global `$rt.keep_freed`, which programs don't export. The marker
+  is a count of -1.
 - **Stack and memory:** a tail-recursive loop of a million steps that allocates, and
   freeing a list of a million elements.
 - Every tour sample already in `tests/` gets an `assert_run!`, as far as its features are
