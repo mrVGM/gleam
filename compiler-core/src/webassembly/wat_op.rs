@@ -62,6 +62,16 @@ pub enum WatOp {
     /// Replaces the newest value, a String that is at least this long, with what follows its
     /// first `length` bytes.
     StringAfterPrefix { length: usize },
+    /// Replaces the newest values, which are this many elements and then the list after them,
+    /// with a list of all of them.
+    CreateList { elements: u32 },
+    /// Replaces the newest value, a list, with a Bool: whether it is empty.
+    ListIsEmpty,
+    /// Replaces the newest value, a list that isn't empty, with its first element.
+    ListFirst,
+    /// Replaces the newest value, a list that isn't empty, with the list after its first
+    /// element.
+    ListRest,
     /// Prints the newest value, and leaves it where it is.
     Echo,
     /// Traps.
@@ -74,6 +84,7 @@ pub enum WatConstant {
     Nil,
     Int(i64),
     Bool(bool),
+    EmptyList,
 }
 
 impl WatConstant {
@@ -82,6 +93,7 @@ impl WatConstant {
             WatConstant::Nil => (WasmValueType::Nil, 0),
             WatConstant::Int(number) => (WasmValueType::Int, number),
             WatConstant::Bool(value) => (WasmValueType::Bool, value.into()),
+            WatConstant::EmptyList => (WasmValueType::List, 0),
         };
         (tag(value_type), data)
     }
@@ -225,6 +237,12 @@ impl Display for WatFunction {
                 Pending::Op(WatOp::StringAfterPrefix { length }) => {
                     writeln!(f, "(call $rt.string_after_prefix (i32.const {length}))")?;
                 }
+                Pending::Op(WatOp::CreateList { elements }) => {
+                    writeln!(f, "(call $rt.create_list (i32.const {elements}))")?;
+                }
+                Pending::Op(WatOp::ListIsEmpty) => writeln!(f, "(call $rt.list_is_empty)")?,
+                Pending::Op(WatOp::ListFirst) => writeln!(f, "(call $rt.list_first)")?,
+                Pending::Op(WatOp::ListRest) => writeln!(f, "(call $rt.list_rest)")?,
                 Pending::Op(WatOp::Echo) => writeln!(f, "(call $rt.echo)")?,
                 Pending::Op(WatOp::Unreachable) => writeln!(f, "(unreachable)")?,
                 Pending::Open(line) => {

@@ -1,10 +1,9 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // https://tour.gleam.run/flow-control/guards/
 #[test]
 fn tour_guards() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   let numbers = [1, 2, 3, 4, 5]
   echo get_first_larger(numbers, 3)
@@ -18,8 +17,9 @@ fn get_first_larger(numbers: List(Int), limit: Int) -> Int {
     [] -> 0
   }
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "4\n0\n");
 }
 
 #[test]

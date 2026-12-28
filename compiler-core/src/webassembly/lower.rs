@@ -53,6 +53,13 @@ enum Step<'a> {
     StringStartsWith(&'a String),
     /// Adds the code that replaces the newest value, a String, with what follows this prefix.
     StringAfterPrefix(&'a String),
+    /// Adds the code that pushes an empty list, as the tail of a list that has none.
+    EmptyList,
+    /// Adds the code that puts this many elements in front of a list, after the code of the
+    /// elements and of that list.
+    CreateList { elements: u32 },
+    /// Adds this op, which replaces the newest value with something that it reads from it.
+    Read(WatOp),
     /// Adds the call, after the code of its arguments.
     Call {
         function: &'a WasmName,
@@ -175,6 +182,13 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                     // The runtime counts bytes, as `len` does.
                     self.code.push(WatOp::StringAfterPrefix { length: prefix.len() });
                 }
+                Step::EmptyList => self.push(WatConstant::EmptyList),
+                Step::CreateList { elements } => {
+                    self.code.push(WatOp::CreateList { elements });
+                    // One slot is left of those of the elements and the tail.
+                    self.height -= elements;
+                }
+                Step::Read(op) => self.code.push(op),
                 Step::Call { function, arguments, is_tail: false } => {
                     self.code.push(WatOp::Call(function.clone()));
                     // The result replaces the arguments. Without arguments it needs a new slot.
@@ -322,6 +336,24 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 return;
             }
 
+            WasmOp::AList { elements, tail } => {
+                // Without elements, only the tail is left.
+                if !elements.is_empty() {
+                    self.steps.push(Step::CreateList { elements: elements.len() as u32 });
+                }
+                self.steps.push(match tail {
+                    Some(tail) => Step::Lower(tail),
+                    None => Step::EmptyList,
+                });
+                // In reverse, so the first element runs first. All of them are on the stack
+                // before the list is made, because that starts with its end.
+                self.steps.extend(elements.iter().rev().map(Step::Lower));
+                return;
+            }
+            WasmOp::AListIsEmpty(list) => return self.add_read_steps(list, WatOp::ListIsEmpty),
+            WasmOp::AListFirst(list) => return self.add_read_steps(list, WatOp::ListFirst),
+            WasmOp::AListRest(list) => return self.add_read_steps(list, WatOp::ListRest),
+
             WasmOp::LocalGet(local) => {
                 self.code.push(WatOp::PushCopy { offset: self.slot(local) });
                 return self.raise_height();
@@ -362,10 +394,6 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 return;
             }
             WasmOp::AFloat(_) => "floats",
-            WasmOp::AList { .. }
-            | WasmOp::AListIsEmpty(_)
-            | WasmOp::AListFirst(_)
-            | WasmOp::AListRest(_) => "lists",
             WasmOp::ATuple(_) | WasmOp::ATupleGet { .. } => "tuples",
             WasmOp::ARecord { .. }
             | WasmOp::ARecordIsVariant { .. }
@@ -383,6 +411,12 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
             }
         };
         not_implemented(missing_feature, self.name)
+    }
+
+    /// Adds the steps for an op that replaces the value with something that it reads from it.
+    fn add_read_steps(&mut self, value: &'a WasmOp, op: WatOp) {
+        self.steps.push(Step::Read(op));
+        self.steps.push(Step::Lower(value));
     }
 
     fn push(&mut self, constant: WatConstant) {

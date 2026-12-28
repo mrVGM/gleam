@@ -1,10 +1,11 @@
-use crate::webassembly::tests::assert_wasm;
+use wasmtime::Trap;
+
+use crate::webassembly::tests::{Run, assert_wasm, run_gleam};
 
 // https://tour.gleam.run/advanced-features/let-assert/
 #[test]
 fn tour_let_assert() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   let a = unsafely_get_first_element([123])
   echo a
@@ -19,8 +20,11 @@ pub fn unsafely_get_first_element(items: List(a)) -> a {
   let assert [first, ..] = items as "List should not be empty"
   first
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    let run = run_gleam(src);
+    let trap = Some(Trap::UnreachableCodeReached);
+    assert_eq!(run, Run { output: "123\n".into(), trap });
 }
 
 #[test]

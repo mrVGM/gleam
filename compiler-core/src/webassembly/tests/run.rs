@@ -681,6 +681,9 @@ fn panics() {
         ("echo case echo 1 { 1 -> panic _ -> todo } echo 2", "1\n"),
         ("let x = echo 1 echo x + case x { 1 -> panic _ -> 2 }", "1\n"),
         ("echo { echo True } && panic", "True\n"),
+        // In a list.
+        ("[echo 1, panic, echo 2]", "1\n"),
+        ("[echo 1, ..panic]", "1\n"),
         // In an argument and in a called function.
         ("add(echo 1, panic, echo 2)", "1\n"),
         ("print_and_panic() echo 2", "1\n"),
@@ -688,6 +691,8 @@ fn panics() {
         ("assert 1 + 1 == 2 echo 1 assert 1 == 2 echo 2", "1\n"),
         ("let assert 5 as x = 2 + 3 echo x let assert 6 = x echo 7", "5\n"),
         ("echo 1 let assert \"b\" <> r = \"ab\" echo r", "1\n"),
+        ("let assert [a] = [echo 1, echo 2] echo a", "1\n2\n"),
+        ("let assert [_, ..] = [] echo 1", ""),
     ] {
         let run = run_gleam(&format!(
             "
@@ -825,6 +830,111 @@ fn f(x) {
 ",
     );
     assert_eq!(run, Run { output: String::new(), trap: Some(Trap::StackOverflow) });
+}
+
+/// The lists share cells, and are read while something else still uses them and when nothing
+/// does. Two that nothing uses are dropped, and the last one is the result of `main`.
+#[test]
+fn lists() {
+    assert_run!(
+        r#"
+pub fn main() {
+  let a = "x" <> "y"
+  let one = [a]
+  let two = ["1", a, ..one]
+  let three = ["2", ..one]
+  echo join(two, "")
+  echo join(three, "")
+  echo join(one, "")
+  echo join([], "empty")
+  echo join(reverse(two, []), "")
+  echo join(append(two, three), "")
+  echo describe([])
+  echo describe([[]])
+  echo describe([[], []])
+  echo describe([["a", "b"], ["c"]])
+  echo describe([["a"], [], []])
+  echo describe([["z", ..one]])
+  let assert [first, _, ..rest] = two
+  echo first
+  echo join(rest, "")
+  let assert [] = []
+  let _ = [a, "unused"]
+  [a, "dropped"]
+  [a, ..two]
+}
+
+fn join(list: List(String), text: String) -> String {
+  case list {
+    [] -> text
+    [first, ..rest] -> join(rest, text <> first)
+  }
+}
+
+fn reverse(list, reversed) {
+  case list {
+    [] -> reversed
+    [first, ..rest] -> reverse(rest, [first, ..reversed])
+  }
+}
+
+fn append(a, b) {
+  case a {
+    [] -> b
+    [first, ..rest] -> [first, ..append(rest, b)]
+  }
+}
+
+fn describe(lists: List(List(String))) -> String {
+  case lists {
+    [] -> "none"
+    [[]] -> "one empty"
+    [[], ..] -> "first empty"
+    [["a", second], ..rest] -> second <> describe(rest)
+    [[x, y] as inner, ..] if x == "z" -> y <> join(inner, "")
+    [[first, ..], [], ..] -> first <> " then empty"
+    [[first, ..], ..] -> first <> " first"
+  }
+}
+"#,
+        r#""1xyxy"
+"2xy"
+"xy"
+"empty"
+"xyxy1"
+"1xyxy2xy"
+"none"
+"one empty"
+"first empty"
+"bc first"
+"a then empty"
+"xyzxy"
+"1"
+"xy"
+"#
+    );
+}
+
+/// The whole list is freed at once, at the end of `main`.
+#[test]
+fn list_with_a_million_elements() {
+    assert_run!(
+        "
+pub fn main() {
+  let list = build(1_000_000, [])
+  let assert [first, second, ..] = list
+  echo first + second
+}
+
+fn build(n, list) {
+  case n {
+    0 -> list
+    _ -> build(n - 1, [n, ..list])
+  }
+}
+",
+        "3\n"
+    );
 }
 
 #[test]

@@ -1,0 +1,49 @@
+---
+source: compiler-core/src/webassembly/tests/lower.rs
+expression: "compile_wat(\"\npub fn main() {\n  sum([1, ..[]], 0)\n}\n\nfn sum(list, total) {\n  case list {\n    [] -> total\n    [first, ..rest] -> sum(rest, total + first)\n  }\n}\n\nfn empty() {\n  []\n}\n\")"
+---
+(func $init_my/mod
+)
+
+(func $fn_my/mod.sum
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 2) (i32.const 7)))
+ (call $rt.push_copy (local.get $start) (i32.const 0))
+ (call $rt.list_is_empty)
+ (if (call $rt.pop_bool)
+  (then
+   (call $rt.push_copy (local.get $start) (i32.const 1))
+  )
+  (else
+   (call $rt.push_copy (local.get $start) (i32.const 0))
+   (call $rt.list_first)
+   (call $rt.push_copy (local.get $start) (i32.const 0))
+   (call $rt.list_rest)
+   (call $rt.push_copy (local.get $start) (i32.const 2))
+   (call $rt.push_copy (local.get $start) (i32.const 3))
+   (call $rt.push_copy (local.get $start) (i32.const 5))
+   (call $rt.push_copy (local.get $start) (i32.const 1))
+   (call $rt.push_copy (local.get $start) (i32.const 4))
+   (call $rt.add_int)
+   (call $rt.release_below (local.get $start) (i32.const 0) (i32.const 2))
+   (return_call $fn_my/mod.sum)
+  )
+ )
+ (call $rt.release_below (local.get $start) (i32.const 0) (i32.const 1))
+)
+
+(func $fn_my/mod.main
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 0) (i32.const 2)))
+ (call $rt.push (i32.const 1) (i64.const 1))
+ (call $rt.push (i32.const 6) (i64.const 0))
+ (call $rt.create_list (i32.const 1))
+ (call $rt.push (i32.const 1) (i64.const 0))
+ (return_call $fn_my/mod.sum)
+)
+
+(func $fn_my/mod.empty
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 0) (i32.const 1)))
+ (call $rt.push (i32.const 6) (i64.const 0))
+)

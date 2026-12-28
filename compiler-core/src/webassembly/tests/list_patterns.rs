@@ -1,10 +1,9 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // https://tour.gleam.run/flow-control/list-recursion/
 #[test]
 fn tour_list_recursion() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   let sum = sum_list([18, 56, 35, 85, 91], 0)
   echo sum
@@ -16,8 +15,9 @@ fn sum_list(list: List(Int), total: Int) -> Int {
     [] -> total
   }
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "285\n");
 }
 
 // Simplified from https://tour.gleam.run/flow-control/list-patterns/

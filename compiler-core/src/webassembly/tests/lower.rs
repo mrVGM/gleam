@@ -47,6 +47,10 @@ fn after_prefix(string: WasmOp) -> WasmOp {
     WasmOp::AStringAfterPrefix { string: Box::new(string), prefix: "a".into() }
 }
 
+fn list(elements: Vec<WasmOp>, tail: Option<WasmOp>) -> WasmOp {
+    WasmOp::AList { elements, tail: tail.map(Box::new) }
+}
+
 fn variable(name: &str, shadowed: usize) -> WasmLocal {
     WasmLocal::Variable { name: name.into(), shadowed }
 }
@@ -109,10 +113,10 @@ pub fn ignore_arguments(_, _name: Int) {
 
 #[test]
 #[should_panic(
-    expected = "the WebAssembly target doesn't support lists yet, which my/mod.main needs"
+    expected = "the WebAssembly target doesn't support bit arrays yet, which my/mod.main needs"
 )]
 fn feature_that_is_not_implemented() {
-    let _ = compile_wat("pub fn main() { echo [1] }");
+    let _ = compile_wat("pub fn main() { echo <<1>> }");
 }
 
 #[test]
@@ -471,6 +475,11 @@ fn code_after_an_op_that_never_returns() {
         (bin_op(ABinOpKind::SubInt, WasmOp::Trap, unset()), 1),
         (starts_with(WasmOp::Trap), 1),
         (after_prefix(WasmOp::Trap), 1),
+        (list(vec![WasmOp::AInt(1), WasmOp::Trap, unset()], None), 2),
+        (list(vec![WasmOp::AInt(1)], Some(WasmOp::Trap)), 2),
+        (WasmOp::AListIsEmpty(Box::new(WasmOp::Trap)), 1),
+        (WasmOp::AListFirst(Box::new(WasmOp::Trap)), 1),
+        (WasmOp::AListRest(Box::new(WasmOp::Trap)), 1),
         (echo(WasmOp::Trap), 1),
         (block(vec![WasmOp::Trap, unset()]), 1),
         (set(variable("b", 0), WasmOp::Trap), 1),
@@ -625,6 +634,48 @@ fn deeply_nested_calls() {
     let function = lower_main(op);
     assert_eq!(function.body.len(), 10_001);
     assert_eq!(function.space, 1);
+}
+
+/// The first list has a tail that is an empty list, which looks the same as no tail.
+#[test]
+fn lists() {
+    insta::assert_snapshot!(compile_wat(
+        "
+pub fn main() {
+  sum([1, ..[]], 0)
+}
+
+fn sum(list, total) {
+  case list {
+    [] -> total
+    [first, ..rest] -> sum(rest, total + first)
+  }
+}
+
+fn empty() {
+  []
+}
+"
+    ));
+}
+
+/// The list in each list is its only element.
+#[test]
+fn deeply_nested_lists() {
+    let op = (0..10_000).fold(WasmOp::ANil, |element, _| list(vec![element], None));
+    let function = lower_main(op);
+    // Each level pushes its tail and creates a list.
+    assert_eq!(function.body.len(), 20_001);
+    assert_eq!(function.space, 2);
+}
+
+/// Each list is the tail of the one around it, so all elements are on the stack at the same time.
+#[test]
+fn deeply_nested_tails() {
+    let op = (0..10_000).fold(WasmOp::ANil, |tail, _| list(vec![WasmOp::ANil], Some(tail)));
+    let function = lower_main(op);
+    assert_eq!(function.body.len(), 20_001);
+    assert_eq!(function.space, 10_001);
 }
 
 /// `run_code` only gives `main` exactly the space that it reserves. This does it for a function
