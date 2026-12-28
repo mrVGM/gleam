@@ -26,8 +26,7 @@ fn new_function() {
 // `io.println` is replaced with a function of the module.
 #[test]
 fn tour_nil() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 const nothing = Nil
 
 pub fn main() {
@@ -43,6 +42,7 @@ pub fn main() {
 fn ignore(_message: String) -> Nil {
   Nil
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "Nil\nTrue\n");
 }

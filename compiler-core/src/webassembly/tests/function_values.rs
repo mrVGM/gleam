@@ -46,8 +46,7 @@ fn negate(x: Int) -> Int {
 
 #[test]
 fn calling_the_result_of_an_expression() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 const default = increment
 
 pub fn main() {
@@ -61,6 +60,7 @@ fn choose() -> fn(Int) -> Int {
 fn increment(x: Int) -> Int {
   x + 1
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "");
 }

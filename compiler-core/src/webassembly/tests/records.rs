@@ -97,8 +97,7 @@ pub fn main() {
 // https://tour.gleam.run/data-types/generic-custom-types/
 #[test]
 fn tour_generic_custom_types() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub type Option(inner) {
   Some(inner)
   None
@@ -109,7 +108,11 @@ pub const name: Option(String) = Some("Annah")
 
 // An option of int
 pub const level: Option(Int) = Some(10)
-"#
+"#;
+    assert_wasm!(src);
+    assert_run!(
+        &format!("{src}\npub fn main() {{ echo name echo level == Some(10) }}"),
+        "Internal Record\nTrue\n"
     );
 }
 
@@ -182,8 +185,7 @@ fn buy_pastry(money: Int, luck: Int) -> Result(Int, PurchaseError) {
 
 #[test]
 fn constructors_as_functions() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub type Pair {
   Pair(first: Int, second: String)
 }
@@ -194,8 +196,9 @@ pub fn main() {
   let f = Pair
   #(f(1, "a"), make(2, "b"), 3 |> Pair("c"))
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "");
 }
 
 #[test]

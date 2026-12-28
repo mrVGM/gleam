@@ -1,4 +1,4 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // https://tour.gleam.run/basics/constants/
 #[test]
@@ -39,8 +39,7 @@ pub const enabled = True
 
 #[test]
 fn variable_shadowing_a_constant() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 const x = 1
 
 pub fn main() {
@@ -48,6 +47,7 @@ pub fn main() {
   let x = 2
   x + y
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "");
 }

@@ -1742,6 +1742,61 @@ fn decrement(x: Int) {
     );
 }
 
+/// All elements are on the stack before the list is made, so the function of the constant needs
+/// much more than the 16 slots of a new stack.
+#[test]
+fn constant_with_many_elements() {
+    let items: Vec<_> = (1..=10_000).map(|n| n.to_string()).collect();
+    let items = items.join(", ");
+    assert_run!(
+        &format!(
+            "
+const list = [{items}]
+
+pub fn main() {{
+  echo check(list, 1)
+}}
+
+fn check(list, next) {{
+  case list {{
+    [] -> next
+    [first, ..rest] if first == next -> check(rest, next + 1)
+    _ -> -1
+  }}
+}}
+"
+        ),
+        "10001\n"
+    );
+}
+
+/// Each constant uses the one after it in the source, so the init sets the
+/// last one first.
+#[test]
+fn many_constants() {
+    let constants: String =
+        (0..200).map(|n| format!("const c{n} = [{n}, ..c{}]\n", n + 1)).collect();
+    assert_run!(
+        &format!(
+            "
+{constants}const c200 = []
+
+pub fn main() {{
+  echo sum(c0, 0)
+}}
+
+fn sum(list, total) {{
+  case list {{
+    [] -> total
+    [first, ..rest] -> sum(rest, total + first)
+  }}
+}}
+"
+        ),
+        "19900\n"
+    );
+}
+
 #[test]
 #[should_panic(expected = "live blocks after main")]
 fn finds_a_leak() {
