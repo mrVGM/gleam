@@ -18,20 +18,36 @@ use crate::webassembly::{
 /// Panics when something in them isn't implemented yet, also in a function that nothing
 /// calls. Only code after an op that never returns can contain anything.
 pub fn lower_module(name: &str, ops: &[WasmOp]) -> WatModule {
-    let mut strings = IndexSet::new();
-    let functions = ops.iter().map(|op| lower_function(op, &mut strings)).collect();
+    let mut fixed_objects = FixedObjects::default();
+    let functions = ops.iter().map(|op| lower_function(op, &mut fixed_objects)).collect();
+    let FixedObjects { strings } = fixed_objects;
     WatModule { name: name.into(), strings, functions }
 }
 
-/// Adds the string literals of the function to those of the module. Panics when something in
+/// What the functions of a module need from its init, as in `WatModule`.
+#[derive(Default)]
+struct FixedObjects {
+    strings: IndexSet<String>,
+}
+
+impl FixedObjects {
+    /// The index of the string literal with this text, which is added if the module doesn't have
+    /// it yet.
+    fn string(&mut self, text: &str) -> usize {
+        let (index, _) = self.strings.insert_full(text.into());
+        index
+    }
+}
+
+/// Adds the fixed objects of the function to those of the module. Panics when something in
 /// the function isn't implemented yet.
-fn lower_function(op: &WasmOp, strings: &mut IndexSet<String>) -> WatFunction {
+fn lower_function(op: &WasmOp, fixed_objects: &mut FixedObjects) -> WatFunction {
     match op {
         WasmOp::Function { name, arguments, return_type: _, body } => {
             let WasmOp::Block { id: _, ops } = body.as_ref() else {
                 unreachable!("the body of a function is a block")
             };
-            FunctionLowering::new(name, arguments, strings).lower(ops)
+            FunctionLowering::new(name, arguments, fixed_objects).lower(ops)
         }
         WasmOp::Constant { name, .. } => not_implemented("constants", name),
         _ => unreachable!("a module has only constants and functions"),
@@ -100,8 +116,8 @@ struct FunctionLowering<'a, 'module> {
     name: &'a WasmName,
     /// All of them, including the unnamed ones. The slot of each is its position.
     arguments: &'a [WasmFunctionArg],
-    /// The string literals of the module so far.
-    strings: &'module mut IndexSet<String>,
+    /// Those of the module so far.
+    fixed_objects: &'module mut FixedObjects,
     /// How many slots there are above the start index, at this point of the code.
     height: u32,
     /// Whether the code can get to this point. It can't after an op that never returns, and
@@ -130,13 +146,13 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
     fn new(
         name: &'a WasmName,
         arguments: &'a [WasmFunctionArg],
-        strings: &'module mut IndexSet<String>,
+        fixed_objects: &'module mut FixedObjects,
     ) -> Self {
         let height = arguments.len() as u32;
         Self {
             name,
             arguments,
-            strings,
+            fixed_objects,
             height,
             is_reachable: true,
             max_height: height,
@@ -177,7 +193,7 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 Step::StringStartsWith(prefix) => {
                     // Not in `lower_op`, so the module only gets the literal if the code of the
                     // string returns.
-                    let (prefix, _) = self.strings.insert_full(prefix.clone());
+                    let prefix = self.fixed_objects.string(prefix);
                     self.code.push(WatOp::StringStartsWith { prefix });
                 }
                 Step::StringAfterPrefix(prefix) => {
@@ -294,8 +310,7 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
             WasmOp::AInt(number) => return self.push(WatConstant::Int(*number)),
             WasmOp::ABool(value) => return self.push(WatConstant::Bool(*value)),
             WasmOp::AConstString(text) => {
-                // If the module already has this literal, this gives its index.
-                let (index, _) = self.strings.insert_full(text.clone());
+                let index = self.fixed_objects.string(text);
                 self.code.push(WatOp::PushString { index });
                 return self.raise_height();
             }
