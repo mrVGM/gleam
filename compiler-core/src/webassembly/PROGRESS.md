@@ -70,9 +70,11 @@ Decisions that are not in the design:
 
 Not decided yet:
 
-- What `panic` prints, `echo` of a list of printable Ints (the other targets print it as a
-  charlist), whether `echo` of a record has field labels, and whether `echo` of a bit array
-  with valid UTF-8 prints a string. The other targets differ for the last two.
+- How `echo` prints the content of nested values, which was put off: whether a list of
+  printable Ints is a charlist, as on the other targets, whether a record has field labels,
+  and whether a bit array with valid UTF-8 is a string. The other targets differ for the last
+  two. Printing the names of variants needs them as fixed strings. In a prototype, that made
+  the init of a module with 4,000 variants take 8 s more to compile, so measure it.
 - Equality of Floats, in stage 4: `0.0 == -0.0` is True on the JavaScript target, but
   comparing the bits gives False.
 - `$rt.echo` calls `gleam.print` several times for one `echo`, and twice for each escaped

@@ -40,8 +40,14 @@ Also decided:
 
 Decided for now, and may change later:
 
-- **Variants without fields** are one fixed object per module that uses them, created at
-  start, so using `None` doesn't allocate.
+- **Variants without fields** are fixed objects of each module that uses them, created at
+  start, so using `None` doesn't allocate. Without a name, an object holds only its variant
+  index, so a module needs one for each index and not for each variant.
+- **`echo` prints only a fixed text** for a list (`Internal List`), and in the same way
+  `Internal Record`, `Internal Tuple`, `Internal BitArray` and `Internal Function`. Printing
+  their content comes later. Until then the names of variants aren't stored, and the pointer
+  to the name is 0.
+- **Panics** print one line to stderr and then trap, such as `panic: Still working on it`.
 - **Equality** is one runtime function that compares contents, and functions by address.
 
 ## Design
@@ -223,6 +229,9 @@ greatest height minus the number of arguments.
 | `AListIsEmpty`, `AListFirst`, `AListRest` | the list, then `(call $rt.list_is_empty)`, `$rt.list_first` or `$rt.list_rest` |
 | `ATuple` | the fields in order, then `(call $rt.create_composite <tag> <variant> <count> <name>)`, with 0 as the variant and the name |
 | `ATupleGet` | the tuple, then `(call $rt.get_field <tag> <index>)` |
+| `ARecord` | the fields in order, then `$rt.create_composite`, as for a tuple, with the variant index. Without fields, only `(call $rt.push_object <tag> <record>)` with the fixed object, retained |
+| `ARecordIsVariant` | the record, then `(call $rt.is_variant <variant>)`, which consumes it |
+| `ARecordGet` | as `ATupleGet` |
 | anything else | the compiler stops with a clear message |
 
 A chain of `AIf` or of operands can be very long, so neither the lowering nor the printer
@@ -296,6 +305,9 @@ may contain an absolute address or table index:
 
 - **Strings** are passive `data` segments with unique names. Each literal is created
   once, at start, and kept in a global.
+- **Variants without fields** have a global each. They are created after the strings, through
+  the program stack, which has room for them in its first 16 slots. The same variant can have
+  a different object in each module, so equal addresses can only be a shortcut for equality.
 - **Function values** are passive `elem` segments. At start, a module grows the shared
   table and remembers where its part begins.
 - **Constants** are pairs of mutable globals, for the tag and the data, set at start in the existing order.
