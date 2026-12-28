@@ -1126,15 +1126,18 @@ fn constant_to_op(module: &EcoString, constant: &TypedModuleConstant) -> WasmOp 
     }
 }
 
-/// The `WasmOp` trees of the module, separated by blank lines: first every
-/// constant and then every function.
-pub fn module_to_string(module: &TypedModule) -> String {
+/// The `WasmOp` trees of the module: first every constant and then every function.
+pub fn module_to_ops(module: &TypedModule) -> Vec<WasmOp> {
     let constants = module.definitions.constants.iter().map(|constant| constant_to_op(&module.name, constant));
     let functions = module.definitions.functions.iter().map(|function| function_to_op(&module.name, function));
-    constants
-        .chain(functions)
+    constants.chain(functions).collect()
+}
+
+/// The text of the `WasmOp` trees of the module, separated by blank lines.
+pub fn module_to_string(module: &TypedModule) -> String {
+    module_to_ops(module)
+        .into_iter()
         .map(|op| op.to_doc().to_pretty_string(80))
         .collect::<Vec<_>>()
         .join("\n\n")
 }
-
