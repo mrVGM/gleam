@@ -140,7 +140,10 @@ parameters and locals.
   its value is the result, since nothing can read the variable any more.
 - **After an op that never returns**, the rest of the block is not compiled. It never runs,
   and can name variables that were never set, after a `let assert` whose pattern never
-  matches. These ops are panics, traps, tail calls, and any op that always runs one.
+  matches. These ops are panics, traps, tail calls, and any op that always runs one. So a
+  missing feature in that code doesn't stop the compiler.
+- **Deep recursion** that isn't a tail call uses the wasm stack, and traps when that is
+  full. With the defaults of wasmtime this happens at about 10,000 levels.
 - **Results.** A function releases all its slots and leaves its result at the start index.
   For the caller, a call replaces the arguments with one result.
 - **Tail calls** compute the new arguments first, because they may use the old ones:
@@ -210,7 +213,7 @@ greatest height minus the number of arguments.
 | `Function` | the body, and at its end `ReleaseBelow { offset: 0, count: 1 }`, only if the height is more than 1. The block that is the body has no end of its own, so everything is released once |
 | `Call` | the arguments in order, then `Call`. The height is then that before the arguments, plus 1 |
 | `Call` with `is_tail` | the arguments, `ReleaseBelow { offset: 0, count: arguments }` if there is anything below them, then `ReturnCall` |
-| `APanic`, `Trap` | `Unreachable`. The message isn't lowered in this stage, because it is a String |
+| `APanic`, `Trap` | `Unreachable`. The message isn't lowered in this stage, because it is a String. So it doesn't run either, and an `echo` in it prints nothing |
 | `AEcho` | the value, then `(call $rt.echo)`, a helper without parameters that prints the newest value and leaves it |
 | `ABinOp` | left, right, then `(call $rt.<kind>)`, such as `$rt.add_int`: a helper without parameters that replaces both operands with the result |
 | anything else | the compiler stops with a clear message |
@@ -330,7 +333,8 @@ Each stage is a few small commits, and all tests pass after each commit.
    - bit array expressions
 5. **Whole programs.** Support imports in the lowering, update `link.rs`, and switch
    `module_to_string` to WAT.
-6. **`gleam run --target wasm`** through wasmtime in `compiler-cli`.
+6. **`gleam run --target wasm`** through wasmtime in `compiler-cli`. It needs a larger wasm
+   stack than the default, for deep recursion. How large is still to be decided.
 
 ## Not included
 
@@ -359,7 +363,8 @@ the compiler stops with a clear message instead of writing broken WAT.
   switch this on with the global `$rt.keep_freed`, which programs don't export. The marker
   is a count of -1.
 - **Stack and memory:** a tail-recursive loop of a million steps that allocates, and
-  freeing a list of a million elements.
+  freeing a list of a million elements. In compiled programs both need the values of
+  stage 4. In stage 3 the loop only counts.
 - Every tour sample already in `tests/` gets an `assert_run!`, as far as its features are
   included.
 - After stage 6, `gleam run --target wasm` on a sample project with two modules.
