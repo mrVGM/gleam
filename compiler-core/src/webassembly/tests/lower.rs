@@ -397,9 +397,74 @@ pub fn main() {{
     );
 }
 
-/// Also when the branch never runs.
+/// The code after the op reads a variable that nothing sets, so lowering it would stop the
+/// compiler. Source never gives a `Trap`, because the type checker rejects patterns that
+/// don't cover everything.
 #[test]
-#[should_panic(expected = "doesn't support panics yet, which my/mod.main needs")]
-fn branch_with_a_panic() {
-    let _ = compile_wat("pub fn main() { case 1 { 1 -> 2 _ -> panic } }");
+fn code_after_an_op_that_never_returns() {
+    let unset = || WasmOp::LocalGet(variable("a", 0));
+    let is_true = WasmOp::ABool(true);
+    for (op, length) in [
+        (WasmOp::Trap, 1),
+        (bin_op(ABinOpKind::SubInt, WasmOp::AInt(1), WasmOp::Trap), 2),
+        (bin_op(ABinOpKind::SubInt, WasmOp::Trap, unset()), 1),
+        (echo(WasmOp::Trap), 1),
+        (block(vec![WasmOp::Trap, unset()]), 1),
+        (set(variable("b", 0), WasmOp::Trap), 1),
+        (if_(WasmOp::Trap, unset(), unset()), 1),
+        (if_(is_true, WasmOp::Trap, WasmOp::Trap), 2),
+    ] {
+        let function = lower_main(block(vec![op, unset()]));
+        assert_eq!(function.body.len(), length, "{function}");
+    }
+}
+
+/// The code after an `AIf` is compiled when only one of its branches never returns.
+#[test]
+#[should_panic(expected = "my/mod.main reads $l_a where it isn't set")]
+fn code_after_a_branch_that_returns() {
+    let op = if_(WasmOp::ABool(true), WasmOp::ANil, WasmOp::Trap);
+    let _ = lower_main(block(vec![op, WasmOp::LocalGet(variable("a", 0))]));
+}
+
+/// The end of the block is never reached, but its variable must still be removed.
+#[test]
+#[should_panic(expected = "my/mod.main reads $l_a where it isn't set")]
+fn variable_of_a_branch_that_never_returns() {
+    let a = variable("a", 0);
+    let then = block(vec![set(a.clone(), WasmOp::AInt(1)), WasmOp::Trap]);
+    let _ = lower_main(if_(WasmOp::ABool(true), then, WasmOp::LocalGet(a)));
+}
+
+#[test]
+fn deeply_nested_branches_that_never_return() {
+    let op = (0..10_000).fold(WasmOp::Trap, |else_, _| {
+        if_(WasmOp::ABool(true), WasmOp::Trap, else_)
+    });
+    let function = lower_main(op);
+    // The outermost condition and its `If`.
+    assert_eq!(function.body.len(), 2);
+    assert_eq!(function.space, 1);
+}
+
+#[test]
+fn deeply_nested_conditions_that_never_return() {
+    let op = (0..10_000).fold(WasmOp::Trap, |condition, _| {
+        if_(condition, WasmOp::Trap, WasmOp::ANil)
+    });
+    let function = lower_main(op);
+    // Only the innermost condition runs.
+    assert_eq!(function.body.len(), 1);
+    assert_eq!(function.space, 0);
+}
+
+#[test]
+fn deeply_nested_right_operands_that_never_return() {
+    let op = (0..10_000).fold(WasmOp::Trap, |right, _| {
+        bin_op(ABinOpKind::SubInt, WasmOp::AInt(1), right)
+    });
+    let function = lower_main(op);
+    // The left operands and the `Trap`, but no operators.
+    assert_eq!(function.body.len(), 10_001);
+    assert_eq!(function.space, 10_000);
 }

@@ -1,7 +1,8 @@
 //! Turns `WasmOp` into `WatOp`. This gives every value its place on the program stack, and
 //! decides when values are retained and released.
 //!
-//! The code of every op leaves exactly one more value on the program stack.
+//! The code of every op leaves exactly one more value on the program stack, unless it never
+//! returns, like a panic.
 
 use std::{collections::HashMap, mem};
 
@@ -15,7 +16,7 @@ use crate::webassembly::{
 /// The WAT code of a module, from its constants and functions.
 ///
 /// Panics when something in them isn't implemented yet, also in a function that nothing
-/// calls.
+/// calls. Only code after an op that never returns can contain anything.
 pub fn module_to_wat(ops: &[WasmOp]) -> String {
     ops.iter().map(lower_function).join("\n\n")
 }
@@ -62,7 +63,12 @@ enum Step<'a> {
         height: u32,
     },
     /// Adds the `If`, after the code of its second branch.
-    EndIf,
+    EndIf {
+        /// The height at which both branches started.
+        height: u32,
+        /// Whether the end of the first branch can be reached.
+        then_returns: bool,
+    },
 }
 
 /// The state while a function is lowered.
@@ -72,6 +78,9 @@ struct FunctionLowering<'a> {
     arguments: &'a [WasmFunctionArg],
     /// How many slots there are above the start index, at this point of the code.
     height: u32,
+    /// Whether the code can get to this point. It can't after an op that never returns, and
+    /// then `height` means nothing.
+    is_reachable: bool,
     /// The greatest height so far.
     max_height: u32,
     /// The variables that can be read at this point, from the oldest to the newest.
@@ -98,6 +107,7 @@ impl<'a> FunctionLowering<'a> {
             name,
             arguments,
             height,
+            is_reachable: true,
             max_height: height,
             variables: vec![],
             slots: HashMap::new(),
@@ -114,6 +124,14 @@ impl<'a> FunctionLowering<'a> {
         }
         self.add_block_steps(body);
         while let Some(step) = self.steps.pop() {
+            // Code that is never reached isn't compiled. It can even read variables that are
+            // never set, after a pattern that never matches. Only the blocks and branches
+            // around it are finished.
+            let finishes_outer_code =
+                matches!(step, Step::EndBlock { .. } | Step::Else { .. } | Step::EndIf { .. });
+            if !self.is_reachable && !finishes_outer_code {
+                continue;
+            }
             match step {
                 Step::Lower(op) => self.lower_op(op),
                 Step::Drop => {
@@ -131,12 +149,13 @@ impl<'a> FunctionLowering<'a> {
                     self.variables.push(local);
                 }
                 Step::EndBlock { offset, first_variable } => {
-                    if self.height > offset + 1 {
+                    if self.is_reachable && self.height > offset + 1 {
                         self.code.push(WatOp::ReleaseBelow { offset, count: 1 });
                         self.height = offset + 1;
                     }
                     // Other values will use the slots, so reading these variables later must
-                    // stop the compiler.
+                    // stop the compiler. This is also needed when the end is never reached,
+                    // because the code of another branch can come next.
                     for local in self.variables.drain(first_variable..) {
                         let _ = self.slots.remove(local);
                     }
@@ -149,23 +168,28 @@ impl<'a> FunctionLowering<'a> {
                     self.steps.push(Step::Lower(then));
                 }
                 Step::Else { else_, height } => {
-                    // The second branch starts without the result of the first one.
-                    self.height = height;
                     self.outer_code.push(mem::take(&mut self.code));
-                    self.steps.push(Step::EndIf);
+                    self.steps.push(Step::EndIf { height, then_returns: self.is_reachable });
                     self.steps.push(Step::Lower(else_));
+                    // The second branch starts without the result of the first one, and also
+                    // runs when the first one never returns.
+                    self.height = height;
+                    self.is_reachable = true;
                 }
-                Step::EndIf => {
+                Step::EndIf { height, then_returns } => {
                     let then = self.outer_code.pop().expect("the first branch was finished");
                     let outer = self.outer_code.pop().expect("there is code around an If");
                     let else_ = mem::replace(&mut self.code, outer);
                     self.code.push(WatOp::If { then, else_ });
+                    // If the second branch never returns, `self.height` means nothing here.
+                    self.height = height + 1;
+                    self.is_reachable |= then_returns;
                 }
             }
         }
 
         // The caller expects the result in the place of the arguments.
-        if self.height > 1 {
+        if self.is_reachable && self.height > 1 {
             self.code.push(WatOp::ReleaseBelow { offset: 0, count: 1 });
         }
         let arguments = self.arguments.len() as u32;
@@ -254,7 +278,12 @@ impl<'a> FunctionLowering<'a> {
                 return;
             }
             WasmOp::Call { .. } => "calls",
-            WasmOp::APanic { .. } | WasmOp::Trap => "panics",
+            // The message is a string, which isn't implemented yet. So its code doesn't run.
+            WasmOp::APanic { .. } | WasmOp::Trap => {
+                self.code.push(WatOp::Unreachable);
+                self.is_reachable = false;
+                return;
+            }
             WasmOp::AFloat(_) => "floats",
             WasmOp::AConstString(_)
             | WasmOp::AStringStartsWith { .. }

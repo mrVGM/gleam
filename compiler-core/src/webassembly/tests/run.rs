@@ -1,6 +1,8 @@
 use wasmtime::Trap;
 
-use crate::webassembly::tests::{Run, assert_run, call, host::Program, run_code, run_wat};
+use crate::webassembly::tests::{
+    Run, assert_run, call, host::Program, run_code, run_gleam, run_wat,
+};
 
 #[test]
 fn prints_and_makes_tail_calls() {
@@ -343,6 +345,72 @@ pub fn main() {
 ",
         "40\n"
     );
+}
+
+/// Each value of `one` goes into a branch that returns, next to others that don't. The code
+/// after them still uses the right slots.
+#[test]
+fn branches_that_panic() {
+    assert_run!(
+        "
+pub fn main() {
+  let one = 1
+  let x = case one {
+    1 -> 2
+    _ -> panic
+  }
+  let y = case one {
+    2 -> panic
+    _ -> 3
+  }
+  let z = 100 - case one {
+    0 -> {
+      let a = 5
+      todo
+    }
+    1 -> {
+      let b = x
+      b + y
+    }
+    _ -> panic
+  }
+  assert z == 95
+  let assert 95 as w = z
+  echo x + y + w
+  echo { echo False } && panic
+}
+",
+        "100\nFalse\nFalse\n"
+    );
+}
+
+/// Only what comes before the panic runs. The code after it is not even compiled.
+#[test]
+fn panics() {
+    for (body, output) in [
+        ("echo 1 panic echo 2", "1\n"),
+        ("echo 1 todo", "1\n"),
+        ("{}", ""),
+        ("panic echo \"a\"", ""),
+        // In an operand.
+        ("echo { echo 1 } + panic", "1\n"),
+        ("echo panic + { echo 1 }", ""),
+        // In the value of a variable.
+        ("let x = panic echo x", ""),
+        ("let x = 1 let y = { let z = 2 panic } echo x + y", ""),
+        // In a condition and in branches.
+        ("case panic { True -> echo 1 False -> echo 2 }", ""),
+        ("echo case echo 1 { 1 -> panic _ -> todo } echo 2", "1\n"),
+        ("let x = echo 1 echo x + case x { 1 -> panic _ -> 2 }", "1\n"),
+        ("echo { echo True } && panic", "True\n"),
+        // From assertions.
+        ("assert 1 + 1 == 2 echo 1 assert 1 == 2 echo 2", "1\n"),
+        ("let assert 5 as x = 2 + 3 echo x let assert 6 = x echo 7", "5\n"),
+    ] {
+        let run = run_gleam(&format!("pub fn main() {{ {body} }}"));
+        let expected = Run { output: output.into(), trap: Some(Trap::UnreachableCodeReached) };
+        assert_eq!(run, expected, "{body}");
+    }
 }
 
 #[test]
