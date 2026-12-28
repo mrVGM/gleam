@@ -1,12 +1,17 @@
-//! Tests of the runtime helpers that make new strings. Rust's own strings give the expected
-//! results.
+//! Tests of the runtime helpers that join strings and match on their prefixes. Rust's own
+//! strings give the expected results.
 
 use wasmtime::Trap;
 
-use super::{objects::int, program_stack::ProgramStack};
+use super::{
+    objects::{Value, int},
+    program_stack::{ProgramStack, bool},
+};
 
 const EXPORTS: &str = r#"
 (export "concatenate" (func $rt.concatenate))
+(export "string_starts_with" (func $rt.string_starts_with))
+(export "string_after_prefix" (func $rt.string_after_prefix))
 "#;
 
 /// For the tests that only need one stack, and don't use freed objects.
@@ -73,6 +78,15 @@ fn drop_string(stack: &mut ProgramStack, live: u32) {
 
 fn concatenate(stack: &mut ProgramStack) -> Result<(), Trap> {
     stack.call("concatenate", ())
+}
+
+/// The prefix isn't on the stack. The helper gets its address.
+fn string_starts_with(stack: &mut ProgramStack, prefix: Value) -> Result<(), Trap> {
+    stack.call("string_starts_with", prefix.1 as u32)
+}
+
+fn string_after_prefix(stack: &mut ProgramStack, length: usize) -> Result<(), Trap> {
+    stack.call("string_after_prefix", length as u32)
 }
 
 #[test]
@@ -178,4 +192,120 @@ fn concatenate_without_operands() {
         }
         assert_eq!(concatenate(&mut stack), Err(Trap::UnreachableCodeReached), "{texts:?}");
     }
+}
+
+/// The first call leaves the string alive, because it has a second reference. The second call
+/// frees it.
+#[test]
+fn string_starts_with_prefix() {
+    for mut stack in ProgramStack::both_with_exports(EXPORTS) {
+        stack.push(&[int(9)]);
+        for (text, prefix_text) in pairs_of_texts() {
+            let [string, prefix] = [&text, &prefix_text].map(|text| stack.objects.string(text));
+            stack.objects.retain(string);
+            for (freed, live) in [(&[][..], 2), (&[string], 1)] {
+                stack.push(&[string]);
+                string_starts_with(&mut stack, prefix).expect("both strings exist");
+                assert_eq!(
+                    stack.values(),
+                    [int(9), bool(text.starts_with(&prefix_text))],
+                    "{text:?} starts with {prefix_text:?}"
+                );
+                assert_eq!(stack.objects.count(prefix), 1);
+                stack.check_freed(freed, live);
+                if freed.is_empty() {
+                    assert_eq!(stack.objects.count(string), 1);
+                }
+                stack.call::<(), ()>("drop", ()).expect("the stack isn't empty");
+            }
+            stack.objects.release(prefix);
+            stack.check_freed(&[prefix], 0);
+        }
+    }
+}
+
+#[test]
+fn string_after_its_prefix() {
+    for mut stack in ProgramStack::both_with_exports(EXPORTS) {
+        stack.push(&[int(9)]);
+        for (text, prefix) in pairs_of_texts() {
+            let Some(rest) = text.strip_prefix(&prefix) else { continue };
+            let string = stack.objects.string(&text);
+            stack.push(&[string]);
+            string_after_prefix(&mut stack, prefix.len()).expect("the string is long enough");
+            assert_eq!(created_text(&mut stack), rest, "{text:?} after {prefix:?}");
+            stack.check_freed(&[string], 1);
+            drop_string(&mut stack, 0);
+            assert_eq!(stack.values(), [int(9)]);
+        }
+    }
+}
+
+/// The variable that is matched keeps its own reference.
+#[test]
+fn string_after_prefix_of_a_string_that_is_still_used() {
+    for mut stack in ProgramStack::both_with_exports(EXPORTS) {
+        let string = stack.objects.string("abc");
+        stack.objects.retain(string);
+        stack.push(&[string]);
+        string_after_prefix(&mut stack, 1).expect("the string is long enough");
+        assert_eq!(created_text(&mut stack), "bc");
+        assert_eq!(stack.objects.count(string), 1);
+        stack.check_freed(&[], 2);
+    }
+}
+
+/// The string is in the last of the 16 slots of a new stack.
+#[test]
+fn prefixes_need_no_room() {
+    let mut stack = new_stack();
+    stack.push(&[int(9); 15]);
+    let [string, prefix] = ["abc", "a"].map(|text| stack.objects.string(text));
+    stack.objects.retain(string);
+
+    stack.push(&[string]);
+    string_starts_with(&mut stack, prefix).expect("both strings exist");
+    assert_eq!(stack.values().last(), Some(&bool(true)));
+    assert_eq!(stack.size(), (16, 16));
+    stack.call::<(), ()>("drop", ()).expect("the stack isn't empty");
+
+    stack.push(&[string]);
+    string_after_prefix(&mut stack, 1).expect("the string is long enough");
+    assert_eq!(created_text(&mut stack), "bc");
+    assert_eq!(stack.size(), (16, 16));
+    stack.check_freed(&[string], 2);
+}
+
+#[test]
+fn string_after_prefix_of_a_string_that_is_too_short() {
+    let mut stack = new_stack();
+    let string = stack.objects.string("ab");
+    stack.push(&[string]);
+    assert_eq!(string_after_prefix(&mut stack, 3), Err(Trap::UnreachableCodeReached));
+}
+
+#[test]
+fn prefixes_of_a_freed_string() {
+    for text in ["", "a", "abcdefgh"] {
+        let new_stack_with_freed_string = || {
+            let mut stack = ProgramStack::with_exports(EXPORTS, true);
+            let string = stack.objects.string(text);
+            stack.objects.release(string);
+            stack.push(&[string]);
+            stack
+        };
+        let mut stack = new_stack_with_freed_string();
+        let prefix = stack.objects.string("a");
+        assert_eq!(string_starts_with(&mut stack, prefix), Err(Trap::UnreachableCodeReached));
+        let mut stack = new_stack_with_freed_string();
+        assert_eq!(string_after_prefix(&mut stack, 1), Err(Trap::UnreachableCodeReached));
+    }
+}
+
+#[test]
+fn prefixes_without_a_string() {
+    let mut stack = new_stack();
+    let prefix = stack.objects.string("");
+    assert_eq!(string_starts_with(&mut stack, prefix), Err(Trap::UnreachableCodeReached));
+    assert_eq!(string_after_prefix(&mut stack, 0), Err(Trap::UnreachableCodeReached));
 }

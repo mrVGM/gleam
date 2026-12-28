@@ -1119,6 +1119,63 @@
   (call $rt.push (global.get $rt.tag_bool) (i64.extend_i32_u (local.get $value))))
 
 ;; ---------------------------------------------------------------------------------------
+;; String prefixes
+;; ---------------------------------------------------------------------------------------
+;;
+;; For patterns such as "Hello, " <> name. Each helper takes the String off the program
+;; stack and pushes a result, so the caller doesn't have to reserve room for it.
+;;
+;; Lengths count bytes. This is right for every prefix, because it ends where a character
+;; ends. So what follows it in a String is valid UTF-8 too.
+
+;; Replaces the newest value, a String, with a Bool: whether it starts with the text of the
+;; String object $prefix.
+;;
+;; The prefix is a literal of the module, whose own reference keeps it alive. So it is only
+;; read here, and neither pushed, retained nor released.
+(func $rt.string_starts_with (param $prefix i32)
+  (local $string i32)
+  (local $length i32)
+  (local $result i32)
+  (local.set $string (call $rt.pop_string))
+  (local.set $length (i32.load offset=4 (local.get $prefix)))
+  ;; A string that is shorter than the prefix can't start with it. $result stays 0 then.
+  (if (i32.ge_u (i32.load offset=4 (local.get $string)) (local.get $length))
+    (then
+      (local.set $result
+        (call $rt.equal_bytes
+          (i32.add (local.get $string) (i32.const 8))
+          (i32.add (local.get $prefix) (i32.const 8))
+          (local.get $length)))))
+  ;; Only after comparing, because this can free it.
+  (call $rt.release_string (local.get $string))
+  (call $rt.push_bool (local.get $result)))
+
+;; Replaces the newest value, a String, with a new String that has everything after its first
+;; $length bytes.
+;;
+;; This is only for a String that starts with a prefix of this length, which isn't checked
+;; again. If it were shorter, the length of the rest would wrap to a number that is too large
+;; for $rt.create_string, which traps. Only a bug in the compiler can cause that.
+(func $rt.string_after_prefix (param $length i32)
+  (local $string i32)
+  (local $rest_length i32)
+  (local $result i32)
+  (local.set $string (call $rt.pop_string))
+  (local.set $rest_length
+    (i32.sub (i32.load offset=4 (local.get $string)) (local.get $length)))
+  (local.set $result (call $rt.create_string (local.get $rest_length)))
+  (memory.copy
+    (i32.add (local.get $result) (i32.const 8))
+    (i32.add
+      (i32.add (local.get $string) (i32.const 8))
+      (local.get $length))
+    (local.get $rest_length))
+  ;; Only after copying, because this can free it.
+  (call $rt.release_string (local.get $string))
+  (call $rt.push_string (local.get $result)))
+
+;; ---------------------------------------------------------------------------------------
 ;; Echo
 ;; ---------------------------------------------------------------------------------------
 ;;
