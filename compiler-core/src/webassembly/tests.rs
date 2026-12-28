@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use camino::Utf8PathBuf;
-use wasmtime::{Instance, Store, Trap, Val};
+use wasmtime::{Instance, Store, Trap};
 
 use crate::{
     analyse::{ModuleAnalyzerConstructor, TargetSupport},
@@ -18,7 +18,9 @@ use crate::{
         lower::module_to_wat,
     },
 };
+use heap::{HEAP_EXPORTS, Heap};
 use host::{Host, Program};
+use objects::{OBJECT_EXPORTS, Objects};
 
 mod allocator;
 mod assert;
@@ -161,11 +163,12 @@ pub fn run_wat(wat: &str) -> Run {
     Run { output: store.into_data().output, trap }
 }
 
-/// Programs don't export these, because only the tests use them from outside.
-const TEST_EXPORTS: &str = r#"
+/// What `run_code` needs besides the exports for `Heap` and `Objects`. Programs don't export
+/// these, because only the tests use them from outside.
+const RUN_EXPORTS: &str = r#"
 (export "init" (func $init))
-(export "keep_freed" (global $rt.keep_freed))
-(export "program_stack" (global $rt.program_stack))
+(export "run" (func $fn_my/mod.main))
+(export "drop" (func $rt.drop))
 "#;
 
 /// Runs `main` of a Gleam module, with the checks of `run_code`.
@@ -175,54 +178,56 @@ pub fn run_gleam(src: &str) -> Run {
 
 /// Runs the function `main` of the module `my/mod`, from the WAT of the module.
 ///
-/// It runs twice, once as usual and once with `$rt.keep_freed`, which finds every use of a
-/// freed object. Both runs must do the same and release all values. Only a program
-/// that traps can leave some, because panics release nothing.
+/// It runs twice, once with a check of the whole heap and once with `$rt.keep_freed`, which
+/// finds every use of a freed object. Both runs must do the same and release all values. Only
+/// a program that traps can leave some, because panics release nothing.
 pub fn run_code(code: &str) -> Run {
-    let program = Program::new(&link_program("my/mod", &format!("{code}{TEST_EXPORTS}")));
+    let exports = format!("{HEAP_EXPORTS}{OBJECT_EXPORTS}{RUN_EXPORTS}");
+    let program = Program::new(&link_program("my/mod", &format!("{code}{exports}")));
 
+    let mut objects = Objects::init(Heap::start(&program));
     // The runtime has blocks of its own, which exist before `main` and after it.
-    let (mut store, instance) = program.start();
-    call(&mut store, &instance, "init").expect("there is enough memory");
-    let expected_blocks = read_global(&mut store, &instance, "live_blocks");
+    let expected_blocks = objects.heap.live_blocks();
 
-    let run = run_program(&program, false, expected_blocks);
-    let run_keeping_freed = run_program(&program, true, expected_blocks);
+    let run = run_checking_heap(objects, expected_blocks);
+    let run_keeping_freed = run_keeping_freed(Heap::start(&program), expected_blocks);
     assert_eq!(run, run_keeping_freed, "it runs differently when freed objects are kept");
     run
 }
 
-fn run_program(program: &Program, is_keeping_freed: bool, expected_blocks: u32) -> Run {
-    let (mut store, instance) = program.start();
-    let keep_freed = instance.get_global(&mut store, "keep_freed").expect("keep_freed");
-    keep_freed
-        .set(&mut store, Val::I32(is_keeping_freed.into()))
-        .expect("the global is mutable");
+/// Does what the exported `main` does after the init, and then checks the whole heap.
+fn run_checking_heap(mut objects: Objects, expected_blocks: u32) -> Run {
+    // With a capacity of 0, `main` gets exactly the space that it reserves, and a value too
+    // many overwrites the header of the next block. Otherwise the 16 slots of a new stack would
+    // hide most mistakes. A function that `main` calls can still get more than it reserves,
+    // because the stack at least doubles when it grows.
+    objects.write(objects.program_stack + 8, &0_u32.to_le_bytes());
 
-    let trap = call(&mut store, &instance, "main").err();
+    let trap = objects.heap.call("run").and_then(|()| objects.heap.call("drop")).err();
     if trap.is_none() {
-        let blocks = read_global(&mut store, &instance, "live_blocks");
-        assert_eq!(blocks, expected_blocks, "live blocks after main");
-        // Values without an object need no block, so they are only found on the stack.
-        let length = program_stack_length(&mut store, &instance);
-        assert_eq!(length, 0, "values on the program stack after main");
+        check_all_released(&mut objects.heap, expected_blocks);
+        objects.check();
     }
-    Run { output: store.into_data().output, trap }
+    Run { output: objects.heap.store.into_data().output, trap }
 }
 
-fn program_stack_length(store: &mut Store<Host>, instance: &Instance) -> u32 {
-    let stack = read_global(store, instance, "program_stack");
-    let memory = instance.get_memory(&mut *store, "memory").expect("memory");
-    let mut length = [0; 4];
-    memory
-        .read(store, stack as usize + 4, &mut length)
-        .expect("the stack is in the memory");
-    u32::from_le_bytes(length)
+/// Calls the exported `main`, as every host does. The heap can't be checked, because the
+/// blocks of freed objects stay in use without being counted.
+fn run_keeping_freed(mut heap: Heap, expected_blocks: u32) -> Run {
+    heap.set_global("keep_freed", 1);
+    let trap = heap.call("main").err();
+    if trap.is_none() {
+        check_all_released(&mut heap, expected_blocks);
+    }
+    Run { output: heap.store.into_data().output, trap }
 }
 
-fn read_global(store: &mut Store<Host>, instance: &Instance, name: &str) -> u32 {
-    let global = instance.get_global(&mut *store, name).expect(name);
-    global.get(store).unwrap_i32() as u32
+fn check_all_released(heap: &mut Heap, expected_blocks: u32) {
+    assert_eq!(heap.live_blocks(), expected_blocks, "live blocks after main");
+    // Values without an object need no block, so they are only found on the stack.
+    let program_stack = heap.read_global("program_stack");
+    let length = heap.word(program_stack + 4);
+    assert_eq!(length, 0, "values on the program stack after main");
 }
 
 /// Calls an exported function that has no parameters and no results.

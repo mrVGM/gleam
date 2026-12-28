@@ -5,7 +5,10 @@ use std::{collections::BTreeMap, ops::Range};
 
 use wasmtime::{Global, Instance, Memory, Store, Trap, TypedFunc, Val, WasmParams, WasmResults};
 
-use super::host::{Host, Program};
+use super::{
+    call,
+    host::{Host, Program},
+};
 use crate::webassembly::link::RUNTIME;
 
 /// What `Heap::start` needs. The runtime doesn't export these, because only the tests call
@@ -76,6 +79,11 @@ impl Heap {
         Results: WasmResults,
     {
         self.instance.get_typed_func(&mut self.store, name).expect(name)
+    }
+
+    /// Calls an exported function that has no parameters and no results.
+    pub fn call(&mut self, name: &str) -> Result<(), Trap> {
+        call(&mut self.store, &self.instance, name)
     }
 
     /// Only calls the runtime. The block isn't remembered, so `check` can't be used after it.

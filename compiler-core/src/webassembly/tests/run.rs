@@ -222,3 +222,19 @@ fn finds_a_use_of_a_freed_object() {
 "#,
     );
 }
+
+/// It reserves one slot and pushes two values. The second one overwrites the header of the
+/// block after the program stack.
+#[test]
+#[should_panic(expected = "has the size 0")]
+fn finds_a_space_that_is_too_small() {
+    let _ = run_code(
+        r#"
+(func $fn_my/mod.main
+  (drop (call $rt.enter (i32.const 0) (i32.const 1)))
+  (call $rt.push (i32.const 0) (i64.const 0))
+  (call $rt.push (i32.const 0) (i64.const 0))
+  (call $rt.drop))
+"#,
+    );
+}
