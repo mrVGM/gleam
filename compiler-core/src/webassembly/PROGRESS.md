@@ -23,6 +23,9 @@ What works:
 - In `runtime.wat`, which no program uses yet:
   - the allocator: `$rt.alloc` and `$rt.free`
   - growable stacks of values: `$rt.stack_create` and the other `$rt.stack_` functions
+  - the tags of values, and the layouts of all objects
+  - `$rt.init`, which creates the program stack and the work stack of `$rt.release`
+  - reference counting for all objects: `$rt.retain` and `$rt.release`
 
   Their tests drive them from Rust and check the whole heap (`tests/heap.rs`).
 
@@ -196,7 +199,8 @@ Decisions that are not in the design:
 
 ## Known gaps
 
-- A program that runs out of memory traps without a message.
+- A program that runs out of memory traps without a message. Releasing a value can need
+  memory too, if it is nested very deeply other than through its last field or next cell.
 - Int literals must fit in 64 bits. Larger ones make the compiler panic.
 - Records don't hold the labels of their fields, which `echo` may want to print.
 - `case` with patterns of bit arrays is not implemented. A `let assert` with one, such as
