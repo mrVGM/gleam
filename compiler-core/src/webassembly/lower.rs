@@ -54,9 +54,13 @@ enum Step<'a> {
         first_variable: usize,
     },
     /// Starts the first branch of an `If`, after the code of its condition.
-    Then,
+    Then { then: &'a WasmOp, else_: &'a WasmOp },
     /// Starts the second branch, after the code of the first one.
-    Else,
+    Else {
+        else_: &'a WasmOp,
+        /// The height at which both branches start.
+        height: u32,
+    },
     /// Adds the `If`, after the code of its second branch.
     EndIf,
 }
@@ -82,7 +86,8 @@ struct FunctionLowering<'a> {
     outer_code: Vec<Vec<WatOp>>,
     /// Everything that is still to be done, and the next step is the last. Recursion
     /// could overflow the stack when ops are nested deeply. Instead, an op adds a step for
-    /// each of its operands, and one that finishes it.
+    /// each of its operands, and one that finishes it. The branches of an `If` are only added
+    /// when their code starts.
     steps: Vec<Step<'a>>,
 }
 
@@ -136,11 +141,19 @@ impl<'a> FunctionLowering<'a> {
                         let _ = self.slots.remove(local);
                     }
                 }
-                Step::Then | Step::Else => {
-                    // The `If` takes its condition off the stack, and the second branch starts
-                    // without the result of the first one.
+                Step::Then { then, else_ } => {
+                    // The `If` takes its condition off the stack.
                     self.height -= 1;
                     self.outer_code.push(mem::take(&mut self.code));
+                    self.steps.push(Step::Else { else_, height: self.height });
+                    self.steps.push(Step::Lower(then));
+                }
+                Step::Else { else_, height } => {
+                    // The second branch starts without the result of the first one.
+                    self.height = height;
+                    self.outer_code.push(mem::take(&mut self.code));
+                    self.steps.push(Step::EndIf);
+                    self.steps.push(Step::Lower(else_));
                 }
                 Step::EndIf => {
                     let then = self.outer_code.pop().expect("the first branch was finished");
@@ -236,12 +249,7 @@ impl<'a> FunctionLowering<'a> {
                 return self.add_block_steps(ops);
             }
             WasmOp::AIf { condition, then, else_ } => {
-                // In reverse, so the condition runs first.
-                self.steps.push(Step::EndIf);
-                self.steps.push(Step::Lower(else_));
-                self.steps.push(Step::Else);
-                self.steps.push(Step::Lower(then));
-                self.steps.push(Step::Then);
+                self.steps.push(Step::Then { then, else_ });
                 self.steps.push(Step::Lower(condition));
                 return;
             }
