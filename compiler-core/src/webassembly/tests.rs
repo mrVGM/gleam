@@ -181,14 +181,16 @@ pub fn run_gleam(src: &str) -> Run {
 /// also have its init function.
 ///
 /// It runs twice, once with a check of the whole heap and once with `$rt.keep_freed`, which
-/// finds every use of a freed object. Both runs must do the same and release all values. Only
-/// a program that traps can leave some, because panics release nothing.
+/// finds every use of a freed object. Both runs must do the same, release all values, and leave
+/// the fixed objects of the module as they were. Only a program that traps can leave some
+/// values, because panics release nothing.
 pub fn run_code(code: &str) -> Run {
     let exports = format!("{HEAP_EXPORTS}{OBJECT_EXPORTS}{RUN_EXPORTS}");
     let program = Program::new(&link_program("my/mod", &format!("{code}{exports}")));
 
     let mut objects = Objects::init(Heap::start(&program));
-    // The runtime has blocks of its own, which exist before `main` and after it.
+    // The stacks of the runtime and the fixed objects of the module, which exist before `main`
+    // and after it.
     let expected_blocks = objects.heap.live_blocks();
 
     let run = run_checking_heap(objects, expected_blocks);

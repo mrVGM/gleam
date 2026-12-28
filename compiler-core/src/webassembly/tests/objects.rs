@@ -37,6 +37,8 @@ pub struct Objects {
     pub work_stack: u32,
     /// The requested size for the address of each object that must exist.
     pub sizes: BTreeMap<u32, u32>,
+    /// The content of each fixed object by its address, as the init left it.
+    fixed_objects: BTreeMap<u32, Vec<u8>>,
 }
 
 impl Objects {
@@ -52,17 +54,30 @@ impl Objects {
 
     /// Calls the function that the program exports as `init`, which must call `$rt.init`. The
     /// program must also have the `OBJECT_EXPORTS`.
+    ///
+    /// All other blocks that the init leaves are the fixed objects of the program, such as its
+    /// string literals.
     pub fn init(mut heap: Heap) -> Self {
         let init: TypedFunc<(), ()> = heap.function("init");
         init.call(&mut heap.store, ()).expect("there is enough memory");
-        Self {
+        let mut objects = Self {
             retain: heap.function("retain"),
             release: heap.function("release"),
             program_stack: heap.read_global("program_stack"),
             work_stack: heap.read_global("work_stack"),
             heap,
             sizes: BTreeMap::new(),
-        }
+            fixed_objects: BTreeMap::new(),
+        };
+        let stack_blocks = objects.stack_blocks().map(|(pointer, _)| pointer);
+        objects.fixed_objects = objects
+            .heap
+            .used_blocks()
+            .into_iter()
+            .filter(|(pointer, _)| !stack_blocks.contains(pointer))
+            .map(|(pointer, size)| (pointer, objects.bytes(pointer, size).to_vec()))
+            .collect();
+        objects
     }
 
     pub fn keeping_freed() -> Self {
@@ -117,6 +132,11 @@ impl Objects {
             .expect("the address is in the memory");
     }
 
+    fn bytes(&self, address: u32, size: u32) -> &[u8] {
+        let start = address as usize;
+        &self.heap.memory.data(&self.heap.store)[start..start + size as usize]
+    }
+
     pub fn try_retain(&mut self, value: Value) -> Result<(), Trap> {
         self.retain
             .call(&mut self.heap.store, value)
@@ -159,19 +179,35 @@ impl Objects {
         (self.heap.word(stack + 4), self.heap.word(stack + 8))
     }
 
-    /// Checks the whole heap. Its blocks must be the objects that must exist and the two
-    /// stacks, and nothing may be left on the work stack.
+    /// The pointer and the requested size of each block of the two stacks.
+    fn stack_blocks(&self) -> [(u32, u32); STACK_BLOCKS as usize] {
+        let [program, work] = [self.program_stack, self.work_stack];
+        let items = |stack| (self.heap.word(stack), self.stack_size(stack).1 * 16);
+        [(program, 12), items(program), (work, 12), items(work)]
+    }
+
+    /// Checks the whole heap. Its blocks must be the objects that must exist, the fixed objects
+    /// and the two stacks, and nothing may be left on the work stack.
+    ///
+    /// The fixed objects must have the same content as after the init, which includes their
+    /// counts. One that is retained too often is no leaked block, so only this finds it.
     pub fn check(&mut self) {
         let mut blocks = self.sizes.clone();
-        for stack in [self.program_stack, self.work_stack] {
-            let (_, capacity) = self.stack_size(stack);
-            for (pointer, size) in [(stack, 12), (self.heap.word(stack), capacity * 16)] {
-                let existing = blocks.insert(pointer, size);
-                assert_eq!(existing, None, "{pointer} is used twice");
-            }
+        let fixed_blocks =
+            self.fixed_objects.iter().map(|(pointer, bytes)| (*pointer, bytes.len() as u32));
+        for (pointer, size) in fixed_blocks.chain(self.stack_blocks()) {
+            let existing = blocks.insert(pointer, size);
+            assert_eq!(existing, None, "{pointer} is used twice");
         }
         let _ = self.heap.check_with(&blocks);
         assert_eq!(self.stack_size(self.work_stack).0, 0, "the work stack isn't empty");
+        for (pointer, bytes) in &self.fixed_objects {
+            assert_eq!(
+                self.bytes(*pointer, bytes.len() as u32),
+                bytes,
+                "the fixed object at {pointer} changed"
+            );
+        }
     }
 }
 

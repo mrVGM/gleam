@@ -576,6 +576,24 @@ fn finds_a_value_left_on_the_stack() {
     );
 }
 
+/// The module keeps a reference to the string, so it isn't a leaked block.
+#[test]
+#[should_panic(expected = "the fixed object at")]
+fn finds_a_literal_that_is_not_released() {
+    let _ = run_code(
+        r#"
+(global $string (mut i32) (i32.const 0))
+
+(func $init_my/mod
+  (global.set $string (call $rt.create_string (i32.const 0))))
+
+(func $fn_my/mod.main
+  (call $rt.retain (i32.const 4) (i64.extend_i32_u (global.get $string)))
+  (call $rt.push (i32.const 0) (i64.const 0)))
+"#,
+    );
+}
+
 /// The second string gets the memory of the first one, so releasing the first one again
 /// frees the second. Only a run that keeps freed objects traps.
 #[test]

@@ -169,6 +169,23 @@ impl Heap {
         global.get(&mut self.store).unwrap_i32() as u32
     }
 
+    /// The pointer of every block in use, and its size without the header, from left to right.
+    /// The heap must be intact, because this doesn't check it.
+    pub fn used_blocks(&self) -> Vec<(u32, u32)> {
+        let end = self.memory.data_size(&self.store) as u32 - 4;
+        let mut blocks = vec![];
+        let mut address = HEAP_START;
+        while address != end {
+            let header = self.word(address);
+            let size = header & !7;
+            if header & 1 == 0 {
+                blocks.push((address + 4, size - 4));
+            }
+            address += size;
+        }
+        blocks
+    }
+
     /// Checks everything that must always be true, and returns all blocks from left to
     /// right.
     pub fn check(&mut self) -> Vec<Block> {
