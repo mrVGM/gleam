@@ -36,6 +36,8 @@ pub enum WatOp {
     ReturnCall(WasmName),
     /// Takes a Bool off the program stack.
     If { then: Vec<WatOp>, else_: Vec<WatOp> },
+    /// Prints the newest value, and leaves it where it is.
+    Echo,
     /// Traps.
     Unreachable,
 }
@@ -122,6 +124,7 @@ impl Display for WatFunction {
                 )?,
                 Pending::Op(WatOp::Call(name)) => writeln!(f, "(call $fn_{name})")?,
                 Pending::Op(WatOp::ReturnCall(name)) => writeln!(f, "(return_call $fn_{name})")?,
+                Pending::Op(WatOp::Echo) => writeln!(f, "(call $rt.echo)")?,
                 Pending::Op(WatOp::Unreachable) => writeln!(f, "(unreachable)")?,
                 Pending::Open(line) => {
                     writeln!(f, "{line}")?;

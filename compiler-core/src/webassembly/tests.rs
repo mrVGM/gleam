@@ -25,6 +25,7 @@ mod case;
 mod closures;
 mod constants;
 mod echo;
+mod echo_values;
 mod function_values;
 mod externals;
 mod functions;

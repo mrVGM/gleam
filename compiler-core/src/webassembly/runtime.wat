@@ -11,6 +11,10 @@
 ;; - It may use fixed memory addresses, because it is in a program only once. Compiled
 ;;   modules may not.
 
+;; Prints text. The parameters are its address and its length in bytes. The host reads it from
+;; the exported memory, as UTF-8.
+(import "gleam" "print" (func $rt.print (param i32 i32)))
+
 (memory (export "memory") 1)
 
 ;; ---------------------------------------------------------------------------------------
@@ -867,3 +871,99 @@
   (i32.store offset=4
     (global.get $rt.program_stack)
     (i32.add (local.get $index) (local.get $count))))
+
+;; ---------------------------------------------------------------------------------------
+;; Echo
+;; ---------------------------------------------------------------------------------------
+;;
+;; Prints values as they are written in Gleam, with the same text as on the other targets.
+;; All text goes through $rt.print. Nothing is allocated for it.
+;;
+;; These addresses in the first page are used, right after the lists of the allocator:
+;;
+;;   1768          "Nil"
+;;   1776          "True"
+;;   1784          "False"
+;;   1792          a newline
+;;   1800 - 1823   the text of an Int, while it is printed
+
+(data (i32.const 1768) "Nil")
+(data (i32.const 1776) "True")
+(data (i32.const 1784) "False")
+(data (i32.const 1792) "\n")
+
+;; Prints the newest value of the program stack and a newline, and leaves the value there.
+;; It pushes nothing to the program stack, so the caller doesn't have to reserve room.
+;; Traps when the stack is empty.
+(func $rt.echo
+  (local $length i32)
+  (local $slot i32)
+  (local.set $length (i32.load offset=4 (global.get $rt.program_stack)))
+  (if (i32.eqz (local.get $length))
+    (then (unreachable)))
+  (local.set $slot
+    (i32.add
+      (i32.load (global.get $rt.program_stack))
+      (i32.shl
+        (i32.sub (local.get $length) (i32.const 1))
+        (i32.const 4))))
+  (call $rt.print_value
+    (i32.load (local.get $slot))
+    (i64.load offset=8 (local.get $slot)))
+  (call $rt.print (i32.const 1792) (i32.const 1)))
+
+;; Prints a value without a newline. Traps for the types that can't be printed yet, which
+;; are all but Nil, Int and Bool.
+(func $rt.print_value (param $tag i32) (param $data i64)
+  (if (i32.eq (local.get $tag) (global.get $rt.tag_nil))
+    (then
+      (call $rt.print (i32.const 1768) (i32.const 3))
+      (return)))
+  (if (i32.eq (local.get $tag) (global.get $rt.tag_int))
+    (then
+      (call $rt.print_int (local.get $data))
+      (return)))
+  (if (i32.eq (local.get $tag) (global.get $rt.tag_bool))
+    (then
+      (if (i64.eqz (local.get $data))
+        (then (call $rt.print (i32.const 1784) (i32.const 5)))
+        (else (call $rt.print (i32.const 1776) (i32.const 4))))
+      (return)))
+  (unreachable))
+
+;; Prints an Int in decimal. The digits are found from the last to the first, so the text is
+;; written from its end at 1824 to the left. The smallest Int has the longest text, with 20
+;; bytes.
+(func $rt.print_int (param $number i64)
+  (local $rest i64)
+  (local $start i32)
+  ;; The number without its sign. For the smallest Int, 0 - $number is the same number again,
+  ;; but its bits are the right result when they are read as an unsigned number. That is why
+  ;; the division below is unsigned.
+  (local.set $rest
+    (select
+      (i64.sub (i64.const 0) (local.get $number))
+      (local.get $number)
+      (i64.lt_s (local.get $number) (i64.const 0))))
+
+  ;; This runs at least once, so that 0 has a digit.
+  (local.set $start (i32.const 1824))
+  (loop $next
+    (local.set $start (i32.sub (local.get $start) (i32.const 1)))
+    ;; 48 is the character 0.
+    (i64.store8
+      (local.get $start)
+      (i64.add
+        (i64.rem_u (local.get $rest) (i64.const 10))
+        (i64.const 48)))
+    (local.set $rest (i64.div_u (local.get $rest) (i64.const 10)))
+    (br_if $next (i64.ne (local.get $rest) (i64.const 0))))
+
+  (if (i64.lt_s (local.get $number) (i64.const 0))
+    (then
+      (local.set $start (i32.sub (local.get $start) (i32.const 1)))
+      ;; 45 is the character -.
+      (i32.store8 (local.get $start) (i32.const 45))))
+  (call $rt.print
+    (local.get $start)
+    (i32.sub (i32.const 1824) (local.get $start))))

@@ -54,6 +54,7 @@ fn every_op() {
                     WatOp::Call(name("app", "other")),
                 ],
             },
+            WatOp::Echo,
             WatOp::Unreachable,
         ],
     };

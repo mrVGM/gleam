@@ -27,5 +27,6 @@ expression: function
    (call $fn_app.other)
   )
  )
+ (call $rt.echo)
  (unreachable)
 )
