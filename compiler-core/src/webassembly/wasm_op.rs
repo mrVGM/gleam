@@ -33,6 +33,7 @@ pub enum ABinOpKind {
 }
 
 impl ABinOpKind {
+    /// The helper for it in `runtime.wat` is `$rt.<name>`, once it is implemented.
     pub fn name(self) -> &'static str {
         match self {
             ABinOpKind::Eq => "eq",

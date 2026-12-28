@@ -6,7 +6,10 @@
 
 use std::fmt::{Display, Formatter, Result, Write};
 
-use crate::webassembly::{wasm_op::WasmName, wasm_value::WasmValueType};
+use crate::webassembly::{
+    wasm_op::{ABinOpKind, WasmName},
+    wasm_value::WasmValueType,
+};
 
 /// A compiled function. Its start index is the slot of its first argument, and all offsets
 /// in its body count from there.
@@ -36,6 +39,8 @@ pub enum WatOp {
     ReturnCall(WasmName),
     /// Takes a Bool off the program stack.
     If { then: Vec<WatOp>, else_: Vec<WatOp> },
+    /// Replaces the two newest values, the left and then the right operand, with the result.
+    BinOp(ABinOpKind),
     /// Prints the newest value, and leaves it where it is.
     Echo,
     /// Traps.
@@ -124,6 +129,7 @@ impl Display for WatFunction {
                 )?,
                 Pending::Op(WatOp::Call(name)) => writeln!(f, "(call $fn_{name})")?,
                 Pending::Op(WatOp::ReturnCall(name)) => writeln!(f, "(return_call $fn_{name})")?,
+                Pending::Op(WatOp::BinOp(kind)) => writeln!(f, "(call $rt.{})", kind.name())?,
                 Pending::Op(WatOp::Echo) => writeln!(f, "(call $rt.echo)")?,
                 Pending::Op(WatOp::Unreachable) => writeln!(f, "(unreachable)")?,
                 Pending::Open(line) => {

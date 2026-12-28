@@ -99,6 +99,83 @@ pub fn main() {
 }
 
 #[test]
+fn int_arithmetic() {
+    assert_run!(
+        "
+pub fn main() {
+  echo 1 + 2
+  echo 1 - 2 * 3 - 4
+  echo -7 / 2
+  echo -7 % 2
+  echo 7 / 0
+  echo 7 % 0
+  echo - 5
+}
+",
+        "3\n-9\n-3\n-1\n0\n0\n-5\n"
+    );
+}
+
+#[test]
+fn int_arithmetic_wraps() {
+    assert_run!(
+        "
+pub fn main() {
+  echo 9_223_372_036_854_775_807 + 1
+  echo -9_223_372_036_854_775_808 / -1
+  echo - -9_223_372_036_854_775_808
+}
+",
+        "-9223372036854775808\n-9223372036854775808\n-9223372036854775808\n"
+    );
+}
+
+#[test]
+fn int_comparisons() {
+    assert_run!(
+        "
+pub fn main() {
+  echo 1 < 2
+  echo 2 <= 1
+  echo 1 > 2
+  echo 2 >= 2
+}
+",
+        "True\nFalse\nFalse\nTrue\n"
+    );
+}
+
+#[test]
+fn equality_and_negation() {
+    assert_run!(
+        "
+pub fn main() {
+  echo 1 == 1
+  echo 1 != 1
+  echo True == False
+  echo Nil == Nil
+  echo !True
+  echo !False
+}
+",
+        "True\nFalse\nFalse\nTrue\nFalse\nTrue\n"
+    );
+}
+
+/// The `echo` in the operand prints first.
+#[test]
+fn echo_in_an_operand() {
+    assert_run!(
+        "
+pub fn main() {
+  echo 1 - echo 2
+}
+",
+        "2\n-1\n"
+    );
+}
+
+#[test]
 #[should_panic(expected = "live blocks after main")]
 fn finds_a_leak() {
     let _ = run_code(

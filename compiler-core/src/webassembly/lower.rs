@@ -40,6 +40,8 @@ enum Step<'a> {
     Drop,
     /// Adds the code that prints the newest value.
     Echo,
+    /// Adds the code that replaces the two newest values with the result of the operator.
+    BinOp(ABinOpKind),
 }
 
 /// The state while a function is lowered.
@@ -84,6 +86,10 @@ impl<'a> FunctionLowering<'a> {
                     self.height -= 1;
                 }
                 Step::Echo => self.code.push(WatOp::Echo),
+                Step::BinOp(kind) => {
+                    self.code.push(WatOp::BinOp(kind));
+                    self.height -= 1;
+                }
             }
         }
 
@@ -122,6 +128,34 @@ impl<'a> FunctionLowering<'a> {
                 self.steps.push(Step::Lower(value));
                 return;
             }
+            WasmOp::ABinOp { kind, left, right } => match kind {
+                ABinOpKind::AddInt
+                | ABinOpKind::SubInt
+                | ABinOpKind::MultInt
+                | ABinOpKind::DivInt
+                | ABinOpKind::RemainderInt
+                | ABinOpKind::LtInt
+                | ABinOpKind::LtEqInt
+                | ABinOpKind::GtInt
+                | ABinOpKind::GtEqInt
+                | ABinOpKind::Eq
+                | ABinOpKind::NotEq => {
+                    // In reverse, so the left operand runs first.
+                    self.steps.push(Step::BinOp(*kind));
+                    self.steps.push(Step::Lower(right));
+                    self.steps.push(Step::Lower(left));
+                    return;
+                }
+                ABinOpKind::AddFloat
+                | ABinOpKind::SubFloat
+                | ABinOpKind::MultFloat
+                | ABinOpKind::DivFloat
+                | ABinOpKind::LtFloat
+                | ABinOpKind::LtEqFloat
+                | ABinOpKind::GtFloat
+                | ABinOpKind::GtEqFloat => "floats",
+                ABinOpKind::Concatenate => "strings",
+            },
 
             WasmOp::LocalSet { .. } | WasmOp::LocalGet(_) => "variables",
             WasmOp::Block { .. } => "blocks",
@@ -131,9 +165,7 @@ impl<'a> FunctionLowering<'a> {
             WasmOp::AFloat(_) => "floats",
             WasmOp::AConstString(_)
             | WasmOp::AStringStartsWith { .. }
-            | WasmOp::AStringAfterPrefix { .. }
-            | WasmOp::ABinOp { kind: ABinOpKind::Concatenate, .. } => "strings",
-            WasmOp::ABinOp { .. } => "operators",
+            | WasmOp::AStringAfterPrefix { .. } => "strings",
             WasmOp::AList { .. }
             | WasmOp::AListIsEmpty(_)
             | WasmOp::AListFirst(_)

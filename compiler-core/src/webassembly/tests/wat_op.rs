@@ -6,7 +6,7 @@ use super::{
     program_stack::{ProgramStack, bool},
 };
 use crate::webassembly::{
-    wasm_op::WasmName,
+    wasm_op::{ABinOpKind, WasmName},
     wat_op::{WatConstant, WatFunction, WatOp},
 };
 
@@ -54,6 +54,7 @@ fn every_op() {
                     WatOp::Call(name("app", "other")),
                 ],
             },
+            WatOp::BinOp(ABinOpKind::SubInt),
             WatOp::Echo,
             WatOp::Unreachable,
         ],
@@ -87,7 +88,7 @@ fn deeply_nested_ifs() {
 }
 
 /// The text of the function, and an export of it with the name `run`.
-fn exported(function: &WatFunction) -> String {
+pub fn exported(function: &WatFunction) -> String {
     format!("{function}\n(export \"run\" (func $fn_{}))\n", function.name)
 }
 

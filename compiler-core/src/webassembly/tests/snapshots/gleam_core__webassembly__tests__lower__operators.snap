@@ -1,0 +1,29 @@
+---
+source: compiler-core/src/webassembly/tests/lower.rs
+expression: "compile_wat(\"\npub fn main() {\n  echo 1 - 2 * 3 - 4\n  echo 5 / 6 != 7 % 8\n  !True\n}\n\")"
+---
+(func $fn_my/mod.main
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 0) (i32.const 3)))
+ (call $rt.push (i32.const 1) (i64.const 1))
+ (call $rt.push (i32.const 1) (i64.const 2))
+ (call $rt.push (i32.const 1) (i64.const 3))
+ (call $rt.mult_int)
+ (call $rt.sub_int)
+ (call $rt.push (i32.const 1) (i64.const 4))
+ (call $rt.sub_int)
+ (call $rt.echo)
+ (call $rt.drop)
+ (call $rt.push (i32.const 1) (i64.const 5))
+ (call $rt.push (i32.const 1) (i64.const 6))
+ (call $rt.div_int)
+ (call $rt.push (i32.const 1) (i64.const 7))
+ (call $rt.push (i32.const 1) (i64.const 8))
+ (call $rt.remainder_int)
+ (call $rt.not_eq)
+ (call $rt.echo)
+ (call $rt.drop)
+ (call $rt.push (i32.const 3) (i64.const 1))
+ (call $rt.push (i32.const 3) (i64.const 0))
+ (call $rt.eq)
+)
