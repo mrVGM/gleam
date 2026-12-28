@@ -42,6 +42,7 @@ mod opaque_types;
 mod operators;
 mod panics;
 mod pipelines;
+mod program_stack;
 mod records;
 mod reference_counting;
 mod run;

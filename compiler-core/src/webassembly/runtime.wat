@@ -742,3 +742,128 @@
       (i32.const 4)))
   (global.set $rt.live_blocks
     (i32.sub (global.get $rt.live_blocks) (i32.const 1))))
+
+;; ---------------------------------------------------------------------------------------
+;; Program stack
+;; ---------------------------------------------------------------------------------------
+;;
+;; These are the helpers that compiled code uses for $rt.program_stack. Compiled functions
+;; have no wasm parameters or results. Each one has a part of the stack instead:
+;;
+;;   | arguments | captures | variables and temporary values ...
+;;   ^ start index
+;;
+;; The caller pushes the arguments. When the function returns, all its slots are gone, and
+;; its result is at the start index.
+;;
+;; $start is always the start index of the running function, and $offset counts slots from
+;; there. The compiler knows all offsets, so they are constants in the code. The items move
+;; in memory when the stack grows, so compiled code never keeps the address of a slot.
+;;
+;; Every slot is one reference to its object. So copying a value retains it, removing one
+;; releases it, and moving one does neither.
+;;
+;; A slot that doesn't exist traps. Only a bug in the compiler can cause that.
+
+;; Starts a function: makes room for $space slots above its arguments and captures, and
+;; returns its start index. $arguments counts the captures too.
+(func $rt.enter (param $arguments i32) (param $space i32) (result i32)
+  (call $rt.stack_reserve (global.get $rt.program_stack) (local.get $space))
+  (i32.sub
+    (i32.load offset=4 (global.get $rt.program_stack))
+    (local.get $arguments)))
+
+;; Pushes a value without retaining it. It doesn't check that there is room, so it is only
+;; for functions that reserved it with $rt.enter.
+(func $rt.push (param $tag i32) (param $data i64)
+  (call $rt.stack_push_unchecked
+    (global.get $rt.program_stack)
+    (local.get $tag)
+    (local.get $data)))
+
+;; Pushes a copy of the value in a slot. Like $rt.push, it is only for functions that
+;; reserved the room for it.
+(func $rt.push_copy (param $start i32) (param $offset i32)
+  (local $index i32)
+  (local $slot i32)
+  (local.set $index (i32.add (local.get $start) (local.get $offset)))
+  (if (i32.ge_u
+        (local.get $index)
+        (i32.load offset=4 (global.get $rt.program_stack)))
+    (then (unreachable)))
+  (local.set $slot
+    (i32.add
+      (i32.load (global.get $rt.program_stack))
+      (i32.shl (local.get $index) (i32.const 4))))
+  (call $rt.retain
+    (i32.load (local.get $slot))
+    (i64.load offset=8 (local.get $slot)))
+  (call $rt.push
+    (i32.load (local.get $slot))
+    (i64.load offset=8 (local.get $slot))))
+
+;; Removes the newest value and releases it.
+(func $rt.drop
+  (call $rt.release (call $rt.stack_pop (global.get $rt.program_stack))))
+
+;; Removes the newest value, which must be a Bool, and returns 1 for True and 0 for False.
+;; There is nothing to release, because a Bool is stored in place.
+(func $rt.pop_bool (result i32)
+  (local $data i64)
+  (call $rt.stack_pop (global.get $rt.program_stack))
+  (local.set $data)
+  ;; The tag.
+  (drop)
+  (i32.wrap_i64 (local.get $data)))
+
+;; Releases the slots from an offset on, except for the newest $count, which move down into
+;; their place. It has three uses:
+;;
+;;   end of a block       $offset is where its variables start, and $count is 1 for its
+;;                        result
+;;   end of a function    $offset is 0, and $count is 1 for its result
+;;   before a tail call   $offset is 0, and $count is the number of new arguments
+(func $rt.release_below (param $start i32) (param $offset i32) (param $count i32)
+  (local $index i32)
+  (local $target i32)
+  (local $kept i32)
+  (local $slot i32)
+  (local.set $index (i32.add (local.get $start) (local.get $offset)))
+  (if (i32.gt_u
+        (i32.add (local.get $index) (local.get $count))
+        (i32.load offset=4 (global.get $rt.program_stack)))
+    (then (unreachable)))
+
+  ;; The addresses of the first slot to release, and of the first one to keep. They stay
+  ;; valid, because $rt.release never makes the program stack grow.
+  (local.set $target
+    (i32.add
+      (i32.load (global.get $rt.program_stack))
+      (i32.shl (local.get $index) (i32.const 4))))
+  (local.set $kept
+    (i32.add
+      (i32.load (global.get $rt.program_stack))
+      (i32.shl
+        (i32.sub
+          (i32.load offset=4 (global.get $rt.program_stack))
+          (local.get $count))
+        (i32.const 4))))
+
+  (local.set $slot (local.get $target))
+  (loop $next
+    (if (i32.lt_u (local.get $slot) (local.get $kept))
+      (then
+        (call $rt.release
+          (i32.load (local.get $slot))
+          (i64.load offset=8 (local.get $slot)))
+        (local.set $slot (i32.add (local.get $slot) (i32.const 16)))
+        (br $next))))
+
+  ;; The two ranges can overlap, which memory.copy allows.
+  (memory.copy
+    (local.get $target)
+    (local.get $kept)
+    (i32.shl (local.get $count) (i32.const 4)))
+  (i32.store offset=4
+    (global.get $rt.program_stack)
+    (i32.add (local.get $index) (local.get $count))))

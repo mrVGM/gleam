@@ -1,0 +1,288 @@
+//! Tests of the runtime helpers that compiled code uses for the program stack.
+
+use wasmtime::{Trap, TypedFunc, WasmParams, WasmResults};
+
+use super::objects::{FREED, Objects, Value, int, nil, tag};
+use crate::webassembly::wasm_value::WasmValueType;
+
+/// The runtime doesn't export these, because only the tests call them from outside.
+const PROGRAM_STACK_EXPORTS: &str = r#"
+(export "enter" (func $rt.enter))
+(export "push" (func $rt.push))
+(export "push_copy" (func $rt.push_copy))
+(export "drop" (func $rt.drop))
+(export "pop_bool" (func $rt.pop_bool))
+(export "release_below" (func $rt.release_below))
+"#;
+
+/// The program stack, and the objects that a test builds for it. The methods with the names
+/// of the helpers only call them.
+struct ProgramStack {
+    objects: Objects,
+    is_keeping_freed: bool,
+}
+
+impl ProgramStack {
+    fn new(is_keeping_freed: bool) -> Self {
+        let mut objects = Objects::with_exports(PROGRAM_STACK_EXPORTS);
+        if is_keeping_freed {
+            objects.keep_freed();
+        }
+        Self { objects, is_keeping_freed }
+    }
+
+    /// One that reuses the memory of freed objects, and one that keeps it. Only the first
+    /// can check the whole heap, and only the second finds every use of a freed object.
+    fn both() -> [Self; 2] {
+        [false, true].map(Self::new)
+    }
+
+    /// Calls an exported function that can trap.
+    fn call<Params, Results>(&mut self, name: &str, params: Params) -> Result<Results, Trap>
+    where
+        Params: WasmParams,
+        Results: WasmResults,
+    {
+        let function: TypedFunc<Params, Results> = self.objects.heap.function(name);
+        function
+            .call(&mut self.objects.heap.store, params)
+            .map_err(|error| error.downcast().expect("only traps can happen"))
+    }
+
+    fn enter(&mut self, arguments: u32, space: u32) -> Result<u32, Trap> {
+        self.call("enter", (arguments, space))
+    }
+
+    fn push_copy(&mut self, start: u32, offset: u32) -> Result<(), Trap> {
+        self.call("push_copy", (start, offset))
+    }
+
+    fn drop(&mut self) -> Result<(), Trap> {
+        self.call("drop", ())
+    }
+
+    fn pop_bool(&mut self) -> Result<u32, Trap> {
+        self.call("pop_bool", ())
+    }
+
+    fn release_below(&mut self, start: u32, offset: u32, count: u32) -> Result<(), Trap> {
+        self.call("release_below", (start, offset, count))
+    }
+
+    /// Moves the values to the stack. They must fit into the 16 slots of a new one.
+    fn push(&mut self, values: &[Value]) {
+        for value in values {
+            self.call::<_, ()>("push", *value).expect("pushing never traps");
+        }
+    }
+
+    /// Everything on the stack, from the oldest to the newest value.
+    fn values(&self) -> Vec<Value> {
+        let heap = &self.objects.heap;
+        let items = heap.word(self.objects.program_stack);
+        let (length, _) = self.size();
+        (0..length)
+            .map(|index| {
+                let slot = items + index * 16;
+                let [tag, unused, low, high] =
+                    [0, 4, 8, 12].map(|offset| heap.word(slot + offset));
+                assert_eq!(unused, 0, "the 4 bytes after the tag of item {index}");
+                (tag, u64::from(high) << 32 | u64::from(low))
+            })
+            .collect()
+    }
+
+    /// The length and the capacity.
+    fn size(&self) -> (u32, u32) {
+        self.objects.stack_size(self.objects.program_stack)
+    }
+
+    /// Checks that exactly these objects were freed since the last check, and that `live`
+    /// others exist.
+    fn check_freed(&mut self, freed: &[Value], live: u32) {
+        if self.is_keeping_freed {
+            for object in freed {
+                assert_eq!(self.objects.count(*object), FREED);
+            }
+        } else {
+            self.objects.check_freed(freed);
+        }
+        assert_eq!(self.objects.live(), live);
+    }
+}
+
+fn bool(value: bool) -> Value {
+    (tag(WasmValueType::Bool), value.into())
+}
+
+#[test]
+fn enter_a_function() {
+    for mut stack in ProgramStack::both() {
+        let values = [int(7), int(8), int(9)];
+        stack.push(&values);
+        assert_eq!(stack.size(), (3, 16));
+
+        assert_eq!(stack.enter(2, 20), Ok(1));
+        assert_eq!(stack.size(), (3, 32));
+        assert_eq!(stack.enter(0, 0), Ok(3));
+        assert_eq!(stack.size(), (3, 32));
+        assert_eq!(stack.values(), values);
+        stack.check_freed(&[], 0);
+    }
+}
+
+#[test]
+fn push_a_copy() {
+    for mut stack in ProgramStack::both() {
+        let [a, b] = ["a", "b"].map(|text| stack.objects.string(text));
+        stack.push(&[int(9), a, b]);
+
+        stack.push_copy(1, 0).expect("the slot exists");
+        assert_eq!(stack.values(), [int(9), a, b, a]);
+        assert_eq!((stack.objects.count(a), stack.objects.count(b)), (2, 1));
+
+        stack.push_copy(1, 1).expect("the slot exists");
+        assert_eq!(stack.values(), [int(9), a, b, a, b]);
+        assert_eq!((stack.objects.count(a), stack.objects.count(b)), (2, 2));
+
+        stack.push_copy(0, 0).expect("the slot exists");
+        assert_eq!(stack.values(), [int(9), a, b, a, b, int(9)]);
+        stack.check_freed(&[], 2);
+    }
+}
+
+#[test]
+fn drop_a_value() {
+    for mut stack in ProgramStack::both() {
+        let string = stack.objects.string("abc");
+        stack.push(&[string]);
+        stack.push_copy(0, 0).expect("the slot exists");
+        stack.push(&[int(9)]);
+
+        stack.drop().expect("the stack isn't empty");
+        assert_eq!(stack.values(), [string, string]);
+        assert_eq!(stack.objects.count(string), 2);
+
+        stack.drop().expect("the stack isn't empty");
+        assert_eq!(stack.values(), [string]);
+        assert_eq!(stack.objects.count(string), 1);
+        stack.check_freed(&[], 1);
+
+        stack.drop().expect("the stack isn't empty");
+        assert_eq!(stack.values(), []);
+        stack.check_freed(&[string], 0);
+    }
+}
+
+#[test]
+fn pop_a_bool() {
+    for mut stack in ProgramStack::both() {
+        stack.push(&[int(9), bool(false), bool(true)]);
+        assert_eq!(stack.pop_bool(), Ok(1));
+        assert_eq!(stack.values(), [int(9), bool(false)]);
+        assert_eq!(stack.pop_bool(), Ok(0));
+        assert_eq!(stack.values(), [int(9)]);
+    }
+}
+
+#[test]
+fn end_of_a_block() {
+    for mut stack in ProgramStack::both() {
+        let [a, b, c, d] = ["a", "b", "c", "d"].map(|text| stack.objects.string(text));
+        stack.push(&[int(9), a, b]);
+        stack.push_copy(1, 0).expect("the slot exists");
+        stack.push(&[c, d]);
+        assert_eq!(stack.values(), [int(9), a, b, a, c, d]);
+
+        stack.release_below(1, 1, 1).expect("the slots exist");
+        assert_eq!(stack.values(), [int(9), a, d]);
+        assert_eq!((stack.objects.count(a), stack.objects.count(d)), (1, 1));
+        stack.check_freed(&[b, c], 2);
+    }
+}
+
+#[test]
+fn nothing_to_release() {
+    for mut stack in ProgramStack::both() {
+        let [a, d] = ["a", "d"].map(|text| stack.objects.string(text));
+        stack.push(&[int(9), a, d]);
+
+        stack.release_below(1, 0, 2).expect("the slots exist");
+        assert_eq!(stack.values(), [int(9), a, d]);
+        assert_eq!((stack.objects.count(a), stack.objects.count(d)), (1, 1));
+        stack.check_freed(&[], 2);
+    }
+}
+
+/// The new arguments are longer than the released part, so they move into slots that they
+/// are still in.
+#[test]
+fn tail_call() {
+    for mut stack in ProgramStack::both() {
+        let [a, d] = ["a", "d"].map(|text| stack.objects.string(text));
+        stack.push(&[int(9), a, d, nil()]);
+
+        stack.release_below(1, 0, 2).expect("the slots exist");
+        assert_eq!(stack.values(), [int(9), d, nil()]);
+        assert_eq!(stack.objects.count(d), 1);
+        stack.check_freed(&[a], 1);
+    }
+}
+
+#[test]
+fn tail_call_with_more_arguments() {
+    for mut stack in ProgramStack::both() {
+        let [a, b, c, d] = ["a", "b", "c", "d"].map(|text| stack.objects.string(text));
+        stack.push(&[int(9), a, b, c, d]);
+
+        stack.release_below(1, 0, 3).expect("the slots exist");
+        assert_eq!(stack.values(), [int(9), b, c, d]);
+        stack.check_freed(&[a], 3);
+    }
+}
+
+#[test]
+fn tail_call_without_arguments() {
+    for mut stack in ProgramStack::both() {
+        let [a, b] = ["a", "b"].map(|text| stack.objects.string(text));
+        stack.push(&[int(9), a, b]);
+
+        stack.release_below(1, 0, 0).expect("the slots exist");
+        assert_eq!(stack.values(), [int(9)]);
+        stack.check_freed(&[a, b], 0);
+    }
+}
+
+#[test]
+fn release_and_keep_the_same_object() {
+    for mut stack in ProgramStack::both() {
+        let [a, b] = ["a", "b"].map(|text| stack.objects.string(text));
+        stack.push(&[int(9), a, b]);
+        stack.push_copy(1, 0).expect("the slot exists");
+
+        stack.release_below(1, 0, 1).expect("the slots exist");
+        assert_eq!(stack.values(), [int(9), a]);
+        assert_eq!(stack.objects.count(a), 1);
+        stack.check_freed(&[b], 1);
+    }
+}
+
+#[test]
+fn slots_that_do_not_exist() {
+    for mut stack in ProgramStack::both() {
+        assert_eq!(stack.drop(), Err(Trap::UnreachableCodeReached));
+        assert_eq!(stack.pop_bool(), Err(Trap::UnreachableCodeReached));
+        assert_eq!(stack.push_copy(0, 0), Err(Trap::UnreachableCodeReached));
+        assert_eq!(stack.size(), (0, 16));
+
+        let string = stack.objects.string("abc");
+        let values = [int(9), string, nil()];
+        stack.push(&values);
+        assert_eq!(stack.push_copy(1, 2), Err(Trap::UnreachableCodeReached));
+        assert_eq!(stack.release_below(1, 0, 3), Err(Trap::UnreachableCodeReached));
+        assert_eq!(stack.release_below(1, 2, 1), Err(Trap::UnreachableCodeReached));
+        assert_eq!(stack.values(), values);
+        assert_eq!(stack.objects.count(string), 1);
+        stack.check_freed(&[], 1);
+    }
+}
