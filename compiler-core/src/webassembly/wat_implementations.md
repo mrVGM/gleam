@@ -252,6 +252,8 @@ greatest height minus the number of arguments.
 | `Closure` | `PushCopy` for each capture, then `$rt.create_composite`, as for a record, with the table index as the variant index |
 | `CallValue` | the function, the arguments in order, then `(call $rt.call_value <arguments>)`. With `is_tail`, `ReleaseBelow { offset: 0, count: arguments + 1 }` if there is anything below them, then `return_call` |
 | `LocalGet` of a capture | `PushCopy` with its position after the arguments |
+| `Constant` | a function without arguments: the value, then `SetConstant`, which moves it from the stack into the globals. It is the only function that leaves no result |
+| `ConstantGet` | `(call $rt.push_retained <tag> <data>)` with the globals of the constant |
 | anything else | the compiler stops with a clear message |
 
 A chain of `AIf` or of operands can be very long, so neither the lowering nor the printer
@@ -339,7 +341,11 @@ may contain an absolute address or table index:
   table and remembers where its part begins. A module has a fixed object for each named
   function that it uses as a value. Each module has its own table entry for such a function,
   so the table index doesn't identify it, but its name does.
-- **Constants** are pairs of mutable globals, for the tag and the data, set at start in the existing order.
+- **Constants** are pairs of mutable globals, for the tag and the data. Each constant has a
+  function with its name, which reserves its own space, computes the value and moves it into
+  the globals. The init calls these functions as its last step, in the order of `WasmOp`,
+  which has every constant after those that it uses. The module keeps its reference to the
+  value forever. Constants that nothing uses are set too.
 - **The runtime** has names that start with `$rt.`, which compiled names can't. It is the
   first fragment of a program, because imports have to come before everything else.
 - All of this happens in one `$init_<module>` function. Every module has one, also when it
@@ -424,7 +430,8 @@ have the type of the value there, so these trap when they run.
   reserves, and one value too many overwrites the next block of the heap. Other functions
   can get more than they reserve, because the stack at least doubles when it grows. And if
   `main` reserves nothing at all, the stack keeps its first 16 slots.
-- **Fixed objects** are still there after `main`, with the same content as after the inits.
+- **Fixed objects**, including those that constants hold, are still there after `main`, with
+  the same content as after the inits.
   This includes their counts, because a literal that is retained too often is no leaked
   block, so no other check finds it.
 - **Endless loops:** the tests stop a module after 30 seconds, with the epoch interruption
