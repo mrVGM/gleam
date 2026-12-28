@@ -21,14 +21,15 @@ What works:
 - Tests compile a Gleam module to real WAT and run its `main` in wasmtime.
   `assert_run!` checks what it prints, that it releases everything, that it never uses a
   freed object, and that the heap is intact. `gleam build` still writes the pseudo code.
-- Programs of one module can use Int, Bool, Nil and String, with `echo`, all operators on
-  them, `let`, blocks, `case`, also with string prefixes, guards, calls of named functions,
-  tail calls, `assert` and `let assert`. They can create lists, tuples and records
-  of custom types, match on them, compare them, and read and update fields. `echo` prints only
-  a fixed text for these, such as `Internal List`. Panics only trap, without a message. For
-  everything else `lower.rs` panics with the name of the missing feature,
-  also in functions that nothing calls and branches that never run. Only code after an op
-  that never returns is skipped.
+- Programs of one module can use all types except Float and BitArray, and everything in the
+  list "Implemented" below except module constants and bit array expressions. These are still
+  missing or simpler than on the other targets:
+  - `echo` prints only a fixed text for lists, tuples, records and functions, such as
+    `Internal List`.
+  - Panics only trap, without a message.
+  - For everything else `lower.rs` panics with the name of the missing feature, also in
+    functions that nothing calls and branches that never run. Only code after an op that
+    never returns is skipped.
 - The tour samples that need nothing else run in the tests too, with `assert_run!` next to
   `assert_wasm!`.
 - In `runtime.wat`:
@@ -39,7 +40,9 @@ What works:
   - reference counting for all objects: `$rt.retain` and `$rt.release`
   - the helpers that compiled code uses for the program stack, such as `$rt.push` and
     `$rt.release_below`
-  - the operators on Int, and equality of all types except Float, which traps, such as `$rt.add_int`
+  - the operators on Int, such as `$rt.add_int`, and equality of all types except Float, which
+    traps
+  - calling function values: `$rt.call_value`, and the table of these functions
   - creating and reading lists, tuples and records, such as `$rt.create_list` and
     `$rt.get_field`
   - printing Nil, Bool, Int and String, and a fixed text for all other types except Float,
@@ -68,7 +71,8 @@ Decisions that are not in the design:
 - A read of a variable's part, such as the first element of a list, copies the variable to
   the stack first. Reading directly from its slot was measured, and saves only 3 to 11%.
 - A program can have at most 100,000 different string literals, because each one has a data
-  segment and wasmtime allows no more of them.
+  segment and wasmtime allows no more of them. Each module that uses a named function as a
+  value has a literal for its name, which counts too.
 
 Not decided yet:
 
