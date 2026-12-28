@@ -199,8 +199,11 @@ pub fn run_code(code: &str) -> Run {
 fn run_checking_heap(mut objects: Objects, expected_blocks: u32) -> Run {
     // With a capacity of 0, `main` gets exactly the space that it reserves, and a value too
     // many overwrites the header of the next block. Otherwise the 16 slots of a new stack would
-    // hide most mistakes. A function that `main` calls can still get more than it reserves,
-    // because the stack at least doubles when it grows.
+    // hide most mistakes.
+    //
+    // Two mistakes still go unnoticed. When `main` reserves nothing at all, the stack keeps its
+    // first block with the 16 slots. And a function that `main` calls can get more than it
+    // reserves, because the stack at least doubles when it grows.
     objects.write(objects.program_stack + 8, &0_u32.to_le_bytes());
 
     let trap = objects.heap.call("run").and_then(|()| objects.heap.call("drop")).err();
