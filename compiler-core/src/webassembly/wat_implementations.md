@@ -378,8 +378,8 @@ Each stage is a few small commits, and all tests pass after each commit.
 Externals (so `gleam_stdlib` too), `case` on bit arrays, `echo ... as`, source locations
 in messages, and Ints beyond 64 bits. Where the lowering meets something not implemented,
 the compiler stops with a clear message instead of writing broken WAT. The exceptions are
-`echo` and equality of types that the runtime doesn't support yet. `WasmOp` doesn't have the
-type of the value there, so these trap when they run.
+`echo` of a Float and equality of types that the runtime doesn't support yet. `WasmOp` doesn't
+have the type of the value there, so these trap when they run.
 
 ## Verification
 

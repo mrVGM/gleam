@@ -23,11 +23,12 @@ What works:
   freed object, and that the heap is intact. `gleam build` still writes the pseudo code.
 - Programs of one module can use Int, Bool, Nil and String, with `echo`, all operators on
   them, `let`, blocks, `case`, also with string prefixes, guards, calls of named functions,
-  tail calls, `assert` and `let assert`. They can create lists and tuples and match on
-  them, but `echo` and equality of these trap. Panics only trap, without a message. For
-  everything else `lower.rs` panics with the name of the missing feature, also in functions
-  that nothing calls and branches that never run. Only code after an op that never returns
-  is skipped.
+  tail calls, `assert` and `let assert`. They can create lists, tuples and records
+  of custom types, match on them and read and update fields. `echo` prints only a fixed text
+  for these, such as `Internal List`, and equality of them traps. Panics only trap, without
+  a message. For everything else `lower.rs` panics with the name of the missing feature,
+  also in functions that nothing calls and branches that never run. Only code after an op
+  that never returns is skipped.
 - The tour samples that need nothing else run in the tests too, with `assert_run!` next to
   `assert_wasm!`.
 - In `runtime.wat`:
@@ -40,8 +41,9 @@ What works:
     `$rt.release_below`
   - the operators on Int, and equality of Nil, Int, Bool and String, such as `$rt.add_int`
   - creating and reading lists, tuples and records, such as `$rt.create_list` and
-    `$rt.get_field`. Nothing lowers records yet.
-  - printing Nil, Bool, Int and String: `$rt.echo`. The line with the source location, colours and
+    `$rt.get_field`
+  - printing Nil, Bool, Int and String, and a fixed text for all other types except Float,
+    which traps: `$rt.echo`. The line with the source location, colours and
     the message of `echo ... as` are missing.
 
   Their tests drive them from Rust and check the whole heap (`tests/heap.rs`).
