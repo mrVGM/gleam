@@ -71,8 +71,14 @@ impl Heap {
             .map_err(|error| error.downcast().expect("only traps can happen"))
     }
 
-    /// Fills the block, and checks the heap.
     fn alloc(&mut self, size: u32) -> u32 {
+        let pointer = self.alloc_unchecked(size);
+        let _ = self.check();
+        pointer
+    }
+
+    /// Fills the block, but doesn't check the heap.
+    fn alloc_unchecked(&mut self, size: u32) -> u32 {
         let pointer = self.try_alloc(size).expect("there is enough memory");
         assert_eq!(pointer % 8, 0, "{pointer} is not aligned");
         let fill = self.last_fill.wrapping_add(1);
@@ -80,7 +86,6 @@ impl Heap {
         self.payload(pointer, size).fill(fill);
         let existing = self.allocated.insert(pointer, (size, fill));
         assert_eq!(existing, None, "{pointer} is already allocated");
-        let _ = self.check();
         pointer
     }
 
@@ -91,15 +96,19 @@ impl Heap {
             .map_err(|error| error.downcast().expect("only traps can happen"))
     }
 
-    /// Checks that nothing else wrote to the block, and then the heap.
     fn free(&mut self, pointer: u32) {
+        self.free_unchecked(pointer);
+        let _ = self.check();
+    }
+
+    /// Checks that nothing else wrote to the block, but doesn't check the heap.
+    fn free_unchecked(&mut self, pointer: u32) {
         let (size, fill) = self.allocated.remove(&pointer).expect("the pointer is allocated");
         assert!(
             self.payload(pointer, size).iter().all(|byte| *byte == fill),
             "the {size} bytes at {pointer} were overwritten"
         );
         self.try_free(pointer).expect("the pointer is allocated");
-        let _ = self.check();
     }
 
     fn payload(&mut self, pointer: u32, size: u32) -> &mut [u8] {
@@ -351,4 +360,75 @@ fn freed_twice() {
     heap.free(second);
     assert_eq!(heap.try_free(second), Err(Trap::UnreachableCodeReached));
     let _ = heap.check();
+}
+
+// One test for each seed, so that they run in parallel.
+
+#[test]
+fn random_sizes_with_seed_1() {
+    allocate_and_free_at_random(1);
+}
+
+#[test]
+fn random_sizes_with_seed_2() {
+    allocate_and_free_at_random(2);
+}
+
+#[test]
+fn random_sizes_with_seed_3() {
+    allocate_and_free_at_random(3);
+}
+
+fn allocate_and_free_at_random(seed: u64) {
+    let mut random = Random::new(seed);
+    let mut heap = Heap::new();
+    let mut pointers = vec![];
+    for step in 0..20_000 {
+        // The heap grows and shrinks in turns.
+        let allocations_in_10 = if step / 2500 % 2 == 0 { 6 } else { 4 };
+        if pointers.is_empty() || random.below(10) < allocations_in_10 {
+            let size = match random.below(100) {
+                0..70 => random.below(130),
+                70..97 => random.below(5000),
+                _ => random.below(200_000),
+            };
+            pointers.push(heap.alloc_unchecked(size));
+        } else {
+            heap.free_unchecked(random.take(&mut pointers));
+        }
+        if step % 16 == 0 {
+            let _ = heap.check();
+        }
+    }
+
+    while !pointers.is_empty() {
+        heap.free_unchecked(random.take(&mut pointers));
+    }
+    let blocks = heap.check();
+    assert_eq!(heap.global(heap.live_blocks), 0);
+    let size = heap.memory.data_size(&heap.store) as u32 - 4 - HEAP_START;
+    assert_eq!(blocks, [(HEAP_START, size, true)]);
+}
+
+/// The generator xorshift64, which gives the same numbers in every run.
+struct Random(u64);
+
+impl Random {
+    fn new(seed: u64) -> Self {
+        // Spreads the bits of small seeds, which would give small numbers at first.
+        Self(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15))
+    }
+
+    fn below(&mut self, limit: u32) -> u32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        // The high half is more random than the low one.
+        (self.0 >> 32) as u32 % limit
+    }
+
+    fn take(&mut self, pointers: &mut Vec<u32>) -> u32 {
+        let index = self.below(pointers.len() as u32);
+        pointers.swap_remove(index as usize)
+    }
 }
