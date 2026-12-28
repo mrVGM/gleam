@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use strum::IntoEnumIterator;
 use wasmtime::{Trap, TypedFunc};
 
-use super::heap::Heap;
+use super::heap::{Heap, Random};
 use crate::webassembly::wasm_value::WasmValueType;
 
 /// Each tag of the runtime, with the name of its `WasmValueType`.
@@ -517,4 +517,184 @@ fn free_linked_records(fields: fn(Value, Value) -> [Value; 2], work_stack_capaci
     assert_eq!(objects.stack_size(objects.work_stack), (0, work_stack_capacity));
     objects.sizes.clear();
     objects.check();
+}
+
+// One test for each seed, so that they run in parallel.
+
+#[test]
+fn random_objects_with_seed_1() {
+    use_objects_at_random(1, Objects::new());
+}
+
+#[test]
+fn random_objects_with_seed_2() {
+    use_objects_at_random(2, Objects::new());
+}
+
+#[test]
+fn random_objects_with_seed_3_keeping_freed() {
+    use_objects_at_random(3, Objects::keeping_freed());
+}
+
+fn use_objects_at_random(seed: u64, objects: Objects) {
+    let mut random = Random::new(seed);
+    let mut model = Model::new(objects);
+    for step in 0..20_000 {
+        // The number of objects grows and shrinks in turns.
+        let new_in_10 = if step / 2500 % 2 == 0 { 6 } else { 3 };
+        let choice = random.below(10);
+        if model.references.is_empty() || choice < new_in_10 {
+            model.create(&mut random);
+        } else if choice == new_in_10 {
+            let index = model.random_reference(&mut random);
+            model.copy(index);
+        } else {
+            let index = model.random_reference(&mut random);
+            model.release(index);
+        }
+        if step % 16 == 0 {
+            model.check();
+        }
+    }
+
+    while !model.references.is_empty() {
+        model.release(0);
+    }
+    model.check();
+    assert_eq!(model.objects.live(), 0);
+}
+
+/// An object as it should be.
+struct ModelObject {
+    value: Value,
+    count: u32,
+    /// The ids of the objects it has references to.
+    holds: Vec<usize>,
+}
+
+/// Counts the references of each object without the runtime, to compare the two.
+struct Model {
+    objects: Objects,
+    is_keeping_freed: bool,
+    /// All objects that were ever created. The index is the id. Those with a count of 0 are
+    /// freed.
+    created: Vec<ModelObject>,
+    /// The ids of the objects that the test has references to, once for each reference.
+    references: Vec<usize>,
+}
+
+impl Model {
+    fn new(mut objects: Objects) -> Self {
+        Self {
+            is_keeping_freed: objects.heap.read_global("keep_freed") != 0,
+            objects,
+            created: vec![],
+            references: vec![],
+        }
+    }
+
+    fn random_reference(&self, random: &mut Random) -> usize {
+        random.below(self.references.len() as u32) as usize
+    }
+
+    /// Creates an object of a random type, and keeps the reference to it. It can only hold
+    /// objects that are older, so there are no cycles.
+    fn create(&mut self, random: &mut Random) {
+        let value_type = COUNTED[random.below(COUNTED.len() as u32) as usize];
+        let mut holds = vec![];
+        let value = match value_type {
+            WasmValueType::String => {
+                let length = random.below(60) as usize;
+                self.objects.string(&"a".repeat(length))
+            }
+            WasmValueType::BitArray => {
+                let length = random.below(60) as usize;
+                self.objects.bit_array(&vec![7; length])
+            }
+            WasmValueType::List => {
+                let element = self.random_value(random, &mut holds);
+                let next = self.random_list(random, &mut holds);
+                self.objects.cell(element, next)
+            }
+            _ => {
+                let values: Vec<Value> = (0..random.below(6))
+                    .map(|_| self.random_value(random, &mut holds))
+                    .collect();
+                self.objects.composite(value_type, &values)
+            }
+        };
+        self.references.push(self.created.len());
+        self.created.push(ModelObject { value, count: 1, holds });
+    }
+
+    /// A value for a new object. If it is an object itself, its id is added to `holds`.
+    fn random_value(&mut self, random: &mut Random, holds: &mut Vec<usize>) -> Value {
+        if self.references.is_empty() || random.below(3) == 0 {
+            // 65536 is also the address of the program stack.
+            return [nil(), int(65536), empty_list()][random.below(3) as usize];
+        }
+        let index = self.random_reference(random);
+        self.give_away(index, random, holds)
+    }
+
+    /// Like `random_value`, but always a list.
+    fn random_list(&mut self, random: &mut Random, holds: &mut Vec<usize>) -> Value {
+        if self.references.is_empty() {
+            return empty_list();
+        }
+        let index = self.random_reference(random);
+        if self.created[self.references[index]].value.0 != tag(WasmValueType::List) {
+            return empty_list();
+        }
+        self.give_away(index, random, holds)
+    }
+
+    /// Moves a reference of the test into a new object, or a copy of it.
+    fn give_away(&mut self, index: usize, random: &mut Random, holds: &mut Vec<usize>) -> Value {
+        if random.below(2) == 0 {
+            self.copy(index);
+        }
+        let id = self.references.swap_remove(index);
+        holds.push(id);
+        self.created[id].value
+    }
+
+    /// Retains an object, and keeps one more reference to it.
+    fn copy(&mut self, index: usize) {
+        let id = self.references[index];
+        self.objects.retain(self.created[id].value);
+        self.created[id].count += 1;
+        self.references.push(id);
+    }
+
+    fn release(&mut self, index: usize) {
+        let id = self.references.swap_remove(index);
+        self.objects.release(self.created[id].value);
+
+        let mut to_release = vec![id];
+        while let Some(id) = to_release.pop() {
+            let object = &mut self.created[id];
+            object.count -= 1;
+            if object.count == 0 {
+                to_release.extend(&object.holds);
+                let _ = self.objects.sizes.remove(&(object.value.1 as u32));
+            }
+        }
+    }
+
+    /// Compares all counts, and checks the heap if that is possible.
+    fn check(&mut self) {
+        for object in &self.created {
+            // The memory of a freed object can have any content, unless it is kept.
+            if object.count > 0 || self.is_keeping_freed {
+                let expected = if object.count > 0 { object.count } else { FREED };
+                assert_eq!(self.objects.count(object.value), expected);
+            }
+        }
+        let live = self.created.iter().filter(|object| object.count > 0).count();
+        assert_eq!(self.objects.live() as usize, live);
+        if !self.is_keeping_freed {
+            self.objects.check();
+        }
+    }
 }
