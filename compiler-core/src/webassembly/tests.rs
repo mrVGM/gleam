@@ -37,6 +37,7 @@ mod lists;
 mod generics;
 mod literals;
 mod nil;
+mod objects;
 mod opaque_types;
 mod operators;
 mod panics;

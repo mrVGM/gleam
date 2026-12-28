@@ -1,0 +1,195 @@
+//! Builds Gleam values in the heap of the runtime from Rust, and checks which of them exist.
+//! For the tests of everything in the runtime that uses values.
+
+use std::collections::BTreeMap;
+
+use wasmtime::{Trap, TypedFunc};
+
+use super::heap::Heap;
+use crate::webassembly::wasm_value::WasmValueType;
+
+/// The runtime doesn't export these, because only the tests use them from outside.
+const EXPORTS: &str = r#"
+(export "init" (func $rt.init))
+(export "retain" (func $rt.retain))
+(export "release" (func $rt.release))
+(export "program_stack" (global $rt.program_stack))
+(export "work_stack" (global $rt.work_stack))
+(export "keep_freed" (global $rt.keep_freed))
+"#;
+
+/// The count of an object that was freed with `$rt.keep_freed`.
+pub const FREED: u32 = u32::MAX;
+
+/// The blocks of the program stack and the work stack, two for each.
+const STACK_BLOCKS: u32 = 4;
+
+/// The tag and the data.
+pub type Value = (u32, u64);
+
+/// The runtime after `$rt.init`, and the objects that a test builds in its heap. A new
+/// object has a count of 1. Building it moves the values into it, without retaining them.
+pub struct Objects {
+    pub heap: Heap,
+    retain: TypedFunc<Value, ()>,
+    release: TypedFunc<Value, ()>,
+    pub program_stack: u32,
+    pub work_stack: u32,
+    /// The requested size for the address of each object that must exist.
+    pub sizes: BTreeMap<u32, u32>,
+}
+
+impl Objects {
+    pub fn new() -> Self {
+        Self::with_exports("")
+    }
+
+    /// `exports` are WAT module fields that export more of the runtime.
+    pub fn with_exports(exports: &str) -> Self {
+        let mut heap = Heap::with_exports(&format!("{EXPORTS}{exports}"));
+        let init: TypedFunc<(), ()> = heap.function("init");
+        init.call(&mut heap.store, ()).expect("there is enough memory");
+        Self {
+            retain: heap.function("retain"),
+            release: heap.function("release"),
+            program_stack: heap.read_global("program_stack"),
+            work_stack: heap.read_global("work_stack"),
+            heap,
+            sizes: BTreeMap::new(),
+        }
+    }
+
+    pub fn keeping_freed() -> Self {
+        let mut objects = Self::new();
+        objects.keep_freed();
+        objects
+    }
+
+    /// From now on, the runtime keeps the memory of freed objects. They are blocks in use
+    /// that are not counted as live, so `check` can't be used.
+    pub fn keep_freed(&mut self) {
+        self.heap.set_global("keep_freed", 1);
+    }
+
+    pub fn string(&mut self, text: &str) -> Value {
+        let length = text.len() as u32;
+        self.object(WasmValueType::String, &[1, length], text.as_bytes())
+    }
+
+    pub fn bit_array(&mut self, bytes: &[u8]) -> Value {
+        let bits = bytes.len() as u32 * 8;
+        self.object(WasmValueType::BitArray, &[1, bits], bytes)
+    }
+
+    /// `next` must be a list.
+    pub fn cell(&mut self, element: Value, next: Value) -> Value {
+        assert_eq!(next.0, tag(WasmValueType::List));
+        self.object(WasmValueType::List, &[1, next.1 as u32], &slots(&[element]))
+    }
+
+    /// A tuple, a record or a function with these fields or captures. The variant or table
+    /// index is 3, which the runtime must not use for anything here.
+    pub fn composite(&mut self, value_type: WasmValueType, values: &[Value]) -> Value {
+        self.object(value_type, &[1, 3, values.len() as u32, 0], &slots(values))
+    }
+
+    fn object(&mut self, value_type: WasmValueType, words: &[u32], rest: &[u8]) -> Value {
+        let mut bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+        bytes.extend(rest);
+        let size = bytes.len() as u32;
+        let address = self.heap.try_alloc(size).expect("there is enough memory");
+        self.write(address, &bytes);
+        let existing = self.sizes.insert(address, size);
+        assert_eq!(existing, None, "there already is an object at {address}");
+        (tag(value_type), address.into())
+    }
+
+    pub fn write(&mut self, address: u32, bytes: &[u8]) {
+        self.heap
+            .memory
+            .write(&mut self.heap.store, address as usize, bytes)
+            .expect("the address is in the memory");
+    }
+
+    pub fn try_retain(&mut self, value: Value) -> Result<(), Trap> {
+        self.retain
+            .call(&mut self.heap.store, value)
+            .map_err(|error| error.downcast().expect("only traps can happen"))
+    }
+
+    pub fn retain(&mut self, value: Value) {
+        self.try_retain(value).expect("the value exists");
+    }
+
+    pub fn try_release(&mut self, value: Value) -> Result<(), Trap> {
+        self.release
+            .call(&mut self.heap.store, value)
+            .map_err(|error| error.downcast().expect("only traps can happen"))
+    }
+
+    pub fn release(&mut self, value: Value) {
+        self.try_release(value).expect("the value exists");
+    }
+
+    pub fn count(&self, object: Value) -> u32 {
+        self.heap.word(object.1 as u32)
+    }
+
+    /// How many objects exist, as counted by the runtime.
+    pub fn live(&mut self) -> u32 {
+        self.heap.live_blocks() - STACK_BLOCKS
+    }
+
+    /// Checks that exactly these objects were freed since the last check.
+    pub fn check_freed(&mut self, objects: &[Value]) {
+        for (_, address) in objects {
+            let _ = self.sizes.remove(&(*address as u32)).expect("the object existed");
+        }
+        self.check();
+    }
+
+    /// The length and the capacity of a stack.
+    pub fn stack_size(&self, stack: u32) -> (u32, u32) {
+        (self.heap.word(stack + 4), self.heap.word(stack + 8))
+    }
+
+    /// Checks the whole heap. Its blocks must be the objects that must exist and the two
+    /// stacks, and nothing may be left on the work stack.
+    pub fn check(&mut self) {
+        let mut blocks = self.sizes.clone();
+        for stack in [self.program_stack, self.work_stack] {
+            let (_, capacity) = self.stack_size(stack);
+            for (pointer, size) in [(stack, 12), (self.heap.word(stack), capacity * 16)] {
+                let existing = blocks.insert(pointer, size);
+                assert_eq!(existing, None, "{pointer} is used twice");
+            }
+        }
+        let _ = self.heap.check_with(&blocks);
+        assert_eq!(self.stack_size(self.work_stack).0, 0, "the work stack isn't empty");
+    }
+}
+
+pub fn tag(value_type: WasmValueType) -> u32 {
+    value_type.get_value_type_id().expect("the type isn't generic").into()
+}
+
+pub fn nil() -> Value {
+    (tag(WasmValueType::Nil), 0)
+}
+
+pub fn int(number: i64) -> Value {
+    (tag(WasmValueType::Int), number as u64)
+}
+
+pub fn empty_list() -> Value {
+    (tag(WasmValueType::List), 0)
+}
+
+/// The bytes of values in memory.
+fn slots(values: &[Value]) -> Vec<u8> {
+    values
+        .iter()
+        .flat_map(|(tag, data)| [u64::from(*tag).to_le_bytes(), data.to_le_bytes()])
+        .flatten()
+        .collect()
+}
