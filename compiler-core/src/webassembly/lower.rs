@@ -18,12 +18,16 @@ use crate::webassembly::{
 
 /// Lowers the module with this name, from its constants and functions.
 ///
-/// Panics when something in them isn't implemented yet, also in a function that nothing
-/// calls. Only code after an op that never returns can contain anything.
+/// Panics when something in them isn't implemented yet, also in a constant or function that
+/// nothing uses. Only code after an op that never returns can contain anything.
 pub fn lower_module(name: &str, ops: &[WasmOp]) -> WatModule {
     let mut module = ModuleLowering::default();
+    let mut constants = vec![];
     let mut functions = vec![];
     for op in ops {
+        if let WasmOp::Constant { name, .. } = op {
+            constants.push(name.clone());
+        }
         module.anonymous_functions = 0;
         functions.push(lower_function(op, &mut module));
         // Each of these can add the anonymous functions that are inside it.
@@ -37,7 +41,7 @@ pub fn lower_module(name: &str, ops: &[WasmOp]) -> WatModule {
         strings,
         fixed_records,
         function_values,
-        constants: vec![],
+        constants,
         functions,
     }
 }
@@ -71,8 +75,8 @@ struct ModuleLowering<'a> {
     /// The anonymous functions that were found but not lowered yet. Lowering them inside the
     /// function around them would need recursion, which could overflow the stack.
     waiting_functions: VecDeque<AnonymousFunction<'a>>,
-    /// How many anonymous functions were found so far in the current function of the source,
-    /// also inside other anonymous ones.
+    /// How many anonymous functions were found so far in the current function or constant of the
+    /// source, also inside other anonymous ones.
     anonymous_functions: usize,
 }
 
@@ -101,11 +105,12 @@ impl<'a> ModuleLowering<'a> {
     }
 
     /// Adds an anonymous function to the function values and returns its index there. Its code
-    /// is lowered later. `outer` is the function around it, which can be anonymous too.
+    /// is lowered later. `outer` is the function around it, which can be anonymous too, or the
+    /// constant.
     ///
     /// The first one in a function `main` is called `main$1`, and the first one inside that is
-    /// not `main$1$1` but has the next number. Names in Gleam have no `$`, so no other function
-    /// has the same name.
+    /// not `main$1$1` but has the next number. Names in Gleam have no `$`, and a constant can't
+    /// have the name of a function, so no other function has the same name.
     fn anonymous_function(
         &mut self,
         outer: &WasmName,
@@ -126,8 +131,10 @@ impl<'a> ModuleLowering<'a> {
     }
 }
 
-/// Adds what the function needs from the init to the module. Panics when something in the
-/// function isn't implemented yet.
+/// Lowers a function, or a constant to the function that sets it.
+///
+/// Adds what it needs from the init to the module. Panics when something in it isn't implemented
+/// yet.
 fn lower_function<'a>(op: &'a WasmOp, module: &mut ModuleLowering<'a>) -> WatFunction {
     match op {
         WasmOp::Function { name, arguments, return_type: _, body } => {
@@ -136,7 +143,13 @@ fn lower_function<'a>(op: &'a WasmOp, module: &mut ModuleLowering<'a>) -> WatFun
             };
             FunctionLowering::new(name, arguments, &[], module).lower(ops)
         }
-        WasmOp::Constant { name, .. } => not_implemented("constants", name),
+        WasmOp::Constant { name, type_: _, value } => {
+            let value = slice::from_ref(value.as_ref());
+            let mut function = FunctionLowering::new(name, &[], &[], module).lower(value);
+            // It takes the value off the stack, so this function leaves no result.
+            function.body.push(WatOp::SetConstant(name.clone()));
+            function
+        }
         _ => unreachable!("a module has only constants and functions"),
     }
 }
@@ -585,6 +598,13 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 self.steps.push(Step::Lower(function));
                 return;
             }
+            WasmOp::ConstantGet(constant) if constant.module != self.name.module => {
+                "constants of other modules"
+            }
+            WasmOp::ConstantGet(constant) => {
+                self.code.push(WatOp::PushConstant(constant.clone()));
+                return self.raise_height();
+            }
             // Printing the message isn't implemented yet. So its code isn't lowered, and
             // doesn't run.
             WasmOp::APanic { .. } | WasmOp::Trap => {
@@ -594,7 +614,6 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
             }
             WasmOp::AFloat(_) => "floats",
             WasmOp::ABitArray(_) => "bit arrays",
-            WasmOp::ConstantGet(_) => "constants",
             // It doesn't say what was missing.
             WasmOp::NotImplemented => "some of the code",
 

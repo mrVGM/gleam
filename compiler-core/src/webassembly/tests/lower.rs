@@ -123,8 +123,8 @@ fn nested_subtractions(last: i64) -> WasmOp {
 }
 
 /// The WAT of a Gleam module, which exports its function `run`. The tests that use it only call
-/// `$rt.init` and not the init of the module, so there must be no string literals in it, and it
-/// can't create variants without fields or use functions as values.
+/// `$rt.init` and not the init of the module, so there must be no string literals or constants in
+/// it, and it can't create variants without fields or use functions as values.
 fn compile_run(src: &str) -> String {
     format!(r#"{}(export "run" (func $fn_my/mod.run))"#, compile_wat(src))
 }
@@ -159,14 +159,6 @@ pub fn ignore_arguments(_, _name: Int) {
 )]
 fn feature_that_is_not_implemented() {
     let _ = compile_wat("pub fn main() { echo <<1>> }");
-}
-
-#[test]
-#[should_panic(
-    expected = "the WebAssembly target doesn't support constants yet, which my/mod.x needs"
-)]
-fn constant() {
-    let _ = compile_wat("const x = 1");
 }
 
 #[test]
@@ -901,6 +893,65 @@ fn other() {
 }
 "
     ));
+}
+
+/// The init sets `c` before `b`, which uses it. `b` needs two slots, for its element and `c`.
+/// `P` has fields, so `a` holds the function `a$1`. Nothing uses `d`, but it is set too.
+#[test]
+fn constants() {
+    insta::assert_snapshot!(compile_wat(
+        "
+pub type P {
+  P(Int)
+  Q
+}
+
+const a = P
+
+const b = [Q, ..c]
+
+const c = [P(1)]
+
+const d = f
+
+const n = 5
+
+pub fn main() {
+  #(a, b, n)
+}
+
+fn f() {
+  1
+}
+"
+    ));
+}
+
+#[test]
+#[should_panic(
+    expected = "the WebAssembly target doesn't support floats yet, which my/mod.x needs"
+)]
+fn constant_that_is_not_implemented() {
+    let _ = compile_wat("const x = 1.5");
+}
+
+/// The message has the name of the constant with the bit array, and not of the one before it.
+#[test]
+#[should_panic(expected = "doesn't support bit arrays yet, which my/mod.y needs")]
+fn part_of_a_constant_that_is_not_implemented() {
+    let _ = compile_wat("const x = [1]\nconst y = #(x, [<<1>>])");
+}
+
+#[test]
+#[should_panic(
+    expected = "doesn't support constants of other modules yet, which my/mod.main needs"
+)]
+fn constant_of_another_module() {
+    let modules = compile_modules(&[
+        ("a", "pub const x = 1"),
+        ("my/mod", "import a\npub fn main() { a.x }"),
+    ]);
+    let _ = lower_module("my/mod", &module_to_ops(&modules[1]));
 }
 
 /// The code after the panic isn't compiled, so the module has no function for it.

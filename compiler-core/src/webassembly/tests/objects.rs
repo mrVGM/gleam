@@ -56,10 +56,10 @@ impl Objects {
     /// program must also have the `OBJECT_EXPORTS`.
     ///
     /// All other blocks that the init leaves are the fixed objects of the program, such as its
-    /// string literals.
+    /// string literals and the objects that its constants hold.
     pub fn init(mut heap: Heap) -> Self {
         let init: TypedFunc<(), ()> = heap.function("init");
-        init.call(&mut heap.store, ()).expect("there is enough memory");
+        init.call(&mut heap.store, ()).expect("the init doesn't trap");
         let mut objects = Self {
             retain: heap.function("retain"),
             release: heap.function("release"),

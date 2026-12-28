@@ -1600,6 +1600,148 @@ fn next(v) {{
     );
 }
 
+/// The constants have values of all types, and some use constants that come later in the source.
+/// The loop reads one of them 1,000 times. The init also sets `unused`.
+#[test]
+fn constants() {
+    assert_run!(
+        r#"
+pub type Option(a) {
+  Some(a)
+  None
+}
+
+pub type Shape {
+  Named(name: String, inside: Shape)
+  Empty
+}
+
+pub const total = #(numbers, greeting)
+
+pub const greeting = "Hello, " <> name <> "!"
+
+const numbers = [0, ..rest]
+
+const name = "Joe"
+
+const rest = [1, 2]
+
+const nested = Named(greeting, Named("b", Empty))
+
+const updated = Named(..nested, name: "c")
+
+const none: Option(Int) = None
+
+const yes = True
+
+const nothing = Nil
+
+const empty = []
+
+const smallest = -9223372036854775808
+
+const unused = [name, "unused"]
+
+pub fn main() {
+  echo greeting
+  echo total == #([0, 1, 2], "Hello, Joe!")
+  echo nested == Named("Hello, Joe!", Named("b", Empty))
+  echo updated == Named("c", Named("b", Empty))
+  echo none == None
+  echo yes
+  echo nothing
+  echo empty == []
+  echo smallest
+  echo case greeting {
+    x if x == greeting && numbers != rest -> name
+    _ -> "other"
+  }
+  echo repeat(1000, "")
+  total
+}
+
+fn repeat(steps, last) {
+  case steps, nested {
+    0, _ -> last
+    _, Named(name, Named(_, _)) -> repeat(steps - 1, name)
+    _, _ -> "other"
+  }
+}
+"#,
+        r#""Hello, Joe!"
+True
+True
+True
+True
+True
+Nil
+True
+-9223372036854775808
+"Joe"
+"Hello, Joe!"
+"#
+    );
+}
+
+/// `make` holds one object, so it equals itself, but not another function that is created from
+/// `Pair`. The last `echo` isn't `"same"`, because the type checker replaces a constant in a guard
+/// by its value. So that guard compares two functions, as it does in JavaScript.
+#[test]
+fn constants_with_functions() {
+    assert_run!(
+        r#"
+pub type Pair {
+  Pair(first: Int, second: Int)
+}
+
+const make = Pair
+
+const same = make
+
+const makes = [Pair, Pair]
+
+const add = increment
+
+const table = [#("add", add), #("subtract", decrement)]
+
+pub fn main() {
+  echo make(1, 2) == Pair(1, 2)
+  echo make == make
+  echo make == same
+  echo make == Pair
+  echo makes == makes
+  echo case makes {
+    [a, b] -> a == b
+    _ -> True
+  }
+  echo add == increment
+  echo run(table, 10)
+  echo case Nil {
+    _ if make == make -> "same"
+    _ -> "different"
+  }
+}
+
+fn run(table, x: Int) {
+  case table {
+    [] -> x
+    [#("add", f), ..rest] -> run(rest, f(x) * 2)
+    [#(_, f), ..rest] -> run(rest, f(x))
+  }
+}
+
+fn increment(x: Int) {
+  x + 1
+}
+
+fn decrement(x: Int) {
+  x - 1
+}
+"#,
+        "True\nTrue\nTrue\nFalse\nTrue\nFalse\nTrue\n21\n\"different\"\n"
+    );
+}
+
 #[test]
 #[should_panic(expected = "live blocks after main")]
 fn finds_a_leak() {

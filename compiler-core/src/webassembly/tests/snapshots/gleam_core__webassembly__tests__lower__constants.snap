@@ -1,0 +1,117 @@
+---
+source: compiler-core/src/webassembly/tests/lower.rs
+expression: "compile_wat(\"\npub type P {\n  P(Int)\n  Q\n}\n\nconst a = P\n\nconst b = [Q, ..c]\n\nconst c = [P(1)]\n\nconst d = f\n\nconst n = 5\n\npub fn main() {\n  #(a, b, n)\n}\n\nfn f() {\n  1\n}\n\")"
+---
+(data $string_my/mod.0 "my/mod.f")
+(global $string_my/mod.0 (mut i32) (i32.const 0))
+
+(global $record_my/mod.0 (mut i32) (i32.const 0))
+
+(elem $functions_my/mod func $fn_my/mod.a$1 $fn_my/mod.f)
+(global $functions_my/mod (mut i32) (i32.const 0))
+
+(global $function_my/mod.1 (mut i32) (i32.const 0))
+
+(global $constant_tag_my/mod.n (mut i32) (i32.const 0))
+(global $constant_data_my/mod.n (mut i64) (i64.const 0))
+
+(global $constant_tag_my/mod.c (mut i32) (i32.const 0))
+(global $constant_data_my/mod.c (mut i64) (i64.const 0))
+
+(global $constant_tag_my/mod.b (mut i32) (i32.const 0))
+(global $constant_data_my/mod.b (mut i64) (i64.const 0))
+
+(global $constant_tag_my/mod.a (mut i32) (i32.const 0))
+(global $constant_data_my/mod.a (mut i64) (i64.const 0))
+
+(global $constant_tag_my/mod.d (mut i32) (i32.const 0))
+(global $constant_data_my/mod.d (mut i64) (i64.const 0))
+
+(func $init_my/mod
+ (global.set $string_my/mod.0 (call $rt.create_string (i32.const 8)))
+ (memory.init $string_my/mod.0 (i32.add (global.get $string_my/mod.0) (i32.const 8)) (i32.const 0) (i32.const 8))
+ (call $rt.create_composite (i32.const 8) (i32.const 1) (i32.const 0) (i32.const 0))
+ (global.set $record_my/mod.0 (call $rt.pop_object (i32.const 8)))
+ (global.set $functions_my/mod (table.grow $rt.functions (ref.null func) (i32.const 2)))
+ (table.init $rt.functions $functions_my/mod (global.get $functions_my/mod) (i32.const 0) (i32.const 2))
+ (call $rt.create_composite (i32.const 9) (i32.add (global.get $functions_my/mod) (i32.const 1)) (i32.const 0) (global.get $string_my/mod.0))
+ (global.set $function_my/mod.1 (call $rt.pop_object (i32.const 9)))
+ (call $fn_my/mod.n)
+ (call $fn_my/mod.c)
+ (call $fn_my/mod.b)
+ (call $fn_my/mod.a)
+ (call $fn_my/mod.d)
+)
+
+(func $fn_my/mod.n
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 0) (i32.const 1)))
+ (call $rt.push (i32.const 1) (i64.const 5))
+ (call $rt.stack_pop (global.get $rt.program_stack))
+ (global.set $constant_data_my/mod.n)
+ (global.set $constant_tag_my/mod.n)
+)
+
+(func $fn_my/mod.c
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 0) (i32.const 2)))
+ (call $rt.push (i32.const 1) (i64.const 1))
+ (call $rt.create_composite (i32.const 8) (i32.const 0) (i32.const 1) (i32.const 0))
+ (call $rt.push (i32.const 6) (i64.const 0))
+ (call $rt.create_list (i32.const 1))
+ (call $rt.stack_pop (global.get $rt.program_stack))
+ (global.set $constant_data_my/mod.c)
+ (global.set $constant_tag_my/mod.c)
+)
+
+(func $fn_my/mod.b
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 0) (i32.const 2)))
+ (call $rt.push_object (i32.const 8) (global.get $record_my/mod.0))
+ (call $rt.push_retained (global.get $constant_tag_my/mod.c) (global.get $constant_data_my/mod.c))
+ (call $rt.create_list (i32.const 1))
+ (call $rt.stack_pop (global.get $rt.program_stack))
+ (global.set $constant_data_my/mod.b)
+ (global.set $constant_tag_my/mod.b)
+)
+
+(func $fn_my/mod.a
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 0) (i32.const 1)))
+ (call $rt.create_composite (i32.const 9) (i32.add (global.get $functions_my/mod) (i32.const 0)) (i32.const 0) (i32.const 0))
+ (call $rt.stack_pop (global.get $rt.program_stack))
+ (global.set $constant_data_my/mod.a)
+ (global.set $constant_tag_my/mod.a)
+)
+
+(func $fn_my/mod.a$1
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 1) (i32.const 1)))
+ (call $rt.push_copy (local.get $start) (i32.const 0))
+ (call $rt.create_composite (i32.const 8) (i32.const 0) (i32.const 1) (i32.const 0))
+ (call $rt.release_below (local.get $start) (i32.const 0) (i32.const 1))
+)
+
+(func $fn_my/mod.d
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 0) (i32.const 1)))
+ (call $rt.push_object (i32.const 9) (global.get $function_my/mod.1))
+ (call $rt.stack_pop (global.get $rt.program_stack))
+ (global.set $constant_data_my/mod.d)
+ (global.set $constant_tag_my/mod.d)
+)
+
+(func $fn_my/mod.main
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 0) (i32.const 3)))
+ (call $rt.push_retained (global.get $constant_tag_my/mod.a) (global.get $constant_data_my/mod.a))
+ (call $rt.push_retained (global.get $constant_tag_my/mod.b) (global.get $constant_data_my/mod.b))
+ (call $rt.push_retained (global.get $constant_tag_my/mod.n) (global.get $constant_data_my/mod.n))
+ (call $rt.create_composite (i32.const 7) (i32.const 0) (i32.const 3) (i32.const 0))
+)
+
+(func $fn_my/mod.f
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 0) (i32.const 1)))
+ (call $rt.push (i32.const 1) (i64.const 1))
+)
