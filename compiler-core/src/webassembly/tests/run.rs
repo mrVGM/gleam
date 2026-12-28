@@ -681,9 +681,10 @@ fn panics() {
         ("echo case echo 1 { 1 -> panic _ -> todo } echo 2", "1\n"),
         ("let x = echo 1 echo x + case x { 1 -> panic _ -> 2 }", "1\n"),
         ("echo { echo True } && panic", "True\n"),
-        // In a list.
+        // In a list and in a tuple.
         ("[echo 1, panic, echo 2]", "1\n"),
         ("[echo 1, ..panic]", "1\n"),
+        ("#(echo 1, panic, echo 2)", "1\n"),
         // In an argument and in a called function.
         ("add(echo 1, panic, echo 2)", "1\n"),
         ("print_and_panic() echo 2", "1\n"),
@@ -693,6 +694,7 @@ fn panics() {
         ("echo 1 let assert \"b\" <> r = \"ab\" echo r", "1\n"),
         ("let assert [a] = [echo 1, echo 2] echo a", "1\n2\n"),
         ("let assert [_, ..] = [] echo 1", ""),
+        ("let assert #(1, [b]) = #(1, [2, 3]) echo b", ""),
     ] {
         let run = run_gleam(&format!(
             "
@@ -912,6 +914,169 @@ fn describe(lists: List(List(String))) -> String {
 "1"
 "xy"
 "#
+    );
+}
+
+/// The fields are read from variables, by patterns and in guards, and from tuples that nothing
+/// else uses.
+#[test]
+fn tuples() {
+    assert_run!(
+        r#"
+pub fn main() {
+  let s = "a" <> "b"
+  let t = #(1, #(s, Nil), [s, "c"])
+  echo t.0
+  echo t.1.0
+  echo t.1.1
+  let #(n, #(text, _), list) as all = t
+  echo n + all.0
+  echo text <> s
+  echo case t {
+    #(2, _, _) -> "no"
+    #(_, #("ab", Nil), [_, last]) -> last
+    _ -> "no"
+  }
+  echo case all, list {
+    #(1, pair, _), [first, ..] if pair.0 == first -> first <> "!"
+    _, _ -> "no"
+  }
+  echo swap(swap(#(s, 5))).0
+  echo swap(#(s, 5)).0
+  echo #(s, "temporary").1
+  let #() = #()
+  #(s, "dropped")
+  let #(_, _) = swap(#(1, s))
+}
+
+fn swap(pair) {
+  let #(a, b) = pair
+  #(b, a)
+}
+"#,
+        "1\n\"ab\"\nNil\n2\n\"abab\"\n\"c\"\n\"ab!\"\n\"ab\"\n5\n\"temporary\"\n"
+    );
+}
+
+/// The elements and fields print, so the output shows their order.
+#[test]
+fn elements_run_in_order() {
+    assert_run!(
+        "
+pub fn main() {
+  let list = [echo 1, { echo 2 } + { echo 3 }, ..{ echo 4 [echo 5] }]
+  let tuple = #(echo 6, [echo 7], echo 8)
+  echo sum(list, 0)
+  echo tuple.2
+}
+
+fn sum(list, total) {
+  case list {
+    [] -> total
+    [first, ..rest] -> sum(rest, total + first)
+  }
+}
+",
+        "1\n2\n3\n4\n5\n6\n7\n8\n11\n8\n"
+    );
+}
+
+/// `double` makes no tail call, so all 5,000 calls run at the same time.
+#[test]
+fn recursion_over_lists() {
+    assert_run!(
+        "
+pub fn main() {
+  let list = double(build(5000, []))
+  let #(small, large) = split(list, 5000, [], [])
+  echo length(small, 0)
+  echo length(large, 0)
+  echo length(list, 0)
+}
+
+fn build(n, list) {
+  case n {
+    0 -> list
+    _ -> build(n - 1, [n, ..list])
+  }
+}
+
+fn double(list) {
+  case list {
+    [] -> []
+    [first, ..rest] -> [first * 2, ..double(rest)]
+  }
+}
+
+fn length(list, total) {
+  case list {
+    [] -> total
+    [_, ..rest] -> length(rest, total + 1)
+  }
+}
+
+fn split(list, limit, small, large) {
+  case list {
+    [] -> #(small, large)
+    [first, ..rest] if first > limit -> split(rest, limit, small, [first, ..large])
+    [first, ..rest] -> split(rest, limit, [first, ..small], large)
+  }
+}
+",
+        "2500\n2500\n5000\n"
+    );
+}
+
+/// All elements are on the program stack before the list or the tuple is made.
+#[test]
+fn literal_with_many_elements() {
+    let items: Vec<_> = (1..=10_000).map(|n| n.to_string()).collect();
+    let items = items.join(", ");
+    assert_run!(
+        &format!(
+            "
+pub fn main() {{
+  echo check([{items}, ..[10_001]], 1)
+  echo #({items}).9999
+}}
+
+fn check(list, next) {{
+  case list {{
+    [] -> next
+    [first, ..rest] if first == next -> check(rest, next + 1)
+    _ -> -1
+  }}
+}}
+"
+        ),
+        "10002\n10000\n"
+    );
+}
+
+/// Each step frees the tuple and the list of the step before. The run that keeps freed objects
+/// grows to 128 MiB, half of the limit, so a step can't make much more.
+#[test]
+fn million_steps_that_allocate() {
+    assert_run!(
+        "
+pub fn main() {
+  let #(total, list) = loop(1_000_000, #(0, []))
+  echo total
+  let assert [last] = list
+  echo last
+}
+
+fn loop(steps, state) {
+  case steps {
+    0 -> state
+    _ -> {
+      let #(total, _) = state
+      loop(steps - 1, #(total + steps, [steps]))
+    }
+  }
+}
+",
+        "500000500000\n1\n"
     );
 }
 

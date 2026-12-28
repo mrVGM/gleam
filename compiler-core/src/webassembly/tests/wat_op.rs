@@ -64,6 +64,8 @@ fn every_op() {
             WatOp::ListIsEmpty,
             WatOp::ListFirst,
             WatOp::ListRest,
+            WatOp::CreateTuple { fields: 2 },
+            WatOp::TupleGet { index: 1 },
             WatOp::Echo,
             WatOp::Unreachable,
         ],

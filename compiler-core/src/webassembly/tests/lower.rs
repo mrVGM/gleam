@@ -51,6 +51,10 @@ fn list(elements: Vec<WasmOp>, tail: Option<WasmOp>) -> WasmOp {
     WasmOp::AList { elements, tail: tail.map(Box::new) }
 }
 
+fn tuple_get(tuple: WasmOp) -> WasmOp {
+    WasmOp::ATupleGet { tuple: Box::new(tuple), index: 0 }
+}
+
 fn variable(name: &str, shadowed: usize) -> WasmLocal {
     WasmLocal::Variable { name: name.into(), shadowed }
 }
@@ -480,6 +484,8 @@ fn code_after_an_op_that_never_returns() {
         (WasmOp::AListIsEmpty(Box::new(WasmOp::Trap)), 1),
         (WasmOp::AListFirst(Box::new(WasmOp::Trap)), 1),
         (WasmOp::AListRest(Box::new(WasmOp::Trap)), 1),
+        (WasmOp::ATuple(vec![WasmOp::AInt(1), WasmOp::Trap, unset()]), 2),
+        (tuple_get(WasmOp::Trap), 1),
         (echo(WasmOp::Trap), 1),
         (block(vec![WasmOp::Trap, unset()]), 1),
         (set(variable("b", 0), WasmOp::Trap), 1),
@@ -636,24 +642,25 @@ fn deeply_nested_calls() {
     assert_eq!(function.space, 1);
 }
 
-/// The first list has a tail that is an empty list, which looks the same as no tail.
+/// The first list has a tail that is an empty list, which looks the same as no tail. `empty`
+/// needs 2 slots, because `#()` needs one too, although it has no fields.
 #[test]
-fn lists() {
+fn lists_and_tuples() {
     insta::assert_snapshot!(compile_wat(
         "
 pub fn main() {
-  sum([1, ..[]], 0)
+  sum([1, ..[]], #(0, Nil))
 }
 
-fn sum(list, total) {
+fn sum(list, state: #(Int, Nil)) {
   case list {
-    [] -> total
-    [first, ..rest] -> sum(rest, total + first)
+    [] -> state.0
+    [first, ..rest] -> sum(rest, #(state.0 + first, Nil))
   }
 }
 
 fn empty() {
-  []
+  #([], #())
 }
 "
     ));
@@ -676,6 +683,22 @@ fn deeply_nested_tails() {
     let function = lower_main(op);
     assert_eq!(function.body.len(), 20_001);
     assert_eq!(function.space, 10_001);
+}
+
+#[test]
+fn deeply_nested_tuples() {
+    let op = (0..10_000).fold(WasmOp::ANil, |field, _| WasmOp::ATuple(vec![field]));
+    let function = lower_main(op);
+    assert_eq!(function.body.len(), 10_001);
+    assert_eq!(function.space, 1);
+}
+
+#[test]
+fn deeply_nested_fields() {
+    let op = (0..10_000).fold(WasmOp::ANil, |tuple, _| tuple_get(tuple));
+    let function = lower_main(op);
+    assert_eq!(function.body.len(), 10_001);
+    assert_eq!(function.space, 1);
 }
 
 /// `run_code` only gives `main` exactly the space that it reserves. This does it for a function

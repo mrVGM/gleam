@@ -72,6 +72,11 @@ pub enum WatOp {
     /// Replaces the newest value, a list that isn't empty, with the list after its first
     /// element.
     ListRest,
+    /// Replaces the newest values, which are this many fields, with a tuple of them. Without
+    /// fields, it pushes `#()`.
+    CreateTuple { fields: u32 },
+    /// Replaces the newest value, a tuple, with its field at this index.
+    TupleGet { index: u64 },
     /// Prints the newest value, and leaves it where it is.
     Echo,
     /// Traps.
@@ -243,6 +248,18 @@ impl Display for WatFunction {
                 Pending::Op(WatOp::ListIsEmpty) => writeln!(f, "(call $rt.list_is_empty)")?,
                 Pending::Op(WatOp::ListFirst) => writeln!(f, "(call $rt.list_first)")?,
                 Pending::Op(WatOp::ListRest) => writeln!(f, "(call $rt.list_rest)")?,
+                Pending::Op(WatOp::CreateTuple { fields }) => {
+                    let tag = tag(WasmValueType::Tuple);
+                    // A tuple has no variants, so their index and the name are 0.
+                    writeln!(
+                        f,
+                        "(call $rt.create_composite (i32.const {tag}) (i32.const 0) (i32.const {fields}) (i32.const 0))"
+                    )?;
+                }
+                Pending::Op(WatOp::TupleGet { index }) => {
+                    let tag = tag(WasmValueType::Tuple);
+                    writeln!(f, "(call $rt.get_field (i32.const {tag}) (i32.const {index}))")?;
+                }
                 Pending::Op(WatOp::Echo) => writeln!(f, "(call $rt.echo)")?,
                 Pending::Op(WatOp::Unreachable) => writeln!(f, "(unreachable)")?,
                 Pending::Open(line) => {

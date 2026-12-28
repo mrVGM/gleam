@@ -36,6 +36,8 @@ expression: function
  (call $rt.list_is_empty)
  (call $rt.list_first)
  (call $rt.list_rest)
+ (call $rt.create_composite (i32.const 7) (i32.const 0) (i32.const 2) (i32.const 0))
+ (call $rt.get_field (i32.const 7) (i32.const 1))
  (call $rt.echo)
  (unreachable)
 )

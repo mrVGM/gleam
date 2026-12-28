@@ -58,6 +58,8 @@ enum Step<'a> {
     /// Adds the code that puts this many elements in front of a list, after the code of the
     /// elements and of that list.
     CreateList { elements: u32 },
+    /// Adds the code that creates a tuple, after the code of its fields.
+    CreateTuple { fields: u32 },
     /// Adds this op, which replaces the newest value with something that it reads from it.
     Read(WatOp),
     /// Adds the call, after the code of its arguments.
@@ -187,6 +189,12 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                     self.code.push(WatOp::CreateList { elements });
                     // One slot is left of those of the elements and the tail.
                     self.height -= elements;
+                }
+                Step::CreateTuple { fields } => {
+                    self.code.push(WatOp::CreateTuple { fields });
+                    // The tuple replaces its fields. Without fields it needs a new slot.
+                    self.height -= fields;
+                    self.raise_height();
                 }
                 Step::Read(op) => self.code.push(op),
                 Step::Call { function, arguments, is_tail: false } => {
@@ -354,6 +362,16 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
             WasmOp::AListFirst(list) => return self.add_read_steps(list, WatOp::ListFirst),
             WasmOp::AListRest(list) => return self.add_read_steps(list, WatOp::ListRest),
 
+            WasmOp::ATuple(fields) => {
+                self.steps.push(Step::CreateTuple { fields: fields.len() as u32 });
+                // In reverse, so the first field runs first.
+                self.steps.extend(fields.iter().rev().map(Step::Lower));
+                return;
+            }
+            WasmOp::ATupleGet { tuple, index } => {
+                return self.add_read_steps(tuple, WatOp::TupleGet { index: *index });
+            }
+
             WasmOp::LocalGet(local) => {
                 self.code.push(WatOp::PushCopy { offset: self.slot(local) });
                 return self.raise_height();
@@ -394,7 +412,6 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 return;
             }
             WasmOp::AFloat(_) => "floats",
-            WasmOp::ATuple(_) | WasmOp::ATupleGet { .. } => "tuples",
             WasmOp::ARecord { .. }
             | WasmOp::ARecordIsVariant { .. }
             | WasmOp::ARecordGet { .. } => "records",
