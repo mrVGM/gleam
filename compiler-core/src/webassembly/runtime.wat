@@ -572,6 +572,20 @@
 (global $rt.tag_record i32 (i32.const 8))
 (global $rt.tag_function i32 (i32.const 9))
 
+;; Returns a new String object for $length bytes, with a count of 1. The caller has to write
+;; the bytes, which start at offset 8.
+(func $rt.create_string (param $length i32) (result i32)
+  (local $string i32)
+  ;; The object has 8 bytes more, for the count and the length. Beyond this limit it would be
+  ;; too large for $rt.alloc, and near 4 GiB its size would even wrap to a small number.
+  (if (i32.gt_u (local.get $length) (i32.const 0x7fffffec))
+    (then (unreachable)))
+  (local.set $string
+    (call $rt.alloc (i32.add (local.get $length) (i32.const 8))))
+  (i32.store (local.get $string) (i32.const 1))
+  (i32.store offset=4 (local.get $string) (local.get $length))
+  (local.get $string))
+
 ;; ---------------------------------------------------------------------------------------
 ;; Start
 ;; ---------------------------------------------------------------------------------------
@@ -784,6 +798,15 @@
     (global.get $rt.program_stack)
     (local.get $tag)
     (local.get $data)))
+
+;; Pushes a new reference to an object, so it retains the object. This is for the fixed
+;; objects of a module, such as string literals. The module keeps a reference of its own to
+;; each of them, so they are never freed. Like $rt.push, it doesn't check that there is room.
+(func $rt.push_object (param $tag i32) (param $object i32)
+  (local $data i64)
+  (local.set $data (i64.extend_i32_u (local.get $object)))
+  (call $rt.retain (local.get $tag) (local.get $data))
+  (call $rt.push (local.get $tag) (local.get $data)))
 
 ;; Pushes a copy of the value in a slot. Like $rt.push, it is only for functions that
 ;; reserved the room for it.

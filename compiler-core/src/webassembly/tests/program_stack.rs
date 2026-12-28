@@ -1,4 +1,5 @@
-//! Tests of the runtime helpers that compiled code uses for the program stack.
+//! Tests of the runtime helpers that compiled code uses for the program stack, and of the one
+//! that creates its strings.
 
 use wasmtime::{Trap, TypedFunc, WasmParams, WasmResults};
 
@@ -9,10 +10,12 @@ use crate::webassembly::wasm_value::WasmValueType;
 const PROGRAM_STACK_EXPORTS: &str = r#"
 (export "enter" (func $rt.enter))
 (export "push" (func $rt.push))
+(export "push_object" (func $rt.push_object))
 (export "push_copy" (func $rt.push_copy))
 (export "drop" (func $rt.drop))
 (export "pop_bool" (func $rt.pop_bool))
 (export "release_below" (func $rt.release_below))
+(export "create_string" (func $rt.create_string))
 "#;
 
 /// The program stack, and the objects that a test builds for it. The methods with the names
@@ -56,6 +59,11 @@ impl ProgramStack {
 
     fn enter(&mut self, arguments: u32, space: u32) -> Result<u32, Trap> {
         self.call("enter", (arguments, space))
+    }
+
+    fn push_object(&mut self, object: Value) -> Result<(), Trap> {
+        let (tag, address) = object;
+        self.call("push_object", (tag, address as u32))
     }
 
     fn push_copy(&mut self, start: u32, offset: u32) -> Result<(), Trap> {
@@ -154,6 +162,33 @@ fn push_a_copy() {
         assert_eq!(stack.values(), [int(9), a, b, a, b, int(9)]);
         stack.check_freed(&[], 2);
     }
+}
+
+#[test]
+fn push_an_object() {
+    for mut stack in ProgramStack::both() {
+        let string = stack.objects.string("abc");
+        stack.push(&[int(9)]);
+
+        stack.push_object(string).expect("the object exists");
+        assert_eq!(stack.values(), [int(9), string]);
+        assert_eq!(stack.objects.count(string), 2);
+
+        // The reference of the test is left.
+        stack.drop().expect("the stack isn't empty");
+        assert_eq!(stack.values(), [int(9)]);
+        assert_eq!(stack.objects.count(string), 1);
+        stack.check_freed(&[], 1);
+    }
+}
+
+#[test]
+fn push_a_freed_object() {
+    let mut stack = ProgramStack::with_exports("", true);
+    let string = stack.objects.string("abc");
+    stack.objects.release(string);
+    assert_eq!(stack.push_object(string), Err(Trap::UnreachableCodeReached));
+    assert_eq!(stack.values(), []);
 }
 
 #[test]
@@ -290,4 +325,35 @@ fn slots_that_do_not_exist() {
         assert_eq!(stack.objects.count(string), 1);
         stack.check_freed(&[], 1);
     }
+}
+
+#[test]
+fn create_strings() {
+    let mut stack = ProgramStack::with_exports("", false);
+    for length in [0, 1, 5, 1_000] {
+        let string: u32 = stack.call("create_string", length).expect("there is enough memory");
+        let heap = &stack.objects.heap;
+        assert_eq!((heap.word(string), heap.word(string + 4)), (1, length));
+
+        // Filling it must not overwrite the next block.
+        stack.objects.write(string + 8, &vec![0xff; length as usize]);
+        let _ = stack.objects.sizes.insert(string, 8 + length);
+        stack.objects.check();
+    }
+}
+
+/// The first length is the greatest that `$rt.create_string` allows, but there isn't enough
+/// memory for it. With the 8 bytes for the count and the length, the last two would wrap to
+/// 0 and 7.
+#[test]
+fn create_strings_that_are_too_long() {
+    let mut stack = ProgramStack::with_exports("", false);
+    for length in [0x7fffffec, 0x7fffffed, 0xfffffff8, 0xffffffff_u32] {
+        assert_eq!(
+            stack.call::<_, u32>("create_string", length),
+            Err(Trap::UnreachableCodeReached),
+            "{length}"
+        );
+    }
+    stack.objects.check();
 }
