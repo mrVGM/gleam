@@ -160,7 +160,7 @@ impl Display for WasmName {
 }
 
 /// Something a function can read by name.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum WasmLocal {
     Argument(String),
     Variable {
@@ -171,15 +171,20 @@ pub enum WasmLocal {
     },
 }
 
+impl Display for WasmLocal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            WasmLocal::Argument(name) => write!(f, "$arg_{name}"),
+            WasmLocal::Variable { name, shadowed: 0 } => write!(f, "$l_{name}"),
+            // Gleam names can't contain `$`, so this can't clash with another one.
+            WasmLocal::Variable { name, shadowed } => write!(f, "$l_{name}${shadowed}"),
+        }
+    }
+}
+
 impl<'a> Documentable<'a> for WasmLocal {
     fn to_doc(self) -> Document<'a> {
-        let name = match self {
-            WasmLocal::Argument(name) => format!("$arg_{name}"),
-            WasmLocal::Variable { name, shadowed: 0 } => format!("$l_{name}"),
-            // Gleam names can't contain `$`, so this can't clash with another one.
-            WasmLocal::Variable { name, shadowed } => format!("$l_{name}${shadowed}"),
-        };
-        Document::eco_string(name.into())
+        Document::eco_string(self.to_string().into())
     }
 }
 
