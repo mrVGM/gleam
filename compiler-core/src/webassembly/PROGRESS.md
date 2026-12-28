@@ -23,7 +23,8 @@ What works:
   freed object, and that the heap is intact. `gleam build` still writes the pseudo code.
 - Programs of one module can use Int, Bool, Nil and String, with `echo`, all operators on
   them, `let`, blocks, `case`, also with string prefixes, guards, calls of named functions,
-  tail calls, `assert` and `let assert`. Panics only trap, without a message. For
+  tail calls, `assert` and `let assert`. They can create lists and tuples and match on
+  them, but `echo` and equality of these trap. Panics only trap, without a message. For
   everything else `lower.rs` panics with the name of the missing feature, also in functions
   that nothing calls and branches that never run. Only code after an op that never returns
   is skipped.
@@ -38,6 +39,8 @@ What works:
   - the helpers that compiled code uses for the program stack, such as `$rt.push` and
     `$rt.release_below`
   - the operators on Int, and equality of Nil, Int, Bool and String, such as `$rt.add_int`
+  - creating and reading lists, tuples and records, such as `$rt.create_list` and
+    `$rt.get_field`. Nothing lowers records yet.
   - printing Nil, Bool, Int and String: `$rt.echo`. The line with the source location, colours and
     the message of `echo ... as` are missing.
 
@@ -60,7 +63,8 @@ Decisions that are not in the design:
 - `assert_run!` notices when `main` reserves too little space, but not always for the
   functions that it calls. These need a test like `space_is_the_greatest_height` in
   `tests/lower.rs`.
-
+- A read of a variable's part, such as the first element of a list, copies the variable to
+  the stack first. Reading directly from its slot was measured, and saves only 3 to 11%.
 - A program can have at most 100,000 different string literals, because each one has a data
   segment and wasmtime allows no more of them.
 
