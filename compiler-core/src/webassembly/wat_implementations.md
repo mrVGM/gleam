@@ -266,8 +266,9 @@ may contain an absolute address or table index:
 - **The runtime** has names that start with `$rt.`, which compiled names can't. It is the
   first fragment of a program, because imports have to come before everything else.
 - All of this happens in one `$init_<module>` function. The linker adds the runtime once
-  and exports a `main` that calls `$rt.init`, which creates the stacks of the runtime, then
-  every init in link order, then the program's `main`, and releases its result.
+  and writes two functions. `$init` calls `$rt.init`, which creates the stacks of the
+  runtime, and then every init in link order. The exported `main` calls `$init`, then the
+  program's `main`, and releases its result.
 
 ## Files
 
@@ -336,6 +337,9 @@ the compiler stops with a clear message instead of writing broken WAT.
 - **Leaks:** the allocator counts live blocks and exports the number. `assert_run!` checks
   that it is the same after `main` as after the inits, except for programs that panic. The
   blocks of the runtime's own stacks count too, so these are created before the inits end.
+  The program stack must be empty after `main`.
+- **Endless loops:** the tests stop a module after 30 seconds, with the epoch interruption
+  of wasmtime. Its fuel would make the tests much slower.
 - **Double frees:** in tests, freed objects get a marker as their count and their memory
   isn't reused. Retaining or releasing one traps. They don't count as live blocks. Tests
   switch this on with the global `$rt.keep_freed`, which programs don't export. The marker
