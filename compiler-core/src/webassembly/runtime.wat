@@ -1122,7 +1122,8 @@
           (i32.load offset=8 (local.get $right))
           (i64.load offset=16 (local.get $right))))))
 
-  ;; The variants. All tuples have the same one.
+  ;; The variants. All tuples have the same one. The addresses of their names aren't compared,
+  ;; because the same name can be at another address in each module.
   (if (i32.ne
         (i32.load offset=4 (local.get $left))
         (i32.load offset=4 (local.get $right)))

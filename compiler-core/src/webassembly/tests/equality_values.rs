@@ -392,6 +392,18 @@ fn equality_of_values_that_share_parts() {
     }
 }
 
+/// The address of the name is at offset 12. Two modules can have the same name in two places.
+#[test]
+fn equality_of_records_with_names_at_different_addresses() {
+    let mut stack = ProgramStack::with_exports(EXPORTS, false);
+    let records = [1_000_u32, 2_000].map(|name| {
+        let record = stack.objects.record(0, &[int(1)]);
+        stack.objects.write(record.1 as u32 + 12, &name.to_le_bytes());
+        record
+    });
+    check_eq(&mut stack, records, true, &records);
+}
+
 /// Checks that `==` traps. That can leave pairs on the work stack, which are removed here, so
 /// that the stack can be used again.
 fn check_eq_traps(stack: &mut ProgramStack, [left, right]: [Value; 2], name: &str) {
