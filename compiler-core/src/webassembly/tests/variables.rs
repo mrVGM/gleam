@@ -1,4 +1,4 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // https://tour.gleam.run/basics/floats/
 #[test]
@@ -106,14 +106,14 @@ pub fn main() {
 // https://tour.gleam.run/basics/discard-patterns/
 #[test]
 fn tour_discard_patterns() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   // This variable is never used
   let _score = 1000
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "");
 }
 
 // https://tour.gleam.run/basics/type-annotations/

@@ -1,10 +1,11 @@
-use crate::webassembly::tests::assert_wasm;
+use wasmtime::Trap;
+
+use crate::webassembly::tests::{Run, assert_wasm, run_gleam};
 
 // https://tour.gleam.run/advanced-features/todo/
 #[test]
 fn tour_todo() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   todo as "I haven't written this code yet!"
 }
@@ -12,8 +13,11 @@ pub fn main() {
 pub fn todo_without_reason() {
   todo
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    let run = run_gleam(src);
+    let trap = Some(Trap::UnreachableCodeReached);
+    assert_eq!(run, Run { output: String::new(), trap });
 }
 
 // Simplified from https://tour.gleam.run/advanced-features/panic/

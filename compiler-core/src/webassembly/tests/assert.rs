@@ -1,10 +1,11 @@
-use crate::webassembly::tests::assert_wasm;
+use wasmtime::Trap;
+
+use crate::webassembly::tests::{Run, assert_wasm, run_gleam};
 
 // https://tour.gleam.run/advanced-features/bool-assert/
 #[test]
 fn tour_bool_assert() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   assert add(1, 2) == 3
 
@@ -18,8 +19,12 @@ pub fn main() {
 fn add(a: Int, b: Int) -> Int {
   a + b
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    // The last assertion is false.
+    let run = run_gleam(src);
+    let trap = Some(Trap::UnreachableCodeReached);
+    assert_eq!(run, Run { output: String::new(), trap });
 }
 
 #[test]

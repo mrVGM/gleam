@@ -1,10 +1,9 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // https://tour.gleam.run/flow-control/tail-calls/
 #[test]
 fn tour_tail_calls() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   echo factorial(5)
   echo factorial(7)
@@ -25,8 +24,9 @@ fn factorial_loop(x: Int, accumulator: Int) -> Int {
     _ -> factorial_loop(x - 1, accumulator * x)
   }
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "120\n5040\n");
 }
 
 #[test]

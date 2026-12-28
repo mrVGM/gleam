@@ -1,4 +1,4 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // Simplified from https://tour.gleam.run/flow-control/case-expressions/
 // `int.random` is replaced with a function of the module.
@@ -120,8 +120,7 @@ pub fn main(x: Int) {
 // https://tour.gleam.run/flow-control/recursion/
 #[test]
 fn tour_recursion() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   echo factorial(5)
   echo factorial(7)
@@ -145,8 +144,9 @@ fn step_towards_zero(x: Int) -> Int {
     False -> x + 1
   }
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "120\n5040\n");
 }
 
 // https://tour.gleam.run/flow-control/pattern-aliases/

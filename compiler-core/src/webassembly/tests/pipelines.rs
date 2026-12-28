@@ -1,4 +1,4 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // Simplified from https://tour.gleam.run/functions/pipelines/
 // The functions of the standard library are replaced with one of the module.
@@ -32,8 +32,7 @@ fn append(first: String, second: String) -> String {
 
 #[test]
 fn echo_in_the_middle_of_a_pipeline() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   1 |> echo |> increment |> echo |> increment
 }
@@ -41,8 +40,9 @@ pub fn main() {
 fn increment(x: Int) -> Int {
   x + 1
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "1\n2\n");
 }
 
 #[test]

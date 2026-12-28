@@ -1,10 +1,9 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // https://tour.gleam.run/basics/ints/
 #[test]
 fn tour_ints() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   // Int arithmetic
   echo 1 + 1
@@ -23,8 +22,9 @@ pub fn main() {
   echo 2 == 1 + 1
   echo 2 == 1 - 1
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "2\n4\n2\n9\n1\nTrue\nFalse\nTrue\nFalse\nTrue\nFalse\n");
 }
 
 // https://tour.gleam.run/basics/number-formats/

@@ -1,10 +1,9 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // https://tour.gleam.run/functions/functions/
 #[test]
 fn tour_functions() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   echo double(10)
 }
@@ -16,15 +15,15 @@ fn double(a: Int) -> Int {
 fn multiply(a: Int, b: Int) -> Int {
   a * b
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "20\n");
 }
 
 // https://tour.gleam.run/functions/labelled-arguments/
 #[test]
 fn tour_labelled_arguments() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   // Without using labels
   echo calculate(1, 2, 3)
@@ -39,8 +38,9 @@ pub fn main() {
 fn calculate(value: Int, add addend: Int, multiply multiplier: Int) {
   value * multiplier + addend
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "5\n5\n5\n");
 }
 
 // https://tour.gleam.run/functions/label-shorthand-syntax/

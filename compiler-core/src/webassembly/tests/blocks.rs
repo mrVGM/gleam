@@ -1,10 +1,9 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // https://tour.gleam.run/basics/blocks/
 #[test]
 fn tour_blocks() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   let fahrenheit = {
     let degrees = 64
@@ -17,8 +16,9 @@ pub fn main() {
   let celsius = { fahrenheit - 32 } * 5 / 9
   echo celsius
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "17\n");
 }
 
 #[test]

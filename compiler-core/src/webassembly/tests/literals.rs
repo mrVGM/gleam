@@ -1,4 +1,4 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 #[test]
 fn int() {
@@ -70,8 +70,7 @@ pub fn main() {
 // https://tour.gleam.run/basics/bools/
 #[test]
 fn tour_bools() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   // Bool operators
   echo True && False
@@ -79,6 +78,7 @@ pub fn main() {
   echo False || False
   echo False || True
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "False\nTrue\nFalse\nTrue\n");
 }

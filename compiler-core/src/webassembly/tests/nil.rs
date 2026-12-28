@@ -1,10 +1,9 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // https://tour.gleam.run/functions/deprecations/
 #[test]
 fn tour_deprecations() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   echo old_function()
   echo new_function()
@@ -18,8 +17,9 @@ fn old_function() {
 fn new_function() {
   Nil
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "Nil\nNil\n");
 }
 
 // Simplified from https://tour.gleam.run/data-types/nil/
