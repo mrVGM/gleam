@@ -17,6 +17,10 @@
 
 (memory (export "memory") 1)
 
+;; The functions that are used as values. It starts empty, and the init of each module adds
+;; its own. Function objects have an index in this table.
+(table $rt.functions 0 funcref)
+
 ;; ---------------------------------------------------------------------------------------
 ;; Allocator
 ;; ---------------------------------------------------------------------------------------
@@ -774,8 +778,8 @@
 ;;   | arguments | captures | variables and temporary values ...
 ;;   ^ start index
 ;;
-;; The caller pushes the arguments. When the function returns, all its slots are gone, and
-;; its result is at the start index.
+;; The caller pushes the arguments, and $rt.call_value the captures. When the function
+;; returns, all its slots are gone, and its result is at the start index.
 ;;
 ;; $start is always the start index of the running function, and $offset counts slots from
 ;; there. The compiler knows all offsets, so they are constants in the code. The items move
@@ -852,7 +856,8 @@
 ;;   end of a block       $offset is where its variables start, and $count is 1 for its
 ;;                        result
 ;;   end of a function    $offset is 0, and $count is 1 for its result
-;;   before a tail call   $offset is 0, and $count is the number of new arguments
+;;   before a tail call   $offset is 0, and $count is the number of new arguments, and 1
+;;                        more for the function if it is a value
 (func $rt.release_below (param $start i32) (param $offset i32) (param $count i32)
   (local $index i32)
   (local $target i32)
@@ -897,6 +902,75 @@
   (i32.store offset=4
     (global.get $rt.program_stack)
     (i32.add (local.get $index) (local.get $count))))
+
+;; Calls the function value that is right below the newest $arguments values, which are its
+;; arguments. The result replaces all of them.
+;;
+;; It makes room for the captures itself, because the caller doesn't know how many there are.
+;; The call is a tail call, so this helper needs no space on the wasm stack while the function
+;; runs.
+;;
+;; Traps when there are too few values, or when the one below the arguments isn't a function.
+;; It doesn't check that the function takes this many arguments, because the type checker
+;; does.
+(func $rt.call_value (param $arguments i32)
+  (local $length i32)
+  (local $slot i32)
+  (local $function i32)
+  (local $end i32)
+  (local $index i32)
+  (local.set $length (i32.load offset=4 (global.get $rt.program_stack)))
+  (if (i32.ge_u (local.get $arguments) (local.get $length))
+    (then (unreachable)))
+  ;; The length without the function.
+  (local.set $length (i32.sub (local.get $length) (i32.const 1)))
+  (local.set $slot
+    (i32.add
+      (i32.load (global.get $rt.program_stack))
+      (i32.shl
+        (i32.sub (local.get $length) (local.get $arguments))
+        (i32.const 4))))
+  (if (i32.ne (i32.load (local.get $slot)) (global.get $rt.tag_function))
+    (then (unreachable)))
+
+  ;; The reference in the slot moves to $function, and the arguments move down over it. The
+  ;; two ranges can overlap, which memory.copy allows.
+  (local.set $function (i32.load offset=8 (local.get $slot)))
+  (memory.copy
+    (local.get $slot)
+    (i32.add (local.get $slot) (i32.const 16))
+    (i32.shl (local.get $arguments) (i32.const 4)))
+  (i32.store offset=4 (global.get $rt.program_stack) (local.get $length))
+
+  ;; Push a copy of each capture. From here on, $slot is in the object and not on the stack,
+  ;; which can move now. The slots start at offset 16, which is added when loading.
+  (call $rt.stack_reserve
+    (global.get $rt.program_stack)
+    (i32.load offset=8 (local.get $function)))
+  (local.set $slot (local.get $function))
+  (local.set $end
+    (i32.add
+      (local.get $function)
+      (i32.shl (i32.load offset=8 (local.get $function)) (i32.const 4))))
+  (loop $next
+    (if (i32.ne (local.get $slot) (local.get $end))
+      (then
+        (call $rt.retain
+          (i32.load offset=16 (local.get $slot))
+          (i64.load offset=24 (local.get $slot)))
+        (call $rt.push
+          (i32.load offset=16 (local.get $slot))
+          (i64.load offset=24 (local.get $slot)))
+        (local.set $slot (i32.add (local.get $slot) (i32.const 16)))
+        (br $next))))
+
+  ;; Release the object only after reading everything, because this can free it. The function
+  ;; that is called only uses its own copies of the captures.
+  (local.set $index (i32.load offset=4 (local.get $function)))
+  (call $rt.release
+    (global.get $rt.tag_function)
+    (i64.extend_i32_u (local.get $function)))
+  (return_call_indirect $rt.functions (local.get $index)))
 
 ;; ---------------------------------------------------------------------------------------
 ;; Operators
