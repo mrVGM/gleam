@@ -9,12 +9,25 @@ The design and the content of each stage are in `wat_implementations.md`.
 
 | Stage | Status |
 |---|---|
-| 1. Test setup | not started |
+| 1. Test setup | done |
 | 2. Complete `WasmOp` | not started |
 | 3. First running programs | not started |
 | 4. The rest of the values | not started |
 | 5. Whole programs | not started |
 | 6. `gleam run --target wasm` | not started |
+
+What works:
+
+- Tests can run a WAT module in wasmtime: `run_wat` returns what it printed and the trap
+  that stopped it, if any. `assert_run!` checks the output of a module that must not trap.
+
+Decisions that are not in the design:
+
+- wasmtime stays on version 36, a long-term support release. Versions from 39 on need
+  `rustc-hash` 2.1, which changes the order in which `pubgrub` resolves packages. Gleam's
+  resolver depends on that order when a package has optional dependencies, so it then
+  picks wrong versions in most runs. Check this before upgrading: run the
+  `dependency::` tests many times, since they still pass in some runs.
 
 ## Implemented
 
