@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, ops::Range};
 
 use wasmtime::{
     Engine, Global, Instance, Memory, Module, Store, StoreLimits, StoreLimitsBuilder, Trap,
-    TypedFunc, WasmParams, WasmResults,
+    TypedFunc, Val, WasmParams, WasmResults,
 };
 
 use crate::webassembly::link::RUNTIME;
@@ -152,6 +152,12 @@ impl Heap {
     pub fn read_global(&mut self, name: &str) -> u32 {
         let global = self.instance.get_global(&mut self.store, name).expect(name);
         self.global(global)
+    }
+
+    /// Sets a mutable global by the name it is exported with.
+    pub fn set_global(&mut self, name: &str, value: u32) {
+        let global = self.instance.get_global(&mut self.store, name).expect(name);
+        global.set(&mut self.store, Val::I32(value as i32)).expect(name);
     }
 
     fn global(&mut self, global: Global) -> u32 {

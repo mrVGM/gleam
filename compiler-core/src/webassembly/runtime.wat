@@ -610,6 +610,14 @@
 ;;
 ;; The count is a signed number and never below 1 while the object exists. Everything else
 ;; is a bug in the compiler or the runtime, and traps.
+;;
+;; That alone doesn't find every use of a freed object, because its memory can already
+;; belong to another one. So tests can set $rt.keep_freed. Freed memory is then never used
+;; again, and all its bytes are 0xff. The count of a freed object is therefore -1, which
+;; $rt.retain and $rt.release trap on.
+
+;; Whether the memory of freed objects is kept, to find bugs. Only tests export and set it.
+(global $rt.keep_freed (mut i32) (i32.const 0))
 
 ;; Whether the data is the address of an object. It isn't for values that are stored in
 ;; place, and for the empty list.
@@ -661,9 +669,9 @@
 ;; no other call can be using the stack at the same time.
 (func $rt.free_object (param $tag i32) (param $data i64)
   (loop $free
-    ;; $rt.free writes into the object, so its content has to be read before.
+    ;; Freeing the memory writes into it, so the content has to be read before.
     (call $rt.push_content (local.get $tag) (i32.wrap_i64 (local.get $data)))
-    (call $rt.free (i32.wrap_i64 (local.get $data)))
+    (call $rt.free_memory (i32.wrap_i64 (local.get $data)))
     ;; Release values from the stack until one of them has to be freed as well.
     (loop $pop
       (if (i32.eqz (i32.load offset=4 (global.get $rt.work_stack)))
@@ -716,3 +724,21 @@
         (global.get $rt.work_stack)
         (local.get $tag)
         (local.get $data)))))
+
+;; Frees the memory of an object, or only marks it as freed with $rt.keep_freed.
+(func $rt.free_memory (param $object i32)
+  (if (i32.eqz (global.get $rt.keep_freed))
+    (then
+      (call $rt.free (local.get $object))
+      (return)))
+  ;; Fill the whole block, except for the header of 4 bytes, which has its size.
+  (memory.fill
+    (local.get $object)
+    (i32.const 0xff)
+    (i32.sub
+      (i32.and
+        (i32.load (i32.sub (local.get $object) (i32.const 4)))
+        (i32.const -8))
+      (i32.const 4)))
+  (global.set $rt.live_blocks
+    (i32.sub (global.get $rt.live_blocks) (i32.const 1))))

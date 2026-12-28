@@ -29,6 +29,7 @@ const EXPORTS: &str = r#"
 (export "release" (func $rt.release))
 (export "program_stack" (global $rt.program_stack))
 (export "work_stack" (global $rt.work_stack))
+(export "keep_freed" (global $rt.keep_freed))
 "#;
 
 /// These build values with a million objects, which takes seconds from Rust. Each function
@@ -113,6 +114,9 @@ const COUNTED: [WasmValueType; 6] = [
     WasmValueType::Function,
 ];
 
+/// The count of an object that was freed with `$rt.keep_freed`.
+const FREED: u32 = u32::MAX;
+
 /// The blocks of the program stack and the work stack, two for each.
 const STACK_BLOCKS: u32 = 4;
 
@@ -144,6 +148,14 @@ impl Objects {
             heap,
             sizes: BTreeMap::new(),
         }
+    }
+
+    /// The runtime keeps the memory of freed objects. They are blocks in use that are not
+    /// counted as live, so `check` can't be used.
+    fn keeping_freed() -> Self {
+        let mut objects = Self::new();
+        objects.heap.set_global("keep_freed", 1);
+        objects
     }
 
     fn string(&mut self, text: &str) -> Value {
@@ -389,6 +401,56 @@ fn largest_count() {
     assert_eq!(objects.count(string), 0x7fff_ffff);
     objects.release(string);
     assert_eq!(objects.count(string), 0x7fff_fffe);
+}
+
+#[test]
+fn using_freed_objects() {
+    let mut objects = Objects::keeping_freed();
+    for value_type in COUNTED {
+        let object = match value_type {
+            WasmValueType::String => objects.string("abc"),
+            WasmValueType::BitArray => objects.bit_array(&[1, 2, 3]),
+            WasmValueType::List => objects.cell(int(1), empty_list()),
+            _ => objects.composite(value_type, &[]),
+        };
+        objects.release(object);
+        assert_eq!((objects.live(), objects.count(object)), (0, FREED), "{value_type:?}");
+
+        assert_eq!(objects.try_retain(object), Err(Trap::UnreachableCodeReached));
+        assert_eq!(objects.try_release(object), Err(Trap::UnreachableCodeReached));
+        assert_eq!((objects.live(), objects.count(object)), (0, FREED), "{value_type:?}");
+
+        // It would get the same address if the memory was used again.
+        let other = objects.string("abc");
+        assert_ne!(other.1, object.1);
+        objects.release(other);
+    }
+}
+
+#[test]
+fn memory_of_freed_objects() {
+    let mut objects = Objects::keeping_freed();
+    let string = objects.string("twelve bytes");
+    let next = objects.string("next");
+    let end = string.1 as u32 + 20;
+    assert_eq!(next.1 as u32, end + 4, "only the header is between them");
+    let header = objects.heap.word(end);
+
+    objects.release(string);
+    for offset in [0, 4, 8, 12, 16] {
+        assert_eq!(objects.heap.word(string.1 as u32 + offset), u32::MAX, "at {offset}");
+    }
+    assert_eq!(objects.heap.word(end), header);
+    assert_eq!(objects.count(next), 1);
+}
+
+/// The tuple holds the string twice, but it was never retained.
+#[test]
+fn too_few_references() {
+    let mut objects = Objects::keeping_freed();
+    let string = objects.string("abc");
+    let tuple = objects.composite(WasmValueType::Tuple, &[string, string]);
+    assert_eq!(objects.try_release(tuple), Err(Trap::UnreachableCodeReached));
 }
 
 // The next tests free values with very many levels, and check how large the work stack got.
