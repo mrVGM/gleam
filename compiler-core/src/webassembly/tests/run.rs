@@ -730,6 +730,7 @@ fn panics() {
         ("print_and_panic() echo 2", "1\n"),
         // From assertions.
         ("assert 1 + 1 == 2 echo 1 assert 1 == 2 echo 2", "1\n"),
+        ("echo T(1, 2, 3) == T(1, 2, 3) assert [E] == [T(1, 2, 3)] echo 1", "True\n"),
         ("let assert 5 as x = 2 + 3 echo x let assert 6 = x echo 7", "5\n"),
         ("echo 1 let assert \"b\" <> r = \"ab\" echo r", "1\n"),
         ("let assert [a] = [echo 1, echo 2] echo a", "1\n2\n"),
