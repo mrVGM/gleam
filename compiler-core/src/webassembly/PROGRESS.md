@@ -24,9 +24,9 @@ What works:
 - Programs of one module can use Int, Bool, Nil and String, with `echo`, all operators on
   them, `let`, blocks, `case`, also with string prefixes, guards, calls of named functions,
   tail calls, `assert` and `let assert`. They can create lists, tuples and records
-  of custom types, match on them and read and update fields. `echo` prints only a fixed text
-  for these, such as `Internal List`, and equality of them traps. Panics only trap, without
-  a message. For everything else `lower.rs` panics with the name of the missing feature,
+  of custom types, match on them, compare them, and read and update fields. `echo` prints only
+  a fixed text for these, such as `Internal List`. Panics only trap, without a message. For
+  everything else `lower.rs` panics with the name of the missing feature,
   also in functions that nothing calls and branches that never run. Only code after an op
   that never returns is skipped.
 - The tour samples that need nothing else run in the tests too, with `assert_run!` next to
@@ -39,7 +39,7 @@ What works:
   - reference counting for all objects: `$rt.retain` and `$rt.release`
   - the helpers that compiled code uses for the program stack, such as `$rt.push` and
     `$rt.release_below`
-  - the operators on Int, and equality of Nil, Int, Bool and String, such as `$rt.add_int`
+  - the operators on Int, and equality of all types except Float, which traps, such as `$rt.add_int`
   - creating and reading lists, tuples and records, such as `$rt.create_list` and
     `$rt.get_field`
   - printing Nil, Bool, Int and String, and a fixed text for all other types except Float,
@@ -251,6 +251,9 @@ Not decided yet:
   whole text. 100,000 steps with 10 bytes each take 1.6 s, and with 100 bytes more than
   30 s. A fix needs variables that are moved at their last use, and strings with spare
   capacity.
+- Comparing two values that were built separately, and where each level holds the level below
+  twice, takes twice as long with each level. 25 levels took 1 s. The JavaScript target has
+  no protection against this either.
 - A program that runs out of memory traps without a message. Releasing a value can need
   memory too, if it is nested very deeply other than through its last field or next cell.
 - Int literals must fit in 64 bits. Larger ones make the compiler panic.
