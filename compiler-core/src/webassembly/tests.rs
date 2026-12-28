@@ -42,6 +42,7 @@ mod operators;
 mod panics;
 mod pipelines;
 mod records;
+mod reference_counting;
 mod run;
 mod stack;
 mod string_patterns;

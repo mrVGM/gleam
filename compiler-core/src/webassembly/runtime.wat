@@ -507,3 +507,35 @@
       (i32.shl (local.get $length) (i32.const 4))))
   (i32.load (local.get $slot))
   (i64.load offset=8 (local.get $slot)))
+
+;; ---------------------------------------------------------------------------------------
+;; Values
+;; ---------------------------------------------------------------------------------------
+;;
+;; Every Gleam value is a tag that says its type, and 8 bytes of data. In memory it is a
+;; slot of 16 bytes, on a stack as well as inside an object: the tag at offset 0, 4 bytes
+;; that are always 0, and the data at offset 8.
+;;
+;; The compiler has the same tags in WasmValueType::get_value_type_id. Their order lets the
+;; runtime use comparisons:
+;;
+;;   tags          data
+;;   below 4       the value itself: 0 for Nil, the i64 of an Int, the bits of the f64 of a
+;;                 Float, 0 or 1 for a Bool
+;;   from 4 on     the address of an object, or 0 for the empty list. The upper 4 bytes are
+;;                 always 0.
+;;
+;;   4 and 5       the object holds no other values
+;;   6             the object is a list cell
+;;   above 6       the object holds any number of values
+
+(global $rt.tag_nil i32 (i32.const 0))
+(global $rt.tag_int i32 (i32.const 1))
+(global $rt.tag_float i32 (i32.const 2))
+(global $rt.tag_bool i32 (i32.const 3))
+(global $rt.tag_string i32 (i32.const 4))
+(global $rt.tag_bit_array i32 (i32.const 5))
+(global $rt.tag_list i32 (i32.const 6))
+(global $rt.tag_tuple i32 (i32.const 7))
+(global $rt.tag_record i32 (i32.const 8))
+(global $rt.tag_function i32 (i32.const 9))

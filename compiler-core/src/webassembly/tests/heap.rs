@@ -139,6 +139,12 @@ impl Heap {
         self.global(self.live_blocks)
     }
 
+    /// The value of a global by the name it is exported with.
+    pub fn read_global(&mut self, name: &str) -> u32 {
+        let global = self.instance.get_global(&mut self.store, name).expect(name);
+        self.global(global)
+    }
+
     fn global(&mut self, global: Global) -> u32 {
         global.get(&mut self.store).unwrap_i32() as u32
     }
