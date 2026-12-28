@@ -2,6 +2,9 @@
 source: compiler-core/src/webassembly/tests/lower.rs
 expression: "compile_wat(\"\npub fn run(_, x: Int, y: Bool) {\n  let z = 1 - {\n    let x = x + 2\n    x\n  }\n  case y && z < 3 {\n    True -> z\n    _ -> {\n      let z = x\n    }\n  }\n}\n\")"
 ---
+(func $init_my/mod
+)
+
 (func $fn_my/mod.run
  (local $start i32)
  (local.set $start (call $rt.enter (i32.const 3) (i32.const 4)))

@@ -2,6 +2,9 @@
 source: compiler-core/src/webassembly/tests/lower.rs
 expression: "compile_wat(\"\npub fn run(x: Int, y: Int) {\n  let z = run(x, y + 1) - two()\n  case z {\n    0 -> run(y, z)\n    1 -> two()\n    _ -> z\n  }\n}\n\nfn two() {\n  1 + one()\n}\n\nfn one() {\n  1\n}\n\")"
 ---
+(func $init_my/mod
+)
+
 (func $fn_my/mod.one
  (local $start i32)
  (local.set $start (call $rt.enter (i32.const 0) (i32.const 1)))

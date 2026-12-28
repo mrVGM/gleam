@@ -553,6 +553,8 @@ fn f(x) {
 fn finds_a_leak() {
     let _ = run_code(
         r#"
+(func $init_my/mod)
+
 (func $fn_my/mod.main
   (drop (call $rt.alloc (i32.const 8)))
   (call $rt.push (i32.const 0) (i64.const 0)))
@@ -565,6 +567,8 @@ fn finds_a_leak() {
 fn finds_a_value_left_on_the_stack() {
     let _ = run_code(
         r#"
+(func $init_my/mod)
+
 (func $fn_my/mod.main
   (call $rt.push (i32.const 0) (i64.const 0))
   (call $rt.push (i32.const 0) (i64.const 0)))
@@ -579,6 +583,8 @@ fn finds_a_value_left_on_the_stack() {
 fn finds_a_use_of_a_freed_object() {
     let _ = run_code(
         r#"
+(func $init_my/mod)
+
 (func $empty_string (result i64)
   (local $string i32)
   (local.set $string (call $rt.alloc (i32.const 8)))
@@ -603,6 +609,8 @@ fn finds_a_use_of_a_freed_object() {
 fn finds_a_space_that_is_too_small() {
     let _ = run_code(
         r#"
+(func $init_my/mod)
+
 (func $fn_my/mod.main
   (drop (call $rt.enter (i32.const 0) (i32.const 1)))
   (call $rt.push (i32.const 0) (i64.const 0))

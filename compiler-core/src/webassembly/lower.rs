@@ -6,23 +6,22 @@
 
 use std::{collections::HashMap, mem};
 
-use itertools::Itertools;
-
 use crate::webassembly::{
     wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp},
-    wat_op::{WatConstant, WatFunction, WatOp},
+    wat_op::{WatConstant, WatFunction, WatModule, WatOp},
 };
 
-/// The WAT code of a module, from its constants and functions.
+/// Lowers the module with this name, from its constants and functions.
 ///
 /// Panics when something in them isn't implemented yet, also in a function that nothing
 /// calls. Only code after an op that never returns can contain anything.
-pub fn module_to_wat(ops: &[WasmOp]) -> String {
-    ops.iter().map(lower_function).join("\n\n")
+pub fn lower_module(name: &str, ops: &[WasmOp]) -> WatModule {
+    let functions = ops.iter().map(lower_function).collect();
+    WatModule { name: name.into(), functions }
 }
 
 /// Panics when something in the function isn't implemented yet.
-pub fn lower_function(op: &WasmOp) -> WatFunction {
+fn lower_function(op: &WasmOp) -> WatFunction {
     match op {
         WasmOp::Function { name, arguments, return_type: _, body } => {
             let WasmOp::Block { id: _, ops } = body.as_ref() else {

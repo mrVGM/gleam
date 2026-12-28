@@ -15,7 +15,7 @@ use crate::{
     webassembly::{
         expr::{module_to_ops, module_to_string},
         link::link_program,
-        lower::module_to_wat,
+        lower::lower_module,
     },
 };
 use heap::{HEAP_EXPORTS, Heap};
@@ -143,7 +143,8 @@ pub fn compile_wasm(dependencies: &[(&str, &str)], src: &str) -> String {
 /// The real WAT of the module `my/mod`, without the runtime.
 pub fn compile_wat(src: &str) -> String {
     let modules = compile_modules(&[("my/mod", src)]);
-    module_to_wat(&module_to_ops(modules.last().expect("there is one module")))
+    let ops = module_to_ops(modules.last().expect("there is one module"));
+    lower_module("my/mod", &ops).to_string()
 }
 
 /// What a program did when it ran.
@@ -176,7 +177,8 @@ pub fn run_gleam(src: &str) -> Run {
     run_code(&compile_wat(src))
 }
 
-/// Runs the function `main` of the module `my/mod`, from the WAT of the module.
+/// Runs the function `main` of the module `my/mod`, from the WAT of the module, which must
+/// also have its init function.
 ///
 /// It runs twice, once with a check of the whole heap and once with `$rt.keep_freed`, which
 /// finds every use of a freed object. Both runs must do the same and release all values. Only

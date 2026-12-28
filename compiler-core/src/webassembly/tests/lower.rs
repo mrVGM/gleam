@@ -4,7 +4,7 @@
 
 use crate::webassembly::{
     expr::module_to_ops,
-    lower::{lower_function, module_to_wat},
+    lower::lower_module,
     tests::{
         Run, assert_run, compile_modules, compile_wat,
         objects::int,
@@ -21,12 +21,14 @@ use crate::webassembly::{
 /// that can't come from source, or are nested so deeply that the earlier steps of the
 /// compiler overflow the stack.
 fn lower_main(op: WasmOp) -> WatFunction {
-    lower_function(&WasmOp::Function {
+    let main = WasmOp::Function {
         name: WasmName { module: "my/mod".into(), name: "main".into() },
         arguments: vec![],
         return_type: WasmValueType::Int,
         body: Box::new(WasmOp::Block { id: 1, ops: vec![op] }),
-    })
+    };
+    let mut module = lower_module("my/mod", &[main]);
+    module.functions.pop().expect("the module has one function")
 }
 
 fn echo(value: WasmOp) -> WasmOp {
@@ -345,7 +347,7 @@ fn variable_set_in_an_expression() {
         )),
     ]));
     assert_eq!(function.space, 3);
-    let run = run_code(&function.to_string());
+    let run = run_code(&format!("(func $init_my/mod)\n{function}"));
     assert_eq!(run, Run { output: "4\n".into(), trap: None });
 }
 
@@ -616,7 +618,7 @@ fn call_of_another_module() {
         ("a", "pub fn f() { 1 }"),
         ("my/mod", "import a\npub fn main() { a.f() }"),
     ]);
-    let _ = module_to_wat(&module_to_ops(&modules[1]));
+    let _ = lower_module("my/mod", &module_to_ops(&modules[1]));
 }
 
 #[test]

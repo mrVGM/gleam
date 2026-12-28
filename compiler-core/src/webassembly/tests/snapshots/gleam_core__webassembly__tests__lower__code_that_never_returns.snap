@@ -2,6 +2,9 @@
 source: compiler-core/src/webassembly/tests/lower.rs
 expression: "compile_wat(r#\"\npub fn run(x: Int) {\n  let y = 1 + case x {\n    0 -> panic\n    1 -> {\n      let a = x\n      let b = a\n      todo as \"later\"\n    }\n    _ -> x\n  }\n  let z = case y {\n    1 -> panic\n    _ -> run(2 - panic)\n  }\n  echo z + y\n}\n\"#)"
 ---
+(func $init_my/mod
+)
+
 (func $fn_my/mod.run
  (local $start i32)
  (local.set $start (call $rt.enter (i32.const 1) (i32.const 3)))

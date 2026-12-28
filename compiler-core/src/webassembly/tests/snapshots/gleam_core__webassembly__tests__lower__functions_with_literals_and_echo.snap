@@ -2,6 +2,9 @@
 source: compiler-core/src/webassembly/tests/lower.rs
 expression: "compile_wat(\"\npub fn main() {\n  echo 1\n  True\n  echo echo Nil\n}\n\npub fn ignore_arguments(_, _name: Int) {\n  echo False\n  -2\n}\n\")"
 ---
+(func $init_my/mod
+)
+
 (func $fn_my/mod.main
  (local $start i32)
  (local.set $start (call $rt.enter (i32.const 0) (i32.const 1)))

@@ -11,6 +11,13 @@ use crate::webassembly::{
     wasm_value::WasmValueType,
 };
 
+/// Everything that a module adds to a program.
+#[derive(Debug)]
+pub struct WatModule {
+    pub name: String,
+    pub functions: Vec<WatFunction>,
+}
+
 /// A compiled function. Its start index is the slot of its first argument, and all offsets
 /// in its body count from there.
 #[derive(Debug)]
@@ -77,6 +84,22 @@ enum Pending<'a> {
     /// A line with an opening parenthesis that a later `Close` belongs to.
     Open(&'static str),
     Close,
+}
+
+/// Prints the module as a list of WAT module fields.
+///
+/// Every module has an init function, also when it is empty. So the linker can call it
+/// without looking at the code.
+impl Display for WatModule {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        let Self { name, functions } = self;
+        writeln!(f, "(func $init_{name}")?;
+        f.write_char(')')?;
+        for function in functions {
+            write!(f, "\n\n{function}")?;
+        }
+        Ok(())
+    }
 }
 
 /// Prints the function as a WAT module field.

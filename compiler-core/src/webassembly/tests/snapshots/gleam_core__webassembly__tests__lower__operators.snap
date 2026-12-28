@@ -2,6 +2,9 @@
 source: compiler-core/src/webassembly/tests/lower.rs
 expression: "compile_wat(\"\npub fn main() {\n  echo 1 - 2 * 3 - 4\n  echo 5 / 6 != 7 % 8\n  !True\n}\n\")"
 ---
+(func $init_my/mod
+)
+
 (func $fn_my/mod.main
  (local $start i32)
  (local.set $start (call $rt.enter (i32.const 0) (i32.const 3)))
