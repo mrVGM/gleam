@@ -72,6 +72,16 @@ macro_rules! assert_wasm {
 }
 pub(crate) use assert_wasm;
 
+/// Runs a WAT module and checks everything it prints. It must not trap.
+macro_rules! assert_run {
+    ($wat:expr, $output:expr $(,)?) => {{
+        let run = $crate::webassembly::tests::run_wat($wat);
+        assert_eq!(run.trap, None, "the program printed: {}", run.output);
+        assert_eq!(run.output, $output);
+    }};
+}
+pub(crate) use assert_run;
+
 /// Compiles the modules in order, so each can import the ones before it.
 pub fn compile_modules(sources: &[(&str, &str)]) -> Vec<TypedModule> {
     let ids = UniqueIdGenerator::new();

@@ -1,6 +1,30 @@
 use wasmtime::Trap;
 
-use crate::webassembly::tests::run_wat;
+use crate::webassembly::tests::{assert_run, run_wat};
+
+#[test]
+fn prints_and_makes_tail_calls() {
+    assert_run!(
+        r#"
+(module
+  (import "gleam" "print" (func $print (param i32 i32)))
+  (memory (export "memory") 1)
+  (data (i32.const 0) "start\ndone\n")
+  (global $steps (mut i32) (i32.const 1000000))
+  (func $loop
+    (if (i32.eqz (global.get $steps))
+      (then
+        (call $print (i32.const 6) (i32.const 5))
+        (return)))
+    (global.set $steps (i32.sub (global.get $steps) (i32.const 1)))
+    (return_call $loop))
+  (func (export "main")
+    (call $print (i32.const 0) (i32.const 6))
+    (call $loop)))
+"#,
+        "start\ndone\n"
+    );
+}
 
 #[test]
 fn reports_a_trap_and_what_was_printed_before_it() {
