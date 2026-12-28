@@ -61,6 +61,62 @@ fn echo_leaves_the_value() {
     }
 }
 
+#[test]
+fn echo_strings() {
+    let mut stack = new_stack();
+    let mut expected = String::new();
+    for (text, printed) in [
+        ("", r#""""#),
+        ("abc", r#""abc""#),
+        ("a\"b\\c\nd", r#""a\"b\\c\nd""#),
+        ("\n\r\t\u{c}", r#""\n\r\t\f""#),
+        // A backslash and the letter n.
+        ("\\n", r#""\\n""#),
+        ("\0\u{b}\u{1f} ~\u{7f}", r#""\u{0000}\u{000B}\u{001F} ~\u{007F}""#),
+        ("\u{80}\u{9f}\u{a0}\u{bf}\u{c0}", "\"\\u{0080}\\u{009F}\u{a0}\u{bf}\u{c0}\""),
+        ("é ß こ 👩‍💻", "\"é ß こ 👩‍💻\""),
+    ] {
+        let string = stack.objects.string(text);
+        stack.push(&[string]);
+        echo(&mut stack).expect("a String can be printed");
+        assert_eq!(stack.values(), [string]);
+        assert_eq!(stack.objects.count(string), 1);
+        stack.call::<(), ()>("drop", ()).expect("the stack isn't empty");
+        stack.check_freed(&[string], 0);
+
+        expected.push_str(printed);
+        expected.push('\n');
+        // Comparing it here shows which text is wrong.
+        assert_eq!(output(&stack), expected);
+    }
+}
+
+/// One string with all characters that exist.
+#[test]
+fn echo_every_character() {
+    let text: String = ('\0'..=char::MAX).collect();
+    let escaped: String = text
+        .chars()
+        .map(|character| match character {
+            '"' => r#"\""#.into(),
+            '\\' => r"\\".into(),
+            '\n' => r"\n".into(),
+            '\r' => r"\r".into(),
+            '\t' => r"\t".into(),
+            '\u{c}' => r"\f".into(),
+            _ if character.is_control() => format!("\\u{{{:04X}}}", u32::from(character)),
+            _ => character.to_string(),
+        })
+        .collect();
+
+    let mut stack = new_stack();
+    let string = stack.objects.string(&text);
+    stack.push(&[string]);
+    echo(&mut stack).expect("a String can be printed");
+    // Not `assert_eq!`, because it would print both texts.
+    assert!(output(&stack) == format!("\"{escaped}\"\n"), "a character is printed wrong");
+}
+
 /// Growing the stack moves its slots behind memory that is all 0. That would be read as Nil
 /// without the check for an empty stack.
 #[test]
@@ -74,8 +130,8 @@ fn echo_nothing() {
 #[test]
 fn echo_a_type_that_is_not_supported() {
     let mut stack = new_stack();
-    let string = stack.objects.string("abc");
-    stack.push(&[string]);
+    let bit_array = stack.objects.bit_array(b"abc");
+    stack.push(&[bit_array]);
     assert_eq!(echo(&mut stack), Err(Trap::UnreachableCodeReached));
     assert_eq!(output(&stack), "");
 }

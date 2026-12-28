@@ -1034,11 +1034,24 @@
 ;;   1784          "False"
 ;;   1792          a newline
 ;;   1800 - 1823   the text of an Int, while it is printed
+;;   1824          a double quote
+;;   1832 - 1833   a backslash, and the character after it in a short escape such as \n. The
+;;                 character is written while it is printed.
+;;   1840 - 1847   \u{0000}, where the last two digits, at 1845 and 1846, are written while it
+;;                 is printed
+;;   1848 - 1852   the letters of the short escapes for the characters 9 to 13, with 0 in the
+;;                 place of 11, which has none
+;;   1856 - 1871   the hexadecimal digits
 
 (data (i32.const 1768) "Nil")
 (data (i32.const 1776) "True")
 (data (i32.const 1784) "False")
 (data (i32.const 1792) "\n")
+(data (i32.const 1824) "\"")
+(data (i32.const 1832) "\\")
+(data (i32.const 1840) "\\u{0000}")
+(data (i32.const 1848) "tn\00fr")
+(data (i32.const 1856) "0123456789ABCDEF")
 
 ;; Prints the newest value of the program stack and a newline, and leaves the value there.
 ;; It pushes nothing to the program stack, so the caller doesn't have to reserve room.
@@ -1061,7 +1074,7 @@
   (call $rt.print (i32.const 1792) (i32.const 1)))
 
 ;; Prints a value without a newline. Traps for the types that can't be printed yet, which
-;; are all but Nil, Int and Bool.
+;; are all but Nil, Int, Bool and String.
 (func $rt.print_value (param $tag i32) (param $data i64)
   (if (i32.eq (local.get $tag) (global.get $rt.tag_nil))
     (then
@@ -1076,6 +1089,10 @@
       (if (i64.eqz (local.get $data))
         (then (call $rt.print (i32.const 1784) (i32.const 5)))
         (else (call $rt.print (i32.const 1776) (i32.const 4))))
+      (return)))
+  (if (i32.eq (local.get $tag) (global.get $rt.tag_string))
+    (then
+      (call $rt.print_string (i32.wrap_i64 (local.get $data)))
       (return)))
   (unreachable))
 
@@ -1115,3 +1132,116 @@
   (call $rt.print
     (local.get $start)
     (i32.sub (i32.const 1824) (local.get $start))))
+
+;; Prints the text of a String object in double quotes, with these characters escaped:
+;;
+;;   the double quote and the backslash   a backslash before them
+;;   9, 10, 12 and 13                     \t, \n, \f and \r
+;;   other control characters, which      \u{XXXX}
+;;   are 0 to 0x1f and 0x7f to 0x9f
+;;
+;; The text isn't copied. Each part without escapes is printed directly from the object, and
+;; the escapes between the parts one by one.
+;;
+;; This goes through the bytes of the UTF-8 text, and doesn't have to decode it:
+;;
+;; - A byte below 0x80 is a whole character with that number.
+;; - The characters 0x80 to 0xbf are two bytes: 0xc2, and then the number of the character.
+;;   No other character has the byte 0xc2.
+;; - All other bytes belong to characters from 0xc0 on, which are never escaped.
+;;
+;; The host reads each part as UTF-8, so no part may end inside a character. That can't
+;; happen, because a part only ends at an escaped character or at the end of the text.
+(func $rt.print_string (param $string i32)
+  ;; Where the part starts that isn't printed yet.
+  (local $part i32)
+  ;; The address of the next character, and the end of the text.
+  (local $next i32)
+  (local $end i32)
+  ;; The number of the character, if it is below 0xc0. Otherwise its first byte or one of the
+  ;; bytes after it, which are all 0x80 or more, and are not escaped.
+  (local $character i32)
+  ;; How many bytes to go forward.
+  (local $size i32)
+  (local $is_escaped i32)
+  (local.set $part (i32.add (local.get $string) (i32.const 8)))
+  (local.set $next (local.get $part))
+  (local.set $end
+    (i32.add (local.get $part) (i32.load offset=4 (local.get $string))))
+
+  (call $rt.print (i32.const 1824) (i32.const 1))
+  (loop $characters
+    (if (i32.lt_u (local.get $next) (local.get $end))
+      (then
+        (local.set $character (i32.load8_u (local.get $next)))
+        (if (i32.eq (local.get $character) (i32.const 0xc2))
+          (then
+            (local.set $size (i32.const 2))
+            (local.set $character (i32.load8_u offset=1 (local.get $next)))
+            ;; From 0xa0 on, they are not control characters.
+            (local.set $is_escaped
+              (i32.lt_u (local.get $character) (i32.const 0xa0))))
+          (else
+            (local.set $size (i32.const 1))
+            ;; 0x22 is the double quote, and 0x5c the backslash.
+            (local.set $is_escaped
+              (i32.or
+                (i32.or
+                  (i32.lt_u (local.get $character) (i32.const 0x20))
+                  (i32.eq (local.get $character) (i32.const 0x7f)))
+                (i32.or
+                  (i32.eq (local.get $character) (i32.const 0x22))
+                  (i32.eq (local.get $character) (i32.const 0x5c)))))))
+        (if (local.get $is_escaped)
+          (then
+            (call $rt.print_part (local.get $part) (local.get $next))
+            (call $rt.print_escape (local.get $character))
+            (local.set $part (i32.add (local.get $next) (local.get $size)))))
+        (local.set $next (i32.add (local.get $next) (local.get $size)))
+        (br $characters))))
+  (call $rt.print_part (local.get $part) (local.get $end))
+  (call $rt.print (i32.const 1824) (i32.const 1)))
+
+;; Prints the text between two addresses, unless it is empty.
+(func $rt.print_part (param $start i32) (param $end i32)
+  (if (i32.ne (local.get $start) (local.get $end))
+    (then
+      (call $rt.print
+        (local.get $start)
+        (i32.sub (local.get $end) (local.get $start))))))
+
+;; Prints the escape of one of the characters that $rt.print_string escapes.
+(func $rt.print_escape (param $character i32)
+  ;; The character after the backslash of a short escape, or 0 if there is no short one.
+  (local $letter i32)
+  ;; 0x22 is the double quote, and 0x5c the backslash. They stay the same after a backslash.
+  (if (i32.or
+        (i32.eq (local.get $character) (i32.const 0x22))
+        (i32.eq (local.get $character) (i32.const 0x5c)))
+    (then (local.set $letter (local.get $character))))
+  ;; The characters 9 to 13 have their letters at 1848. Below 9 the subtraction wraps to a
+  ;; large number, so one comparison is enough.
+  (if (i32.lt_u
+        (i32.sub (local.get $character) (i32.const 9))
+        (i32.const 5))
+    (then
+      (local.set $letter
+        (i32.load8_u offset=1848
+          (i32.sub (local.get $character) (i32.const 9))))))
+  (if (local.get $letter)
+    (then
+      (i32.store8 (i32.const 1833) (local.get $letter))
+      (call $rt.print (i32.const 1832) (i32.const 2))
+      (return)))
+
+  ;; The number is below 0x100, so the first two of its four digits are always 0. Each digit
+  ;; is 4 bits.
+  (i32.store8
+    (i32.const 1845)
+    (i32.load8_u offset=1856
+      (i32.shr_u (local.get $character) (i32.const 4))))
+  (i32.store8
+    (i32.const 1846)
+    (i32.load8_u offset=1856
+      (i32.and (local.get $character) (i32.const 15))))
+  (call $rt.print (i32.const 1840) (i32.const 8)))
