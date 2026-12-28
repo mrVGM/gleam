@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use camino::Utf8PathBuf;
+use wasmtime::{Caller, Engine, Extern, Linker, Module, Store, Trap};
 
 use crate::{
     analyse::{ModuleAnalyzerConstructor, TargetSupport},
@@ -39,6 +40,7 @@ mod operators;
 mod panics;
 mod pipelines;
 mod records;
+mod run;
 mod string_patterns;
 mod tail_calls;
 mod tuples;
@@ -107,4 +109,48 @@ pub fn compile_wasm(dependencies: &[(&str, &str)], src: &str) -> String {
     let sources = [dependencies, &[("my/mod", src)]].concat();
     let modules = compile_modules(&sources);
     module_to_string(modules.last().expect("the module was compiled last"))
+}
+
+/// What a program did when it ran.
+#[derive(Debug)]
+pub struct Run {
+    /// Everything it printed, also when it trapped later.
+    pub output: String,
+    /// Why it stopped before the end of `main`, if it did.
+    pub trap: Option<Trap>,
+}
+
+/// Runs the exported `main` of a WAT module. Anything that fails, other than a trap in
+/// `main`, is a mistake in the module and fails the test.
+pub fn run_wat(wat: &str) -> Run {
+    let engine = Engine::default();
+    let module = Module::new(&engine, wat).unwrap_or_else(|error| panic!("invalid WAT: {error:?}"));
+
+    let mut linker: Linker<String> = Linker::new(&engine);
+    let _ = linker
+        .func_wrap("gleam", "print", print)
+        .expect("the import is defined once");
+
+    let mut store = Store::new(&engine, String::new());
+    let main = linker
+        .instantiate(&mut store, &module)
+        .and_then(|instance| instance.get_typed_func::<(), ()>(&mut store, "main"))
+        .unwrap_or_else(|error| panic!("the module can't be started: {error:?}"));
+    let trap = main.call(&mut store, ()).err().map(|error| {
+        error
+            .downcast::<Trap>()
+            .unwrap_or_else(|error| panic!("main failed without a trap: {error:?}"))
+    });
+    Run { output: store.into_data(), trap }
+}
+
+/// The import `gleam.print(pointer, length)`, which here collects the text.
+fn print(mut caller: Caller<'_, String>, pointer: u32, length: u32) -> wasmtime::Result<()> {
+    let Some(Extern::Memory(memory)) = caller.get_export("memory") else {
+        wasmtime::bail!("the module doesn't export its memory");
+    };
+    let mut bytes = vec![0; length as usize];
+    memory.read(&caller, pointer as usize, &mut bytes)?;
+    caller.data_mut().push_str(&String::from_utf8(bytes)?);
+    Ok(())
 }
