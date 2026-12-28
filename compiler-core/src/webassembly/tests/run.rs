@@ -958,6 +958,13 @@ fn swap(pair) {
     );
 }
 
+/// `#()` replaces no fields, so it needs a slot of its own. `main` needs no other slot at that
+/// point or later, so without it the stack would be too small.
+#[test]
+fn tuple_without_fields() {
+    assert_run!("pub fn main() { echo #(1, #()).0 }", "1\n");
+}
+
 /// The elements and fields print, so the output shows their order.
 #[test]
 fn elements_run_in_order() {
