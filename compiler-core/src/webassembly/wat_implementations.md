@@ -219,6 +219,10 @@ greatest height minus the number of arguments.
 | `ABinOp` | left, right, then `(call $rt.<kind>)`, such as `$rt.add_int`: a helper without parameters that replaces both operands with the result |
 | `AStringStartsWith` | the string, then `(call $rt.string_starts_with <prefix>)` with the address of the prefix, which is a literal of the module |
 | `AStringAfterPrefix` | the string, then `(call $rt.string_after_prefix <length>)` with the length of the prefix in bytes |
+| `AList` | the elements in order, then the tail or an empty list, then `(call $rt.create_list <count>)`. `[]` is only the empty list |
+| `AListIsEmpty`, `AListFirst`, `AListRest` | the list, then `(call $rt.list_is_empty)`, `$rt.list_first` or `$rt.list_rest` |
+| `ATuple` | the fields in order, then `(call $rt.create_composite <tag> <variant> <count> <name>)`, with 0 as the variant and the name |
+| `ATupleGet` | the tuple, then `(call $rt.get_field <tag> <index>)` |
 | anything else | the compiler stops with a clear message |
 
 A chain of `AIf` or of operands can be very long, so neither the lowering nor the printer
@@ -242,6 +246,16 @@ reference, because the module's own reference keeps the object alive. The prefix
 this. They replace the string, which they release, with the result.
 
 `<>` always makes a new String and copies both operands, also when one is empty.
+
+All elements of a list literal are on the program stack before the list is made, because it
+is built from its end, and the elements have to run in order. So a literal with n elements
+needs n + 1 slots.
+
+Reading a part of a list, tuple or record consumes the object, which is usually the copy that
+`LocalGet` pushed. The helper retains the part, then releases the object, then pushes the
+part. In this order, because the release can free the object and all that only it holds.
+Reading what isn't there traps: the first of `[]`, a missing field, or a value with another
+tag.
 
 ### Reference counting
 
@@ -351,7 +365,9 @@ Each stage is a few small commits, and all tests pass after each commit.
 
 Externals (so `gleam_stdlib` too), `case` on bit arrays, `echo ... as`, source locations
 in messages, and Ints beyond 64 bits. Where the lowering meets something not implemented,
-the compiler stops with a clear message instead of writing broken WAT.
+the compiler stops with a clear message instead of writing broken WAT. The exceptions are
+`echo` and equality of types that the runtime doesn't support yet. `WasmOp` doesn't have the
+type of the value there, so these trap when they run.
 
 ## Verification
 
