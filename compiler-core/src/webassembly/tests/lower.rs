@@ -4,7 +4,13 @@
 
 use crate::webassembly::{
     lower::lower_function,
-    tests::{compile_wat, objects::int, program_stack::ProgramStack, wat_op::exported},
+    tests::{
+        Run, assert_run, compile_wat,
+        objects::int,
+        program_stack::{ProgramStack, bool},
+        run_code,
+        wat_op::exported,
+    },
     wasm_op::{ABinOpKind, WasmLocal, WasmName, WasmOp},
     wasm_value::WasmValueType,
     wat_op::WatFunction,
@@ -40,6 +46,10 @@ fn set(local: WasmLocal, value: WasmOp) -> WasmOp {
 
 fn block(ops: Vec<WasmOp>) -> WasmOp {
     WasmOp::Block { id: 2, ops }
+}
+
+fn if_(condition: WasmOp, then: WasmOp, else_: WasmOp) -> WasmOp {
+    WasmOp::AIf { condition: Box::new(condition), then: Box::new(then), else_: Box::new(else_) }
 }
 
 /// The tree of `0 - (1 - (2 - ... last))`. All numbers are on the stack before the first
@@ -226,4 +236,162 @@ fn deeply_nested_blocks() {
     // Each block has a push and a release.
     assert_eq!(function.body.len(), 20_001);
     assert_eq!(function.space, 10_001);
+}
+
+/// It has an unnamed argument, a block above a temporary value, an `AIf` as an operand, and a
+/// block that ends with a `let`.
+#[test]
+fn variables_blocks_and_branches() {
+    insta::assert_snapshot!(compile_wat(
+        "
+pub fn run(_, x: Int, y: Bool) {
+  let z = 1 - {
+    let x = x + 2
+    x
+  }
+  case y && z < 3 {
+    True -> z
+    _ -> {
+      let z = x
+    }
+  }
+}
+"
+    ));
+}
+
+#[test]
+fn branches_with_objects() {
+    let source = "
+pub fn run(condition: Bool, a: String, b: String) {
+  let result = case condition {
+    True -> { let c = a c }
+    False -> b
+  }
+  result
+}
+";
+    for condition in [true, false] {
+        for mut stack in stacks_with_run(source) {
+            let [a, b] = ["a", "b"].map(|text| stack.objects.string(text));
+            stack.push(&[int(9), bool(condition), a, b]);
+            stack.call::<(), ()>("run", ()).expect("the function returns");
+            let (result, other) = if condition { (a, b) } else { (b, a) };
+            assert_eq!(stack.values(), [int(9), result]);
+            assert_eq!(stack.objects.count(result), 1);
+            stack.check_freed(&[other], 1);
+        }
+    }
+}
+
+/// The greatest height is in a branch that isn't the last one: 20 variables, `a`, `b`, and
+/// four operands.
+#[test]
+fn space_of_variables_and_branches() {
+    let variables: String = (0..20).map(|n| format!("  let x{n} = {n}\n")).collect();
+    for (subject, output) in [("x0", "0\n"), ("x1", "322\n"), ("x2", "1\n")] {
+        let code = compile_wat(&format!(
+            "
+pub fn main() {{
+{variables}
+  echo case {subject} {{
+    0 -> 0
+    1 -> {{
+      let a = 100
+      let b = 200
+      x19 + {{ a + {{ b + x3 }} }}
+    }}
+    _ -> 1
+  }}
+}}
+"
+        ));
+        assert!(code.contains("(call $rt.enter (i32.const 0) (i32.const 26))"), "{code}");
+        assert_eq!(run_code(&code), Run { output: output.into(), trap: None });
+    }
+}
+
+/// The tree of `{ a = 1; echo (x = 5) - if (y = True) { a } else { 0 } }`. Source never gives a
+/// `LocalSet` as an operand or a condition. There it is only its value, and takes one slot.
+#[test]
+fn variable_set_in_an_expression() {
+    let a = variable("a", 0);
+    let condition = set(variable("y", 0), WasmOp::ABool(true));
+    let function = lower_main(block(vec![
+        set(a.clone(), WasmOp::AInt(1)),
+        echo(bin_op(
+            ABinOpKind::SubInt,
+            set(variable("x", 0), WasmOp::AInt(5)),
+            if_(condition, WasmOp::LocalGet(a), WasmOp::AInt(0)),
+        )),
+    ]));
+    assert_eq!(function.space, 3);
+    let run = run_code(&function.to_string());
+    assert_eq!(run, Run { output: "4\n".into(), trap: None });
+}
+
+#[test]
+#[should_panic(expected = "my/mod.main reads $l_a where it isn't set")]
+fn variable_read_in_the_other_branch() {
+    let a = variable("a", 0);
+    let then = block(vec![set(a.clone(), WasmOp::AInt(1)), WasmOp::ANil]);
+    let _ = lower_main(if_(WasmOp::ABool(true), then, WasmOp::LocalGet(a)));
+}
+
+#[test]
+fn deeply_nested_conditions() {
+    let op = (0..10_000).fold(WasmOp::ABool(true), |condition, _| {
+        if_(condition, WasmOp::ABool(true), WasmOp::ABool(false))
+    });
+    let function = lower_main(op);
+    // The conditions run one after the other, so their `If`s are not nested.
+    assert_eq!(function.body.len(), 10_001);
+    assert_eq!(function.space, 1);
+}
+
+#[test]
+fn deeply_nested_first_branches() {
+    let op = (0..10_000).fold(WasmOp::AInt(1), |then, _| {
+        if_(WasmOp::ABool(false), then, WasmOp::AInt(2))
+    });
+    assert_eq!(lower_main(op).space, 1);
+}
+
+/// A `case` with many clauses gives such a tree. The innermost branch reads a variable from
+/// outside of all of them.
+#[test]
+fn deeply_nested_second_branches() {
+    let a = variable("a", 0);
+    let op = (0..10_000).fold(WasmOp::LocalGet(a.clone()), |else_, _| {
+        if_(WasmOp::ABool(false), WasmOp::AInt(2), else_)
+    });
+    let function = lower_main(block(vec![set(a, WasmOp::AInt(1)), op]));
+    assert_eq!(function.space, 2);
+}
+
+/// Every step of the compiler, and wasmtime, must be able to handle this.
+#[test]
+fn many_clauses() {
+    let clauses: String = (0..1_000).map(|n| format!("    {n} -> {n} + 1\n")).collect();
+    assert_run!(
+        &format!(
+            "
+pub fn main() {{
+  let x = 999
+  echo case x {{
+{clauses}
+    y -> y
+  }}
+}}
+"
+        ),
+        "1000\n"
+    );
+}
+
+/// Also when the branch never runs.
+#[test]
+#[should_panic(expected = "doesn't support panics yet, which my/mod.main needs")]
+fn branch_with_a_panic() {
+    let _ = compile_wat("pub fn main() { case 1 { 1 -> 2 _ -> panic } }");
 }

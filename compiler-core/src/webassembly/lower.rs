@@ -3,7 +3,7 @@
 //!
 //! The code of every op leaves exactly one more value on the program stack.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, mem};
 
 use itertools::Itertools;
 
@@ -53,6 +53,12 @@ enum Step<'a> {
         /// The index in `variables` where those of the block start.
         first_variable: usize,
     },
+    /// Starts the first branch of an `If`, after the code of its condition.
+    Then,
+    /// Starts the second branch, after the code of the first one.
+    Else,
+    /// Adds the `If`, after the code of its second branch.
+    EndIf,
 }
 
 /// The state while a function is lowered.
@@ -69,7 +75,11 @@ struct FunctionLowering<'a> {
     /// The slot of each of these variables. Every variable of a function has a name of its
     /// own, so shadowing needs nothing special.
     slots: HashMap<&'a WasmLocal, u32>,
+    /// The code of the innermost branch that isn't finished, or of the function.
     code: Vec<WatOp>,
+    /// The unfinished code around it, from the outermost to the innermost. For an `If` in its
+    /// second branch, this has the code before the `If` and then its first branch.
+    outer_code: Vec<Vec<WatOp>>,
     /// Everything that is still to be done, and the next step is the last. Recursion
     /// could overflow the stack when ops are nested deeply. Instead, an op adds a step for
     /// each of its operands, and one that finishes it.
@@ -87,6 +97,7 @@ impl<'a> FunctionLowering<'a> {
             variables: vec![],
             slots: HashMap::new(),
             code: vec![],
+            outer_code: vec![],
             steps: vec![],
         }
     }
@@ -124,6 +135,18 @@ impl<'a> FunctionLowering<'a> {
                     for local in self.variables.drain(first_variable..) {
                         let _ = self.slots.remove(local);
                     }
+                }
+                Step::Then | Step::Else => {
+                    // The `If` takes its condition off the stack, and the second branch starts
+                    // without the result of the first one.
+                    self.height -= 1;
+                    self.outer_code.push(mem::take(&mut self.code));
+                }
+                Step::EndIf => {
+                    let then = self.outer_code.pop().expect("the first branch was finished");
+                    let outer = self.outer_code.pop().expect("there is code around an If");
+                    let else_ = mem::replace(&mut self.code, outer);
+                    self.code.push(WatOp::If { then, else_ });
                 }
             }
         }
@@ -212,7 +235,16 @@ impl<'a> FunctionLowering<'a> {
                 });
                 return self.add_block_steps(ops);
             }
-            WasmOp::AIf { .. } => "conditions",
+            WasmOp::AIf { condition, then, else_ } => {
+                // In reverse, so the condition runs first.
+                self.steps.push(Step::EndIf);
+                self.steps.push(Step::Lower(else_));
+                self.steps.push(Step::Else);
+                self.steps.push(Step::Lower(then));
+                self.steps.push(Step::Then);
+                self.steps.push(Step::Lower(condition));
+                return;
+            }
             WasmOp::Call { .. } => "calls",
             WasmOp::APanic { .. } | WasmOp::Trap => "panics",
             WasmOp::AFloat(_) => "floats",

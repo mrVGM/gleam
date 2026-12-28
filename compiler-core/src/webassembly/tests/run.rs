@@ -258,6 +258,93 @@ pub fn main() {
     );
 }
 
+/// The right operand only runs, and prints, when the left one doesn't decide the result.
+#[test]
+fn logical_operators() {
+    assert_run!(
+        "
+pub fn main() {
+  echo { echo True } && { echo False }
+  echo { echo False } && { echo True }
+  echo { echo True } || { echo False }
+  echo { echo False } || { echo True }
+}
+",
+        "True\nFalse\nFalse\nFalse\nFalse\nTrue\nTrue\nFalse\nTrue\nTrue\n"
+    );
+}
+
+#[test]
+fn case_on_int() {
+    assert_run!(
+        "
+pub fn main() {
+  let x = 2
+  echo case x {
+    0 -> 10
+    1 | 2 -> 20
+    _ -> 30
+  }
+  echo case x + 1 {
+    0 -> 10
+    y -> case y * 2 {
+      6 -> x + y
+      x -> x
+    }
+  }
+  echo case x, x + 1 {
+    2, 2 -> 1
+    _, 3 as z -> z * 100
+    _, _ -> 3
+  }
+  echo x
+}
+",
+        "20\n5\n300\n2\n"
+    );
+}
+
+#[test]
+fn case_on_bool_and_nil() {
+    assert_run!(
+        "
+pub fn main() {
+  let x = 1 < 2
+  echo case x {
+    True -> 1
+    False -> 2
+  }
+  echo case !x {
+    True -> 1
+    _ -> 2
+  }
+  echo case echo Nil {
+    Nil -> 3
+  }
+}
+",
+        "1\n2\nNil\n3\n"
+    );
+}
+
+#[test]
+fn guards() {
+    assert_run!(
+        "
+pub fn main() {
+  let limit = 3
+  echo case limit + 1 {
+    x if x < limit -> 1
+    4 if limit == 0 -> 2
+    x if x > limit && { x == 5 || !{ x == 6 } } -> x * 10
+    _ -> 4
+  }
+}
+",
+        "40\n"
+    );
+}
+
 #[test]
 #[should_panic(expected = "live blocks after main")]
 fn finds_a_leak() {
