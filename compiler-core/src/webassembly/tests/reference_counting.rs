@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use strum::IntoEnumIterator;
-use wasmtime::TypedFunc;
+use wasmtime::{Trap, TypedFunc};
 
 use super::heap::Heap;
 use crate::webassembly::wasm_value::WasmValueType;
@@ -25,27 +25,202 @@ const TAG_EXPORTS: &str = r#"
 /// The runtime doesn't export these, because only the tests use them from outside.
 const EXPORTS: &str = r#"
 (export "init" (func $rt.init))
+(export "retain" (func $rt.retain))
+(export "release" (func $rt.release))
 (export "program_stack" (global $rt.program_stack))
 (export "work_stack" (global $rt.work_stack))
 "#;
 
-/// The runtime after `$rt.init`.
+/// These build values with a million objects, which takes seconds from Rust. Each function
+/// has the number of levels as its parameter, and returns the address of the value.
+const BUILDERS: &str = r#"
+(func $test.string (result i64)
+  (local $string i32)
+  (local.set $string (call $rt.alloc (i32.const 8)))
+  (i32.store (local.get $string) (i32.const 1))
+  (i32.store offset=4 (local.get $string) (i32.const 0))
+  (i64.extend_i32_u (local.get $string)))
+
+(func $test.cell (param $tag i32) (param $data i64) (param $next i32) (result i32)
+  (local $cell i32)
+  (local.set $cell (call $rt.alloc (i32.const 24)))
+  (i32.store (local.get $cell) (i32.const 1))
+  (i32.store offset=4 (local.get $cell) (local.get $next))
+  (i64.store offset=8 (local.get $cell) (i64.extend_i32_u (local.get $tag)))
+  (i64.store offset=16 (local.get $cell) (local.get $data))
+  (local.get $cell))
+
+;; A tuple with one field.
+(func $test.tuple (param $tag i32) (param $data i64) (result i32)
+  (local $tuple i32)
+  (local.set $tuple (call $rt.alloc (i32.const 32)))
+  (i32.store (local.get $tuple) (i32.const 1))
+  (i32.store offset=4 (local.get $tuple) (i32.const 0))
+  (i32.store offset=8 (local.get $tuple) (i32.const 1))
+  (i32.store offset=12 (local.get $tuple) (i32.const 0))
+  (i64.store offset=16 (local.get $tuple) (i64.extend_i32_u (local.get $tag)))
+  (i64.store offset=24 (local.get $tuple) (local.get $data))
+  (local.get $tuple))
+
+;; ["", "", ...], where every string is an object of its own.
+(func (export "long_list") (param $levels i32) (result i32)
+  (local $list i32)
+  (loop $next
+    (local.set $list
+      (call $test.cell
+        (global.get $rt.tag_string)
+        (call $test.string)
+        (local.get $list)))
+    (local.set $levels (i32.sub (local.get $levels) (i32.const 1)))
+    (br_if $next (local.get $levels)))
+  (local.get $list))
+
+;; #(#(#(... #(Nil)))), with one tuple more than there are levels.
+(func (export "nested_tuple") (param $levels i32) (result i32)
+  (local $tuple i32)
+  (local.set $tuple (call $test.tuple (global.get $rt.tag_nil) (i64.const 0)))
+  (loop $next
+    (local.set $tuple
+      (call $test.tuple
+        (global.get $rt.tag_tuple)
+        (i64.extend_i32_u (local.get $tuple))))
+    (local.set $levels (i32.sub (local.get $levels) (i32.const 1)))
+    (br_if $next (local.get $levels)))
+  (local.get $tuple))
+
+;; [[[..., 7], 7], 7], where every level has two cells. No Gleam program can have this
+;; list, because its elements have different types, but the runtime doesn't mind.
+(func (export "nested_list") (param $levels i32) (result i32)
+  (local $list i32)
+  (loop $next
+    (local.set $list
+      (call $test.cell
+        (global.get $rt.tag_list)
+        (i64.extend_i32_u (local.get $list))
+        (call $test.cell (global.get $rt.tag_int) (i64.const 7) (i32.const 0))))
+    (local.set $levels (i32.sub (local.get $levels) (i32.const 1)))
+    (br_if $next (local.get $levels)))
+  (local.get $list))
+"#;
+
+/// The types with a pointer to an object.
+const COUNTED: [WasmValueType; 6] = [
+    WasmValueType::String,
+    WasmValueType::BitArray,
+    WasmValueType::List,
+    WasmValueType::Tuple,
+    WasmValueType::Record,
+    WasmValueType::Function,
+];
+
+/// The blocks of the program stack and the work stack, two for each.
+const STACK_BLOCKS: u32 = 4;
+
+/// The tag and the data.
+type Value = (u32, u64);
+
+/// The runtime after `$rt.init`, and the objects that a test builds in its heap. A new
+/// object has a count of 1. Building it moves the values into it, without retaining them.
 struct Objects {
     heap: Heap,
+    retain: TypedFunc<Value, ()>,
+    release: TypedFunc<Value, ()>,
     program_stack: u32,
     work_stack: u32,
+    /// The requested size for the address of each object that must exist.
+    sizes: BTreeMap<u32, u32>,
 }
 
 impl Objects {
     fn new() -> Self {
-        let mut heap = Heap::with_exports(EXPORTS);
+        let mut heap = Heap::with_exports(&format!("{EXPORTS}{BUILDERS}"));
         let init: TypedFunc<(), ()> = heap.function("init");
         init.call(&mut heap.store, ()).expect("there is enough memory");
         Self {
+            retain: heap.function("retain"),
+            release: heap.function("release"),
             program_stack: heap.read_global("program_stack"),
             work_stack: heap.read_global("work_stack"),
             heap,
+            sizes: BTreeMap::new(),
         }
+    }
+
+    fn string(&mut self, text: &str) -> Value {
+        let length = text.len() as u32;
+        self.object(WasmValueType::String, &[1, length], text.as_bytes())
+    }
+
+    fn bit_array(&mut self, bytes: &[u8]) -> Value {
+        let bits = bytes.len() as u32 * 8;
+        self.object(WasmValueType::BitArray, &[1, bits], bytes)
+    }
+
+    /// `next` must be a list.
+    fn cell(&mut self, element: Value, next: Value) -> Value {
+        assert_eq!(next.0, tag(WasmValueType::List));
+        self.object(WasmValueType::List, &[1, next.1 as u32], &slots(&[element]))
+    }
+
+    /// A tuple, a record or a function with these fields or captures. The variant or table
+    /// index is 3, which the runtime must not use for anything here.
+    fn composite(&mut self, value_type: WasmValueType, values: &[Value]) -> Value {
+        self.object(value_type, &[1, 3, values.len() as u32, 0], &slots(values))
+    }
+
+    fn object(&mut self, value_type: WasmValueType, words: &[u32], rest: &[u8]) -> Value {
+        let mut bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+        bytes.extend(rest);
+        let size = bytes.len() as u32;
+        let address = self.heap.try_alloc(size).expect("there is enough memory");
+        self.write(address, &bytes);
+        let existing = self.sizes.insert(address, size);
+        assert_eq!(existing, None, "there already is an object at {address}");
+        (tag(value_type), address.into())
+    }
+
+    fn write(&mut self, address: u32, bytes: &[u8]) {
+        self.heap
+            .memory
+            .write(&mut self.heap.store, address as usize, bytes)
+            .expect("the address is in the memory");
+    }
+
+    fn try_retain(&mut self, value: Value) -> Result<(), Trap> {
+        self.retain
+            .call(&mut self.heap.store, value)
+            .map_err(|error| error.downcast().expect("only traps can happen"))
+    }
+
+    fn retain(&mut self, value: Value) {
+        self.try_retain(value).expect("the value exists");
+    }
+
+    fn try_release(&mut self, value: Value) -> Result<(), Trap> {
+        self.release
+            .call(&mut self.heap.store, value)
+            .map_err(|error| error.downcast().expect("only traps can happen"))
+    }
+
+    fn release(&mut self, value: Value) {
+        self.try_release(value).expect("the value exists");
+    }
+
+    fn count(&self, object: Value) -> u32 {
+        self.heap.word(object.1 as u32)
+    }
+
+    /// How many objects exist, as counted by the runtime.
+    fn live(&mut self) -> u32 {
+        self.heap.live_blocks() - STACK_BLOCKS
+    }
+
+    /// Checks that exactly these objects were freed since the last check.
+    fn check_freed(&mut self, objects: &[Value]) {
+        for (_, address) in objects {
+            let _ = self.sizes.remove(&(*address as u32)).expect("the object existed");
+        }
+        self.check();
     }
 
     /// The length and the capacity of a stack.
@@ -53,10 +228,10 @@ impl Objects {
         (self.heap.word(stack + 4), self.heap.word(stack + 8))
     }
 
-    /// Checks that the heap has no other blocks than those of the two stacks, and that
-    /// nothing is left on the work stack.
+    /// Checks the whole heap. Its blocks must be the objects that must exist and the two
+    /// stacks, and nothing may be left on the work stack.
     fn check(&mut self) {
-        let mut blocks = BTreeMap::new();
+        let mut blocks = self.sizes.clone();
         for stack in [self.program_stack, self.work_stack] {
             let (_, capacity) = self.stack_size(stack);
             for (pointer, size) in [(stack, 12), (self.heap.word(stack), capacity * 16)] {
@@ -71,6 +246,27 @@ impl Objects {
 
 fn tag(value_type: WasmValueType) -> u32 {
     value_type.get_value_type_id().expect("the type isn't generic").into()
+}
+
+fn nil() -> Value {
+    (tag(WasmValueType::Nil), 0)
+}
+
+fn int(number: i64) -> Value {
+    (tag(WasmValueType::Int), number as u64)
+}
+
+fn empty_list() -> Value {
+    (tag(WasmValueType::List), 0)
+}
+
+/// The bytes of values in memory.
+fn slots(values: &[Value]) -> Vec<u8> {
+    values
+        .iter()
+        .flat_map(|(tag, data)| [u64::from(*tag).to_le_bytes(), data.to_le_bytes()])
+        .flatten()
+        .collect()
 }
 
 #[test]
@@ -103,5 +299,160 @@ fn stacks_of_the_runtime() {
     assert_eq!(objects.stack_size(objects.program_stack), (0, 16));
     assert_eq!(objects.stack_size(objects.work_stack), (0, 16));
     assert_eq!(objects.heap.live_blocks(), 4);
+    objects.check();
+}
+
+#[test]
+fn values_without_an_object() {
+    let mut objects = Objects::new();
+    let before = objects.heap.memory.data(&objects.heap.store).to_vec();
+    // 65536 is also the address of the program stack.
+    for value in [
+        nil(),
+        int(0),
+        int(65536),
+        int(-1),
+        (tag(WasmValueType::Float), 1.5_f64.to_bits()),
+        (tag(WasmValueType::Bool), 1),
+        empty_list(),
+    ] {
+        objects.retain(value);
+        objects.release(value);
+        let is_same = before == objects.heap.memory.data(&objects.heap.store);
+        assert!(is_same, "{value:?} changed the memory");
+    }
+}
+
+#[test]
+fn every_kind_of_object() {
+    for value_type in COUNTED {
+        let mut objects = Objects::new();
+        let string = objects.string("a\0b");
+        let bits = objects.bit_array(&[1, 2, 3]);
+        let unrelated = objects.string("unrelated");
+        // The objects that are freed together with the first of them.
+        let freed = match value_type {
+            WasmValueType::String => vec![objects.string("not empty")],
+            WasmValueType::BitArray => vec![objects.bit_array(&[255; 100])],
+            WasmValueType::List => {
+                let last = objects.cell(bits, empty_list());
+                vec![objects.cell(string, last), last, string, bits]
+            }
+            _ => {
+                let values = [string, bits, int(65536), empty_list(), nil()];
+                vec![objects.composite(value_type, &values), string, bits]
+            }
+        };
+        let object = freed[0];
+        objects.check();
+
+        objects.retain(object);
+        assert_eq!(objects.count(object), 2, "{value_type:?}");
+        objects.release(object);
+        assert_eq!(objects.count(object), 1, "{value_type:?}");
+        objects.check();
+        objects.release(object);
+        objects.check_freed(&freed);
+        assert_eq!(objects.count(unrelated), 1);
+    }
+}
+
+#[test]
+fn shared_objects() {
+    let mut objects = Objects::new();
+    let string = objects.string("shared");
+    objects.retain(string);
+    let tuple = objects.composite(WasmValueType::Tuple, &[string, string]);
+    objects.retain(string);
+    objects.retain(tuple);
+    let function = objects.composite(WasmValueType::Function, &[string, tuple]);
+    assert_eq!((objects.count(string), objects.count(tuple)), (3, 2));
+
+    objects.release(tuple);
+    assert_eq!((objects.count(string), objects.count(tuple)), (3, 1));
+    objects.check();
+
+    objects.release(function);
+    objects.check_freed(&[string, tuple, function]);
+    assert_eq!(objects.live(), 0);
+}
+
+#[test]
+fn largest_count() {
+    let mut objects = Objects::new();
+    let string = objects.string("popular");
+    objects.write(string.1 as u32, &0x7fff_fffe_u32.to_le_bytes());
+
+    objects.retain(string);
+    assert_eq!(objects.count(string), 0x7fff_ffff);
+    assert_eq!(objects.try_retain(string), Err(Trap::UnreachableCodeReached));
+    assert_eq!(objects.count(string), 0x7fff_ffff);
+    objects.release(string);
+    assert_eq!(objects.count(string), 0x7fff_fffe);
+}
+
+// The next tests free values with very many levels, and check how large the work stack got.
+// One test for each shape, so that they run in parallel.
+
+#[test]
+fn list_of_a_million_strings() {
+    free_a_million_levels("long_list", WasmValueType::List, 2_000_000, 16);
+}
+
+#[test]
+fn a_million_nested_tuples() {
+    free_a_million_levels("nested_tuple", WasmValueType::Tuple, 1_000_001, 16);
+}
+
+/// Each level leaves its second cell on the work stack.
+#[test]
+fn a_million_nested_lists() {
+    free_a_million_levels("nested_list", WasmValueType::List, 2_000_000, 1 << 20);
+}
+
+fn free_a_million_levels(
+    builder: &str,
+    value_type: WasmValueType,
+    objects_built: u32,
+    work_stack_capacity: u32,
+) {
+    let mut objects = Objects::new();
+    let build: TypedFunc<u32, u32> = objects.heap.function(builder);
+    let address = build
+        .call(&mut objects.heap.store, 1_000_000)
+        .expect("there is enough memory");
+    assert_eq!(objects.live(), objects_built);
+
+    objects.release((tag(value_type), address.into()));
+    assert_eq!(objects.live(), 0);
+    assert_eq!(objects.stack_size(objects.work_stack), (0, work_stack_capacity));
+    objects.check();
+}
+
+/// The usual order of fields, as in `Cons(first, rest)`.
+#[test]
+fn records_linked_by_their_last_field() {
+    free_linked_records(|string, rest| [string, rest], 16);
+}
+
+/// Each record leaves its string on the work stack.
+#[test]
+fn records_linked_by_their_first_field() {
+    free_linked_records(|string, rest| [rest, string], 1 << 17);
+}
+
+fn free_linked_records(fields: fn(Value, Value) -> [Value; 2], work_stack_capacity: u32) {
+    let mut objects = Objects::new();
+    let mut record = nil();
+    for _ in 0..100_000 {
+        let string = objects.string("");
+        record = objects.composite(WasmValueType::Record, &fields(string, record));
+    }
+    assert_eq!(objects.live(), 200_000);
+
+    objects.release(record);
+    assert_eq!(objects.live(), 0);
+    assert_eq!(objects.stack_size(objects.work_stack), (0, work_stack_capacity));
+    objects.sizes.clear();
     objects.check();
 }

@@ -528,6 +528,34 @@
 ;;   4 and 5       the object holds no other values
 ;;   6             the object is a list cell
 ;;   above 6       the object holds any number of values
+;;
+;; Objects
+;; -------
+;; An object is one block of the allocator, and starts with its reference count. All fields
+;; are words of 4 bytes, except for the slots and the bytes at the end:
+;;
+;;   object          offset
+;;   any             0        reference count
+;;
+;;   String          4        length in bytes
+;;                   8        the bytes, in UTF-8
+;;
+;;   BitArray        4        length in bits
+;;                   8        the bytes
+;;
+;;   List cell       4        address of the next cell, or 0
+;;                   8        slot of the element
+;;
+;;   Tuple, Record   4        index of the variant
+;;                   8        number of fields
+;;                   12       address of the variant's name for echo, or 0. This is not a
+;;                            counted reference.
+;;                   16       slots of the fields
+;;
+;;   Function        4        table index
+;;                   8        number of captures
+;;                   12       unused
+;;                   16       slots of the captures
 
 (global $rt.tag_nil i32 (i32.const 0))
 (global $rt.tag_int i32 (i32.const 1))
@@ -555,3 +583,136 @@
 (func $rt.init
   (global.set $rt.program_stack (call $rt.stack_create))
   (global.set $rt.work_stack (call $rt.stack_create)))
+
+;; ---------------------------------------------------------------------------------------
+;; Reference counting
+;; ---------------------------------------------------------------------------------------
+;;
+;; Every slot with the address of an object is one reference to it, on a stack as well as
+;; inside another object. The next cell of a list is a reference too, although it is not a
+;; slot. An object is freed together with its last reference. Values can't form cycles, so
+;; this frees everything.
+;;
+;; Freeing an object releases the values it holds, which can free more objects, and so on.
+;; Recursion could overflow the wasm stack when values are nested deeply. So the values
+;; that are still to be released are on the work stack instead.
+;;
+;; The order keeps that stack small. The value that was pushed last is popped first, and
+;; freed with everything in it before the next one is popped. What is popped last from an
+;; object therefore leaves nothing below it on the stack, however deep it is nested:
+;;
+;; - The next cell of a list is pushed before the element, so the length of a list doesn't
+;;   matter.
+;; - Slots are pushed from the last to the first. So records that are linked through their
+;;   last field, such as Cons(first, rest), are as cheap as a list.
+;;
+;; Values that are nested deeply in another place need one item for each level.
+;;
+;; The count is a signed number and never below 1 while the object exists. Everything else
+;; is a bug in the compiler or the runtime, and traps.
+
+;; Whether the data is the address of an object. It isn't for values that are stored in
+;; place, and for the empty list.
+(func $rt.is_counted (param $tag i32) (param $data i64) (result i32)
+  (i32.and
+    (i32.ge_u (local.get $tag) (global.get $rt.tag_string))
+    (i64.ne (local.get $data) (i64.const 0))))
+
+;; Adds a reference to a value.
+(func $rt.retain (param $tag i32) (param $data i64)
+  (local $object i32)
+  (local $count i32)
+  (if (i32.eqz (call $rt.is_counted (local.get $tag) (local.get $data)))
+    (then (return)))
+  (local.set $object (i32.wrap_i64 (local.get $data)))
+  (local.set $count (i32.add (i32.load (local.get $object)) (i32.const 1)))
+  ;; The count was 0 or negative, or it was the largest number and is now negative.
+  (if (i32.lt_s (local.get $count) (i32.const 2))
+    (then (unreachable)))
+  (i32.store (local.get $object) (local.get $count)))
+
+;; Removes a reference to a value, and frees everything that has no reference any more.
+;; $rt.init must have been called before.
+(func $rt.release (param $tag i32) (param $data i64)
+  (if (call $rt.lower_count (local.get $tag) (local.get $data))
+    (then (call $rt.free_object (local.get $tag) (local.get $data)))))
+
+;; Lowers the count of a value, if it has one. Returns 1 if that was the last reference, so
+;; that the object must be freed now, and 0 otherwise.
+(func $rt.lower_count (param $tag i32) (param $data i64) (result i32)
+  (local $object i32)
+  (local $count i32)
+  (if (i32.eqz (call $rt.is_counted (local.get $tag) (local.get $data)))
+    (then (return (i32.const 0))))
+  (local.set $object (i32.wrap_i64 (local.get $data)))
+  (local.set $count (i32.sub (i32.load (local.get $object)) (i32.const 1)))
+  (if (i32.gt_s (local.get $count) (i32.const 0))
+    (then
+      (i32.store (local.get $object) (local.get $count))
+      (return (i32.const 0))))
+  ;; Below 0, the object had no reference that could be removed.
+  (if (local.get $count)
+    (then (unreachable)))
+  ;; The 0 isn't stored, because the memory is freed right away.
+  (i32.const 1))
+
+;; Frees an object without references, and everything that only it refers to. The work
+;; stack is empty before and after. Nothing in here calls $rt.release or compiled code, so
+;; no other call can be using the stack at the same time.
+(func $rt.free_object (param $tag i32) (param $data i64)
+  (loop $free
+    ;; $rt.free writes into the object, so its content has to be read before.
+    (call $rt.push_content (local.get $tag) (i32.wrap_i64 (local.get $data)))
+    (call $rt.free (i32.wrap_i64 (local.get $data)))
+    ;; Release values from the stack until one of them has to be freed as well.
+    (loop $pop
+      (if (i32.eqz (i32.load offset=4 (global.get $rt.work_stack)))
+        (then (return)))
+      (call $rt.stack_pop (global.get $rt.work_stack))
+      (local.set $data)
+      (local.set $tag)
+      (br_if $free (call $rt.lower_count (local.get $tag) (local.get $data)))
+      (br $pop))))
+
+;; Pushes all counted values that an object holds to the work stack.
+(func $rt.push_content (param $tag i32) (param $object i32)
+  (local $slot i32)
+  ;; Strings and bit arrays hold no values.
+  (if (i32.lt_u (local.get $tag) (global.get $rt.tag_list))
+    (then (return)))
+
+  (if (i32.eq (local.get $tag) (global.get $rt.tag_list))
+    (then
+      ;; The address of the next cell has only 4 bytes. After it comes the element.
+      (call $rt.push_counted
+        (global.get $rt.tag_list)
+        (i64.load32_u offset=4 (local.get $object)))
+      (call $rt.push_counted
+        (i32.load offset=8 (local.get $object))
+        (i64.load offset=16 (local.get $object)))
+      (return)))
+
+  ;; The other objects have the number of slots at offset 8, and the first slot at offset
+  ;; 16. So the last slot is at object + number * 16, and going back from the first one
+  ;; leads to the start of the object.
+  (local.set $slot
+    (i32.add
+      (local.get $object)
+      (i32.shl (i32.load offset=8 (local.get $object)) (i32.const 4))))
+  (loop $next
+    (if (i32.ne (local.get $slot) (local.get $object))
+      (then
+        (call $rt.push_counted
+          (i32.load (local.get $slot))
+          (i64.load offset=8 (local.get $slot)))
+        (local.set $slot (i32.sub (local.get $slot) (i32.const 16)))
+        (br $next)))))
+
+;; Pushes a value to the work stack if it is counted.
+(func $rt.push_counted (param $tag i32) (param $data i64)
+  (if (call $rt.is_counted (local.get $tag) (local.get $data))
+    (then
+      (call $rt.stack_push
+        (global.get $rt.work_stack)
+        (local.get $tag)
+        (local.get $data)))))
