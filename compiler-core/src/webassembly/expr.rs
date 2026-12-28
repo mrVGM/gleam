@@ -252,8 +252,10 @@ fn statement_to_op(statement: &Statement<Arc<Type>, TypedExpr>, scope: &mut Scop
     }
 }
 
-fn binop_to_kind(op: &BinOp) -> ABinOpKind {
-    match op {
+/// Applies the operator to operands that are already lowered, the left one first.
+fn binop_to_op(operator: &BinOp, left: WasmOp, right: WasmOp) -> WasmOp {
+    let (left, right) = (Box::new(left), Box::new(right));
+    let kind = match operator {
         BinOp::And => ABinOpKind::And,
         BinOp::Or => ABinOpKind::Or,
         BinOp::Eq => ABinOpKind::Eq,
@@ -276,7 +278,8 @@ fn binop_to_kind(op: &BinOp) -> ABinOpKind {
         BinOp::DivFloat => ABinOpKind::DivFloat,
         BinOp::RemainderInt => ABinOpKind::RemainderInt,
         BinOp::Concatenate => ABinOpKind::Concatenate,
-    }
+    };
+    WasmOp::ABinOp { kind, left, right }
 }
 
 fn wasm_name(module: &EcoString, name: &EcoString) -> WasmName {
@@ -545,11 +548,7 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                 TypedExpr::BinOp { operator, .. } => {
                     let right = computed.pop().expect("right operand should already be computed");
                     let left = computed.pop().expect("left operand should already be computed");
-                    computed.push(WasmOp::ABinOp {
-                        kind: binop_to_kind(operator),
-                        left: Box::new(left),
-                        right: Box::new(right),
-                    });
+                    computed.push(binop_to_op(operator, left, right));
                 }
                 TypedExpr::Tuple { elements, .. } => {
                     let elements = computed.split_off(computed.len() - elements.len());
@@ -924,11 +923,11 @@ impl CaseLowering<'_> {
 fn guard_to_op(guard: &TypedClauseGuard, scope: &mut Scope) -> WasmOp {
     match guard {
         ClauseGuard::Block { value, .. } => guard_to_op(value, scope),
-        ClauseGuard::BinaryOperator { operator, left, right, .. } => WasmOp::ABinOp {
-            kind: binop_to_kind(operator),
-            left: Box::new(guard_to_op(left, scope)),
-            right: Box::new(guard_to_op(right, scope)),
-        },
+        ClauseGuard::BinaryOperator { operator, left, right, .. } => {
+            let left = guard_to_op(left, scope);
+            let right = guard_to_op(right, scope);
+            binop_to_op(operator, left, right)
+        }
         ClauseGuard::Not { expression, .. } => not(guard_to_op(expression, scope)),
         ClauseGuard::Var { name, .. } => WasmOp::LocalGet(scope.get(name)),
         ClauseGuard::Constant(constant) => constant_value_to_op(constant),
