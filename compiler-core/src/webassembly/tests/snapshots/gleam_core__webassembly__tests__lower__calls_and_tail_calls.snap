@@ -1,0 +1,55 @@
+---
+source: compiler-core/src/webassembly/tests/lower.rs
+expression: "compile_wat(\"\npub fn run(x: Int, y: Int) {\n  let z = run(x, y + 1) - two()\n  case z {\n    0 -> run(y, z)\n    1 -> two()\n    _ -> z\n  }\n}\n\nfn two() {\n  1 + one()\n}\n\nfn one() {\n  1\n}\n\")"
+---
+(func $fn_my/mod.one
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 0) (i32.const 1)))
+ (call $rt.push (i32.const 1) (i64.const 1))
+)
+
+(func $fn_my/mod.two
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 0) (i32.const 2)))
+ (call $rt.push (i32.const 1) (i64.const 1))
+ (call $fn_my/mod.one)
+ (call $rt.add_int)
+)
+
+(func $fn_my/mod.run
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 2) (i32.const 3)))
+ (call $rt.push_copy (local.get $start) (i32.const 0))
+ (call $rt.push_copy (local.get $start) (i32.const 1))
+ (call $rt.push (i32.const 1) (i64.const 1))
+ (call $rt.add_int)
+ (call $fn_my/mod.run)
+ (call $fn_my/mod.two)
+ (call $rt.sub_int)
+ (call $rt.push_copy (local.get $start) (i32.const 2))
+ (call $rt.push (i32.const 1) (i64.const 0))
+ (call $rt.eq)
+ (if (call $rt.pop_bool)
+  (then
+   (call $rt.push_copy (local.get $start) (i32.const 1))
+   (call $rt.push_copy (local.get $start) (i32.const 2))
+   (call $rt.release_below (local.get $start) (i32.const 0) (i32.const 2))
+   (return_call $fn_my/mod.run)
+  )
+  (else
+   (call $rt.push_copy (local.get $start) (i32.const 2))
+   (call $rt.push (i32.const 1) (i64.const 1))
+   (call $rt.eq)
+   (if (call $rt.pop_bool)
+    (then
+     (call $rt.release_below (local.get $start) (i32.const 0) (i32.const 0))
+     (return_call $fn_my/mod.two)
+    )
+    (else
+     (call $rt.push_copy (local.get $start) (i32.const 2))
+    )
+   )
+  )
+ )
+ (call $rt.release_below (local.get $start) (i32.const 0) (i32.const 1))
+)

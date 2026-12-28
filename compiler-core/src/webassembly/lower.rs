@@ -2,7 +2,7 @@
 //! decides when values are retained and released.
 //!
 //! The code of every op leaves exactly one more value on the program stack, unless it never
-//! returns, like a panic.
+//! returns, like a panic or a tail call.
 
 use std::{collections::HashMap, mem};
 
@@ -156,7 +156,15 @@ impl<'a> FunctionLowering<'a> {
                     self.height -= arguments;
                     self.raise_height();
                 }
-                Step::Call { is_tail: true, .. } => not_implemented("tail calls", self.name),
+                Step::Call { function, arguments, is_tail: true } => {
+                    // The function has to release everything itself, because nothing of it runs
+                    // after the call. Only the new arguments are left, in the place of its own.
+                    if self.height > arguments {
+                        self.code.push(WatOp::ReleaseBelow { offset: 0, count: arguments });
+                    }
+                    self.code.push(WatOp::ReturnCall(function.clone()));
+                    self.is_reachable = false;
+                }
                 Step::SetVariable(local) => {
                     let existing = self.slots.insert(local, self.height - 1);
                     assert_eq!(existing, None, "{} sets {local} twice", self.name);

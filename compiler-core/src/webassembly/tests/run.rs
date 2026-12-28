@@ -422,6 +422,49 @@ fn print_and_panic() {{ let x = echo 1 panic x }}
     }
 }
 
+/// It has nested calls, a block as an argument, arguments that aren't used, and functions that
+/// call each other.
+#[test]
+fn calls() {
+    assert_run!(
+        "
+pub fn main() {
+  let x = 10
+  echo subtract(subtract(x, 1), { echo two() } * 2) - two()
+  nothing(1, x)
+  is_even(7)
+}
+
+fn subtract(a, b) {
+  a - b
+}
+
+fn two() {
+  2
+}
+
+fn nothing(_, _) {
+  Nil
+}
+
+fn is_even(n) {
+  case n {
+    0 -> echo True
+    _ -> is_odd(n - 1)
+  }
+}
+
+fn is_odd(n) {
+  case n {
+    0 -> echo False
+    _ -> is_even(n - 1)
+  }
+}
+",
+        "2\n3\nFalse\n"
+    );
+}
+
 /// The result of a call takes the place of its arguments, so the variables after it have the
 /// right slots.
 #[test]
@@ -466,6 +509,43 @@ fn sum(n) {
 ",
         "12502500\n"
     );
+}
+
+/// Without tail calls, this would overflow the stack of wasm.
+#[test]
+fn million_steps() {
+    assert_run!(
+        "
+pub fn main() {
+  echo count(1_000_000, 0)
+}
+
+fn count(steps, total) {
+  case steps {
+    0 -> total
+    _ -> count(steps - 1, total + steps)
+  }
+}
+",
+        "500000500000\n"
+    );
+}
+
+/// Recursion that is too deep stops the program cleanly.
+#[test]
+fn endless_recursion() {
+    let run = run_gleam(
+        "
+pub fn main() {
+  f(1)
+}
+
+fn f(x) {
+  1 + f(x)
+}
+",
+    );
+    assert_eq!(run, Run { output: String::new(), trap: Some(Trap::StackOverflow) });
 }
 
 #[test]

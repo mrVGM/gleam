@@ -425,6 +425,7 @@ fn code_after_an_op_that_never_returns() {
         (if_(WasmOp::Trap, unset(), unset()), 1),
         (if_(is_true, WasmOp::Trap, WasmOp::Trap), 2),
         (call(vec![WasmOp::ANil, WasmOp::Trap, unset()], false), 2),
+        (call(vec![], true), 1),
     ] {
         let function = lower_main(block(vec![op, unset()]));
         assert_eq!(function.body.len(), length, "{function}");
@@ -505,6 +506,65 @@ fn deeply_nested_right_operands_that_never_return() {
     // The left operands and the `Trap`, but no operators.
     assert_eq!(function.body.len(), 10_001);
     assert_eq!(function.space, 10_000);
+}
+
+/// `two` needs 2 slots, because the result of a call without arguments needs one too. `run`
+/// has tail calls with and without arguments, and a branch that returns, so it also releases
+/// its slots at the end.
+#[test]
+fn calls_and_tail_calls() {
+    insta::assert_snapshot!(compile_wat(
+        "
+pub fn run(x: Int, y: Int) {
+  let z = run(x, y + 1) - two()
+  case z {
+    0 -> run(y, z)
+    1 -> two()
+    _ -> z
+  }
+}
+
+fn two() {
+  1 + one()
+}
+
+fn one() {
+  1
+}
+"
+    ));
+}
+
+/// Each step swaps the strings and copies one of them into a variable. The program stack still
+/// has its first 16 slots after a million steps, so no step leaves anything on it.
+#[test]
+fn tail_calls_with_objects() {
+    let source = "
+pub fn run(steps, a: String, b: String) {
+  let next = steps - 1
+  case next {
+    0 -> a
+    _ -> {
+      let c = a
+      other(b, c, next, Nil)
+    }
+  }
+}
+
+fn other(a: String, b: String, steps, _) {
+  run(steps, a, b)
+}
+";
+    for mut stack in stacks_with_run(source) {
+        let [a, b] = ["a", "b"].map(|text| stack.objects.string(text));
+        stack.push(&[int(9), int(1_000_000), a, b]);
+        stack.call::<(), ()>("run", ()).expect("the function returns");
+        // They were swapped 999,999 times.
+        assert_eq!(stack.values(), [int(9), b]);
+        assert_eq!(stack.objects.count(b), 1);
+        assert_eq!(stack.size(), (2, 16));
+        stack.check_freed(&[a], 1);
+    }
 }
 
 #[test]
