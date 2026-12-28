@@ -226,6 +226,14 @@ fn variable_read_after_the_expression_that_sets_it() {
     let _ = lower_main(block(vec![expression, WasmOp::LocalGet(a)]));
 }
 
+/// Each variable must have a name of its own, also when Gleam code shadows it.
+#[test]
+#[should_panic(expected = "my/mod.main sets $l_a twice")]
+fn variable_set_twice() {
+    let set_a = |number| set(variable("a", 0), WasmOp::AInt(number));
+    let _ = lower_main(block(vec![set_a(1), set_a(2), WasmOp::ANil]));
+}
+
 /// All variables are on the stack before the innermost value.
 #[test]
 fn deeply_nested_blocks() {
