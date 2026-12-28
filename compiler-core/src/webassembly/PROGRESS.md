@@ -22,10 +22,11 @@ What works:
   `assert_run!` checks what it prints, that it releases everything, that it never uses a
   freed object, and that the heap is intact. `gleam build` still writes the pseudo code.
 - Programs of one module can use Int, Bool, Nil and String, with `echo`, all operators on
-  them except `<>`, `let`, blocks, `case`, guards, calls of named functions, tail calls, `assert` and
-  `let assert`. Panics only trap, without a message. For everything else `lower.rs` panics
-  with the name of the missing feature, also in functions that nothing calls and branches
-  that never run. Only code after an op that never returns is skipped.
+  them, `let`, blocks, `case`, also with string prefixes, guards, calls of named functions,
+  tail calls, `assert` and `let assert`. Panics only trap, without a message. For
+  everything else `lower.rs` panics with the name of the missing feature, also in functions
+  that nothing calls and branches that never run. Only code after an op that never returns
+  is skipped.
 - The tour samples that need nothing else run in the tests too, with `assert_run!` next to
   `assert_wasm!`.
 - In `runtime.wat`:
@@ -236,6 +237,10 @@ Not decided yet:
 
 ## Known gaps
 
+- Building a long string piece by piece with `<>` is slow, because each step copies the
+  whole text. 100,000 steps with 10 bytes each take 1.6 s, and with 100 bytes more than
+  30 s. A fix needs variables that are moved at their last use, and strings with spare
+  capacity.
 - A program that runs out of memory traps without a message. Releasing a value can need
   memory too, if it is nested very deeply other than through its last field or next cell.
 - Int literals must fit in 64 bits. Larger ones make the compiler panic.
