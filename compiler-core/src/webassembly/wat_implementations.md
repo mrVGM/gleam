@@ -137,9 +137,10 @@ parameters and locals.
   in the code. Reading a variable pushes a copy.
 - **Blocks and branches** leave exactly one value. At the end of a block its variables are
   released, and the result moves down into their place. When a block ends with a `let`,
-  the result is a copy of the variable.
-- **After a panic**, the rest of the block is not compiled. It never runs, and can name
-  variables that were never set, after a `let assert` whose pattern never matches.
+  its value is the result, since nothing can read the variable any more.
+- **After an op that never returns**, the rest of the block is not compiled. It never runs,
+  and can name variables that were never set, after a `let assert` whose pattern never
+  matches. These ops are panics, traps, tail calls, and any op that always runs one.
 - **Results.** A function releases all its slots and leaves its result at the start index.
   For the caller, a call replaces the arguments with one result.
 - **Tail calls** compute the new arguments first, because they may use the old ones:
@@ -176,6 +177,49 @@ The second clause changes the stack like this:
 | push the new arguments, `rest` retained again | list, total, rest, rest, total + 1 |
 | release the old slots, which frees the first cell if nothing else uses it | -, -, -, rest, total + 1 |
 | move the arguments down, then `return_call` | rest, total + 1 |
+
+### Lowering
+
+Compiled code uses the program stack through a few runtime helpers:
+
+| Helper | |
+|---|---|
+| `$rt.enter` | reserves the space of a function and returns its start index |
+| `$rt.push` | pushes a value that needs no object |
+| `$rt.push_copy` | pushes a copy of a slot, retained |
+| `$rt.drop` | removes the newest value and releases it |
+| `$rt.pop_bool` | takes a Bool off the stack, for `if` |
+| `$rt.release_below` | releases the slots from an offset on, except for the newest ones, which move down into their place. Used at the end of blocks and functions and before tail calls |
+
+They trap on slots that don't exist, which only a bug in the compiler can cause.
+
+The lowering tracks the **height**, the number of slots above the start index. It is the number of
+arguments at the start, including unnamed ones (`_`). Every op raises it by one. `space` is the
+greatest height minus the number of arguments.
+
+| `WasmOp` | Instructions |
+|---|---|
+| `AInt`, `ABool`, `ANil` | `Push` |
+| `LocalGet` of an argument | `PushCopy` with its position |
+| `LocalGet` of a variable | `PushCopy` with the height before its value was pushed |
+| `LocalSet`, not last in its block | the value. It stays where it is and becomes the variable, so there is no other instruction |
+| `LocalSet`, last in its block | only the value. Nothing can read the variable any more |
+| any other op of a block that isn't the last | the op, then `Drop` |
+| end of a `Block` | `ReleaseBelow { offset: height before the block, count: 1 }`, only if the block has variables |
+| `AIf` | the condition, then `If`. Both branches start at the height without the Bool and end one higher |
+| `Function` | the body, and at its end `ReleaseBelow { offset: 0, count: 1 }`, only if the height is more than 1. The block that is the body has no end of its own, so everything is released once |
+| `Call` | the arguments in order, then `Call`. The height is then that before the arguments, plus 1 |
+| `Call` with `is_tail` | the arguments, `ReleaseBelow { offset: 0, count: arguments }` if there is anything below them, then `ReturnCall` |
+| `APanic`, `Trap` | `Unreachable`. The message isn't lowered in this stage, because it is a String |
+| `AEcho` | the value, then `(call $rt.echo)`, a helper without parameters that prints the newest value and leaves it |
+| `ABinOp` | left, right, then `(call $rt.<kind>)`, such as `$rt.add_int`: a helper without parameters that replaces both operands with the result |
+| anything else | the compiler stops with a clear message |
+
+A chain of `AIf` or of operands can be very long, so neither the lowering nor the printer
+may use recursion for it.
+
+Int operators wrap. `$rt.div_int` gives 0 for `x / 0`, and must handle the smallest Int
+divided by -1, where `i64.div_s` traps.
 
 ### Reference counting
 
@@ -261,6 +305,7 @@ Each stage is a few small commits, and all tests pass after each commit.
    - `WatOp`, its printer, retain and release
    - lowering of Int, Bool, Nil, variables, blocks, `AIf`, direct and tail calls, panics,
      and `echo` of those types
+   - the operators on Int and Bool
    - a function in `link.rs` that joins the runtime and one compiled module into a program,
      which `assert_run!` uses. The real linked file still holds the pseudo code until
      stage 5.
