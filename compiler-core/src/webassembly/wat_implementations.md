@@ -130,7 +130,8 @@ parameters and locals.
   values are on the stack at every point, so the offset from the start index is a constant
   in the code. Reading a variable pushes a copy.
 - **Blocks and branches** leave exactly one value. At the end of a block its variables are
-  released, and the result moves down into their place.
+  released, and the result moves down into their place. When a block ends with a `let`,
+  the result is a copy of the variable.
 - **Results.** A function releases all its slots and leaves its result at the start index.
   For the caller, a call replaces the arguments with one result.
 - **Tail calls** compute the new arguments first, because they may use the old ones:
@@ -208,7 +209,8 @@ may contain an absolute address or table index:
   table and remembers where its part begins.
 - **Constants** are pairs of mutable globals, for the tag and the data, set at start in the existing order.
 - All of this happens in one `$init_<module>` function. The linker adds the runtime once
-  and exports a `main` that calls every init in link order, then the program's `main`.
+  and exports a `main` that calls every init in link order, then the program's `main`,
+  and releases its result.
 
 ## Files
 
@@ -236,7 +238,11 @@ Each stage is a few small commits, and all tests pass after each commit.
 
 1. **Test setup.** Add wasmtime and `assert_run!`, proven with a handwritten module that
    prints and makes a tail call. `assert_run!` takes WAT until stage 3, then Gleam source.
-2. **Complete `WasmOp`.** `&&` and `||` become `AIf`. No WAT yet, only snapshot changes.
+2. **Complete `WasmOp`.** No WAT yet, only snapshot changes.
+   - `&&` and `||` become `AIf`
+   - a `let` with a pattern puts its ops directly into the surrounding block, because its
+     variables are used after it and a block releases its variables at its end
+   - `Nop`, which leaves no value, is replaced by `ANil`
 3. **First running programs.**
    - the runtime's allocator and stack, each with tests of its own
    - `WatOp`, its printer, retain and release
