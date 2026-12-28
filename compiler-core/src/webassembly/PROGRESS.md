@@ -21,9 +21,9 @@ What works:
 - Tests compile a Gleam module to real WAT and run its `main` in wasmtime.
   `assert_run!` checks what it prints, that it releases everything, and that it never uses
   a freed object. `gleam build` still writes the pseudo code.
-- So far, `main` can only have `echo`s of Int, Bool and Nil literals. For everything else
-  `lower.rs` panics with the name of the missing feature, also in functions that nothing
-  calls.
+- So far, `main` can only have `echo`, the literals of Int, Bool and Nil, the operators on
+  Int, `==`, `!=`, `-x` and `!x`. For everything else `lower.rs` panics with the name of
+  the missing feature, also in functions that nothing calls.
 - In `runtime.wat`:
   - the allocator: `$rt.alloc` and `$rt.free`
   - growable stacks of values: `$rt.stack_create` and the other `$rt.stack_` functions
@@ -32,6 +32,7 @@ What works:
   - reference counting for all objects: `$rt.retain` and `$rt.release`
   - the helpers that compiled code uses for the program stack, such as `$rt.push` and
     `$rt.release_below`
+  - the operators on Int, and equality of Nil, Int and Bool, such as `$rt.add_int`
   - printing Nil, Bool and Int: `$rt.echo`. The line with the source location, colours and
     the message of `echo ... as` are missing.
 
@@ -51,9 +52,14 @@ Decisions that are not in the design:
   with the square of the depth.
 - `lower.rs` doesn't use recursion. It has a stack of steps: an op adds one for each of its
   operands, and one that finishes it.
+- `assert_run!` doesn't notice when a function reserves too little space, because values
+  then overwrite the heap after the stack. Everything that changes the height of the stack
+  needs a test like `space_is_the_greatest_height` in `tests/lower.rs`.
 
 Not decided yet:
 
+- Equality of Floats, in stage 4: `0.0 == -0.0` is True on the JavaScript target, but
+  comparing the bits gives False.
 - `$rt.echo` calls `gleam.print` several times for one `echo`. In stage 6 each call would
   be a write to stderr, unless the host or the runtime collects the text first.
 
