@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use camino::Utf8PathBuf;
-use wasmtime::{Caller, Engine, Extern, Linker, Module, Store, Trap};
+use wasmtime::{Instance, Store, Trap};
 
 use crate::{
     analyse::{ModuleAnalyzerConstructor, TargetSupport},
@@ -14,6 +14,7 @@ use crate::{
     warning::{TypeWarningEmitter, WarningEmitter},
     webassembly::expr::module_to_string,
 };
+use host::{Host, Program};
 
 mod allocator;
 mod assert;
@@ -29,6 +30,7 @@ mod externals;
 mod functions;
 mod guards;
 mod heap;
+mod host;
 mod imports;
 mod let_assert;
 mod list_patterns;
@@ -140,34 +142,19 @@ pub struct Run {
 /// Runs the exported `main` of a WAT module. Anything that fails, other than a trap in
 /// `main`, is a mistake in the module and fails the test.
 pub fn run_wat(wat: &str) -> Run {
-    let engine = Engine::default();
-    let module = Module::new(&engine, wat).unwrap_or_else(|error| panic!("invalid WAT: {error:?}"));
-
-    let mut linker: Linker<String> = Linker::new(&engine);
-    let _ = linker
-        .func_wrap("gleam", "print", print)
-        .expect("the import is defined once");
-
-    let mut store = Store::new(&engine, String::new());
-    let main = linker
-        .instantiate(&mut store, &module)
-        .and_then(|instance| instance.get_typed_func::<(), ()>(&mut store, "main"))
-        .unwrap_or_else(|error| panic!("the module can't be started: {error:?}"));
-    let trap = main.call(&mut store, ()).err().map(|error| {
-        error
-            .downcast::<Trap>()
-            .unwrap_or_else(|error| panic!("main failed without a trap: {error:?}"))
-    });
-    Run { output: store.into_data(), trap }
+    let (mut store, instance) = Program::new(wat).start();
+    let trap = call(&mut store, &instance, "main").err();
+    Run { output: store.into_data().output, trap }
 }
 
-/// The import `gleam.print(pointer, length)`, which here collects the text.
-fn print(mut caller: Caller<'_, String>, pointer: u32, length: u32) -> wasmtime::Result<()> {
-    let Some(Extern::Memory(memory)) = caller.get_export("memory") else {
-        return Err(wasmtime::Error::msg("the module doesn't export its memory"));
-    };
-    let mut bytes = vec![0; length as usize];
-    memory.read(&caller, pointer as usize, &mut bytes)?;
-    caller.data_mut().push_str(&String::from_utf8(bytes)?);
-    Ok(())
+/// Calls an exported function that has no parameters and no results.
+fn call(store: &mut Store<Host>, instance: &Instance, name: &str) -> Result<(), Trap> {
+    let function = instance
+        .get_typed_func::<(), ()>(&mut *store, name)
+        .unwrap_or_else(|error| panic!("{name} can't be called: {error:?}"));
+    function.call(store, ()).map_err(|error| {
+        error
+            .downcast()
+            .unwrap_or_else(|error| panic!("{name} failed without a trap: {error:?}"))
+    })
 }

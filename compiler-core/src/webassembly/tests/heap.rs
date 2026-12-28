@@ -3,11 +3,9 @@
 
 use std::{collections::BTreeMap, ops::Range};
 
-use wasmtime::{
-    Engine, Global, Instance, Memory, Module, Store, StoreLimits, StoreLimitsBuilder, Trap,
-    TypedFunc, Val, WasmParams, WasmResults,
-};
+use wasmtime::{Global, Instance, Memory, Store, Trap, TypedFunc, Val, WasmParams, WasmResults};
 
+use super::host::{Host, Program};
 use crate::webassembly::link::RUNTIME;
 
 /// The runtime doesn't export these, because only the tests call them from outside.
@@ -17,7 +15,6 @@ const TEST_EXPORTS: &str = r#"
 (export "first_level" (global $rt.first_level))
 "#;
 
-const MEMORY_LIMIT: usize = 256 * MIB as usize;
 pub const MIB: u32 = 1024 * 1024;
 
 /// The last word of the first page.
@@ -32,7 +29,7 @@ const LISTS: u32 = FIRST_LEVELS * 4;
 pub type Block = (u32, u32, bool);
 
 pub struct Heap {
-    pub store: Store<StoreLimits>,
+    pub store: Store<Host>,
     instance: Instance,
     pub memory: Memory,
     alloc: TypedFunc<u32, u32>,
@@ -51,13 +48,8 @@ impl Heap {
 
     /// `exports` are WAT module fields that export more of the runtime.
     pub fn with_exports(exports: &str) -> Self {
-        let engine = Engine::default();
-        let module = Module::new(&engine, format!("{RUNTIME}{TEST_EXPORTS}{exports}"))
-            .expect("the runtime is valid");
-        let limits = StoreLimitsBuilder::new().memory_size(MEMORY_LIMIT).build();
-        let mut store = Store::new(&engine, limits);
-        store.limiter(|limits| limits);
-        let instance = Instance::new(&mut store, &module, &[]).expect("there are no imports");
+        let program = Program::new(&format!("{RUNTIME}{TEST_EXPORTS}{exports}"));
+        let (mut store, instance) = program.start();
 
         Self {
             memory: instance.get_memory(&mut store, "memory").expect("memory"),
