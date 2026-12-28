@@ -1,6 +1,6 @@
 use wasmtime::Trap;
 
-use crate::webassembly::tests::{assert_run, run_wat};
+use crate::webassembly::tests::{assert_run, call, host::Program, run_wat};
 
 #[test]
 fn prints_and_makes_tail_calls() {
@@ -42,4 +42,11 @@ fn reports_a_trap_and_what_was_printed_before_it() {
     );
     assert_eq!(run.output, "before\n");
     assert_eq!(run.trap, Some(Trap::UnreachableCodeReached));
+}
+
+#[test]
+fn stops_an_endless_loop() {
+    let program = Program::new(r#"(module (func (export "main") (loop $again (br $again))))"#);
+    let (mut store, instance) = program.start_with_time_limit(1);
+    assert_eq!(call(&mut store, &instance, "main"), Err(Trap::Interrupt));
 }
