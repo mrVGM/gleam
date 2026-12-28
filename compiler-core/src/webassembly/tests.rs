@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use camino::Utf8PathBuf;
-use wasmtime::{Instance, Store, Trap};
+use wasmtime::{Instance, Store, Trap, Val};
 
 use crate::{
     analyse::{ModuleAnalyzerConstructor, TargetSupport},
@@ -12,7 +12,11 @@ use crate::{
     type_::{PRELUDE_MODULE_NAME, build_prelude},
     uid::UniqueIdGenerator,
     warning::{TypeWarningEmitter, WarningEmitter},
-    webassembly::expr::module_to_string,
+    webassembly::{
+        expr::{module_to_ops, module_to_string},
+        link::link_program,
+        lower::module_to_wat,
+    },
 };
 use host::{Host, Program};
 
@@ -83,10 +87,11 @@ macro_rules! assert_wasm {
 }
 pub(crate) use assert_wasm;
 
-/// Runs a WAT module and checks everything it prints. It must not trap.
+/// Runs `main` of a Gleam module and checks everything it prints. It must not trap. This
+/// also has the checks of `run_code`.
 macro_rules! assert_run {
-    ($wat:expr, $output:expr $(,)?) => {{
-        let run = $crate::webassembly::tests::run_wat($wat);
+    ($src:expr, $output:expr $(,)?) => {{
+        let run = $crate::webassembly::tests::run_gleam($src);
         assert_eq!(run.trap, None, "the program printed: {}", run.output);
         assert_eq!(run.output, $output);
     }};
@@ -132,8 +137,14 @@ pub fn compile_wasm(dependencies: &[(&str, &str)], src: &str) -> String {
     module_to_string(modules.last().expect("the module was compiled last"))
 }
 
+/// The real WAT of the module `my/mod`, without the runtime.
+pub fn compile_wat(src: &str) -> String {
+    let modules = compile_modules(&[("my/mod", src)]);
+    module_to_wat(&module_to_ops(modules.last().expect("there is one module")))
+}
+
 /// What a program did when it ran.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Run {
     /// Everything it printed, also when it trapped later.
     pub output: String,
@@ -141,12 +152,76 @@ pub struct Run {
     pub trap: Option<Trap>,
 }
 
-/// Runs the exported `main` of a WAT module. Anything that fails, other than a trap in
-/// `main`, is a mistake in the module and fails the test.
+/// Runs the exported `main` of a WAT module that is complete without the runtime. Anything
+/// that fails, other than a trap in `main`, is a mistake in the module and fails the test.
 pub fn run_wat(wat: &str) -> Run {
     let (mut store, instance) = Program::new(wat).start();
     let trap = call(&mut store, &instance, "main").err();
     Run { output: store.into_data().output, trap }
+}
+
+/// Programs don't export these, because only the tests use them from outside.
+const TEST_EXPORTS: &str = r#"
+(export "init" (func $init))
+(export "keep_freed" (global $rt.keep_freed))
+(export "program_stack" (global $rt.program_stack))
+"#;
+
+/// Runs `main` of a Gleam module, with the checks of `run_code`.
+pub fn run_gleam(src: &str) -> Run {
+    run_code(&compile_wat(src))
+}
+
+/// Runs the function `main` of the module `my/mod`, from the WAT of the module.
+///
+/// It runs twice, once as usual and once with `$rt.keep_freed`, which finds every use of a
+/// freed object. Both runs must do the same and release all values. Only a program
+/// that traps can leave some, because panics release nothing.
+pub fn run_code(code: &str) -> Run {
+    let program = Program::new(&link_program("my/mod", &format!("{code}{TEST_EXPORTS}")));
+
+    // The runtime has blocks of its own, which exist before `main` and after it.
+    let (mut store, instance) = program.start();
+    call(&mut store, &instance, "init").expect("there is enough memory");
+    let expected_blocks = read_global(&mut store, &instance, "live_blocks");
+
+    let run = run_program(&program, false, expected_blocks);
+    let run_keeping_freed = run_program(&program, true, expected_blocks);
+    assert_eq!(run, run_keeping_freed, "it runs differently when freed objects are kept");
+    run
+}
+
+fn run_program(program: &Program, is_keeping_freed: bool, expected_blocks: u32) -> Run {
+    let (mut store, instance) = program.start();
+    let keep_freed = instance.get_global(&mut store, "keep_freed").expect("keep_freed");
+    keep_freed
+        .set(&mut store, Val::I32(is_keeping_freed.into()))
+        .expect("the global is mutable");
+
+    let trap = call(&mut store, &instance, "main").err();
+    if trap.is_none() {
+        let blocks = read_global(&mut store, &instance, "live_blocks");
+        assert_eq!(blocks, expected_blocks, "live blocks after main");
+        // Values without an object need no block, so they are only found on the stack.
+        let length = program_stack_length(&mut store, &instance);
+        assert_eq!(length, 0, "values on the program stack after main");
+    }
+    Run { output: store.into_data().output, trap }
+}
+
+fn program_stack_length(store: &mut Store<Host>, instance: &Instance) -> u32 {
+    let stack = read_global(store, instance, "program_stack");
+    let memory = instance.get_memory(&mut *store, "memory").expect("memory");
+    let mut length = [0; 4];
+    memory
+        .read(store, stack as usize + 4, &mut length)
+        .expect("the stack is in the memory");
+    u32::from_le_bytes(length)
+}
+
+fn read_global(store: &mut Store<Host>, instance: &Instance, name: &str) -> u32 {
+    let global = instance.get_global(&mut *store, name).expect(name);
+    global.get(store).unwrap_i32() as u32
 }
 
 /// Calls an exported function that has no parameters and no results.

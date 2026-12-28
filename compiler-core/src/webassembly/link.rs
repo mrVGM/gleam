@@ -22,6 +22,28 @@ use crate::{
 /// before everything else.
 pub const RUNTIME: &str = include_str!("runtime.wat");
 
+/// A program that consists of the runtime and one module. `code` is the WAT of the module,
+/// a list of module fields like the runtime.
+///
+/// The module must have a function `main` without arguments, which isn't checked here. The
+/// program exports its own `main`, which prepares everything before it calls that one.
+pub fn link_program(module: &str, code: &str) -> String {
+    format!(
+        r#"{RUNTIME}
+{code}
+
+;; Everything that has to run once, before the main function of the program.
+(func $init
+ (call $rt.init))
+
+(func (export "main")
+ (call $init)
+ (call $fn_{module}.main)
+ (call $rt.drop))
+"#
+    )
+}
+
 /// The WAT file for the main module and every module it imports, directly or not.
 /// `None` if there is no main module.
 ///

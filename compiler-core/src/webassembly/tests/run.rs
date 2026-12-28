@@ -1,10 +1,10 @@
 use wasmtime::Trap;
 
-use crate::webassembly::tests::{assert_run, call, host::Program, run_wat};
+use crate::webassembly::tests::{Run, assert_run, call, host::Program, run_code, run_wat};
 
 #[test]
 fn prints_and_makes_tail_calls() {
-    assert_run!(
+    let run = run_wat(
         r#"
 (module
   (import "gleam" "print" (func $print (param i32 i32)))
@@ -22,8 +22,8 @@ fn prints_and_makes_tail_calls() {
     (call $print (i32.const 0) (i32.const 6))
     (call $loop)))
 "#,
-        "start\ndone\n"
     );
+    assert_eq!(run, Run { output: "start\ndone\n".into(), trap: None });
 }
 
 #[test]
@@ -49,4 +49,99 @@ fn stops_an_endless_loop() {
     let program = Program::new(r#"(module (func (export "main") (loop $again (br $again))))"#);
     let (mut store, instance) = program.start_with_time_limit(1);
     assert_eq!(call(&mut store, &instance, "main"), Err(Trap::Interrupt));
+}
+
+#[test]
+fn echo_ints() {
+    assert_run!(
+        "
+pub fn main() {
+  echo 0
+  echo 7
+  echo 10
+  echo 1_000_000
+  echo -1
+  echo -120
+  echo 9_223_372_036_854_775_807
+  echo -9_223_372_036_854_775_808
+}
+",
+        "0\n7\n10\n1000000\n-1\n-120\n9223372036854775807\n-9223372036854775808\n"
+    );
+}
+
+#[test]
+fn echo_bools_and_nil() {
+    assert_run!(
+        "
+pub fn main() {
+  echo True
+  echo False
+  echo Nil
+}
+",
+        "True\nFalse\nNil\n"
+    );
+}
+
+#[test]
+fn echo_results_in_its_value() {
+    assert_run!(
+        "
+pub fn main() {
+  echo echo 1
+  2
+  echo True
+}
+",
+        "1\n1\nTrue\n"
+    );
+}
+
+#[test]
+#[should_panic(expected = "live blocks after main")]
+fn finds_a_leak() {
+    let _ = run_code(
+        r#"
+(func $fn_my/mod.main
+  (drop (call $rt.alloc (i32.const 8)))
+  (call $rt.push (i32.const 0) (i64.const 0)))
+"#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "values on the program stack after main")]
+fn finds_a_value_left_on_the_stack() {
+    let _ = run_code(
+        r#"
+(func $fn_my/mod.main
+  (call $rt.push (i32.const 0) (i64.const 0))
+  (call $rt.push (i32.const 0) (i64.const 0)))
+"#,
+    );
+}
+
+/// The second string gets the memory of the first one, so releasing the first one again
+/// frees the second. Only a run that keeps freed objects traps.
+#[test]
+#[should_panic(expected = "it runs differently when freed objects are kept")]
+fn finds_a_use_of_a_freed_object() {
+    let _ = run_code(
+        r#"
+(func $empty_string (result i64)
+  (local $string i32)
+  (local.set $string (call $rt.alloc (i32.const 8)))
+  (i64.store (local.get $string) (i64.const 1))
+  (i64.extend_i32_u (local.get $string)))
+
+(func $fn_my/mod.main
+  (local $first i64)
+  (local.set $first (call $empty_string))
+  (call $rt.release (i32.const 4) (local.get $first))
+  (drop (call $empty_string))
+  (call $rt.release (i32.const 4) (local.get $first))
+  (call $rt.push (i32.const 0) (i64.const 0)))
+"#,
+    );
 }

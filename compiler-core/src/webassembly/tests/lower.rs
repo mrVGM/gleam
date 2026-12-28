@@ -2,17 +2,11 @@
 //! tested by running it, in `run.rs`.
 
 use crate::webassembly::{
-    expr::module_to_ops,
-    lower::{lower_function, module_to_wat},
-    tests::compile_modules,
+    lower::lower_function,
+    tests::compile_wat,
     wasm_op::{WasmName, WasmOp},
     wasm_value::WasmValueType,
 };
-
-fn compile_wat(src: &str) -> String {
-    let modules = compile_modules(&[("my/mod", src)]);
-    module_to_wat(&module_to_ops(modules.last().expect("there is one module")))
-}
 
 #[test]
 fn functions_with_literals_and_echo() {
