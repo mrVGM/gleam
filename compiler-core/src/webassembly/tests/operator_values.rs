@@ -5,12 +5,13 @@ use wasmtime::Trap;
 
 use super::{
     heap::Random,
-    objects::{Value, int},
+    objects::{Value, int, nil, tag},
     program_stack::{ProgramStack, bool},
 };
+use crate::webassembly::wasm_value::WasmValueType;
 
 /// The helpers without `$rt.`, and what each one gives for a left and a right Int.
-const OPERATORS: [(&str, fn(i64, i64) -> Value); 9] = [
+const OPERATORS: [(&str, fn(i64, i64) -> Value); 11] = [
     ("add_int", |left, right| int(left.wrapping_add(right))),
     ("sub_int", |left, right| int(left.wrapping_sub(right))),
     ("mult_int", |left, right| int(left.wrapping_mul(right))),
@@ -20,6 +21,8 @@ const OPERATORS: [(&str, fn(i64, i64) -> Value); 9] = [
     ("lt_eq_int", |left, right| bool(left <= right)),
     ("gt_int", |left, right| bool(left > right)),
     ("gt_eq_int", |left, right| bool(left >= right)),
+    ("eq", |left, right| bool(left == right)),
+    ("not_eq", |left, right| bool(left != right)),
 ];
 
 /// The values below the operands in the tests with numbers. Together with two operands they
@@ -79,6 +82,55 @@ fn random_numbers() {
     };
     let pairs: Vec<_> = (0..2_000).map(|_| (number(), number())).collect();
     check_numbers(pairs);
+}
+
+/// Equality of Ints is tested with the other operators on them.
+#[test]
+fn equality_of_values_in_place() {
+    let mut stack = new_stack();
+    for (left, right, is_equal) in [
+        (nil(), nil(), true),
+        (bool(false), bool(false), true),
+        (bool(false), bool(true), false),
+        (bool(true), bool(false), false),
+        (bool(true), bool(true), true),
+    ] {
+        for (operator, expected) in [("eq", is_equal), ("not_eq", !is_equal)] {
+            stack.push(&[left, right]);
+            run(&mut stack, operator).expect("the type can be compared");
+            assert_eq!(stack.values(), [bool(expected)], "{operator} of {left:?} and {right:?}");
+            stack.call::<(), ()>("drop", ()).expect("the stack isn't empty");
+        }
+    }
+    stack.check_freed(&[], 0);
+}
+
+/// The data of both operands is the same, so a missing check would give a result.
+#[test]
+fn equality_that_is_not_supported() {
+    let same_type = [
+        WasmValueType::Float,
+        WasmValueType::String,
+        WasmValueType::BitArray,
+        WasmValueType::List,
+        WasmValueType::Tuple,
+        WasmValueType::Record,
+        WasmValueType::Function,
+    ]
+    .map(|value_type| [(tag(value_type), 0); 2]);
+    let different_types = [int(0), nil()];
+
+    for operands in same_type.into_iter().chain([different_types]) {
+        for operator in ["eq", "not_eq"] {
+            let mut stack = new_stack();
+            stack.push(&operands);
+            assert_eq!(
+                run(&mut stack, operator),
+                Err(Trap::UnreachableCodeReached),
+                "{operator} of {operands:?}"
+            );
+        }
+    }
 }
 
 #[test]

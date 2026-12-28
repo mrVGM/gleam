@@ -946,6 +946,39 @@
   (local.set $right (call $rt.pop_int))
   (call $rt.push_bool (i64.ge_s (call $rt.pop_int) (local.get $right))))
 
+(func $rt.eq
+  (call $rt.push_bool (call $rt.pop_equal)))
+
+(func $rt.not_eq
+  (call $rt.push_bool (i32.eqz (call $rt.pop_equal))))
+
+;; Removes the two newest values, and returns 1 if they are equal and 0 otherwise.
+;;
+;; Traps for the types that can't be compared yet, which are all but Nil, Int and Bool.
+;; These three are stored in place, so they are equal when their data is, and there is
+;; nothing to release. Also traps when the tags are different, because the type checker
+;; gives both operands the same type.
+(func $rt.pop_equal (result i32)
+  (local $left_tag i32)
+  (local $left i64)
+  (local $right_tag i32)
+  (local $right i64)
+  (call $rt.stack_pop (global.get $rt.program_stack))
+  (local.set $right)
+  (local.set $right_tag)
+  (call $rt.stack_pop (global.get $rt.program_stack))
+  (local.set $left)
+  (local.set $left_tag)
+
+  (if (i32.ne (local.get $left_tag) (local.get $right_tag))
+    (then (unreachable)))
+  ;; The types from String on have an object.
+  (if (i32.or
+        (i32.eq (local.get $left_tag) (global.get $rt.tag_float))
+        (i32.ge_u (local.get $left_tag) (global.get $rt.tag_string)))
+    (then (unreachable)))
+  (i64.eq (local.get $left) (local.get $right)))
+
 ;; Removes the newest value, which must be an Int, and returns it. Like in $rt.pop_bool, the
 ;; tag isn't checked, and there is nothing to release.
 (func $rt.pop_int (result i64)
