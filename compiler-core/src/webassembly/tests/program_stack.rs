@@ -17,14 +17,15 @@ const PROGRAM_STACK_EXPORTS: &str = r#"
 
 /// The program stack, and the objects that a test builds for it. The methods with the names
 /// of the helpers only call them.
-struct ProgramStack {
-    objects: Objects,
+pub struct ProgramStack {
+    pub objects: Objects,
     is_keeping_freed: bool,
 }
 
 impl ProgramStack {
-    fn new(is_keeping_freed: bool) -> Self {
-        let mut objects = Objects::with_exports(PROGRAM_STACK_EXPORTS);
+    /// `exports` are WAT module fields, which can also be functions that use the stack.
+    pub fn with_exports(exports: &str, is_keeping_freed: bool) -> Self {
+        let mut objects = Objects::with_exports(&format!("{PROGRAM_STACK_EXPORTS}{exports}"));
         if is_keeping_freed {
             objects.keep_freed();
         }
@@ -33,12 +34,16 @@ impl ProgramStack {
 
     /// One that reuses the memory of freed objects, and one that keeps it. Only the first
     /// can check the whole heap, and only the second finds every use of a freed object.
+    pub fn both_with_exports(exports: &str) -> [Self; 2] {
+        [false, true].map(|is_keeping_freed| Self::with_exports(exports, is_keeping_freed))
+    }
+
     fn both() -> [Self; 2] {
-        [false, true].map(Self::new)
+        Self::both_with_exports("")
     }
 
     /// Calls an exported function that can trap.
-    fn call<Params, Results>(&mut self, name: &str, params: Params) -> Result<Results, Trap>
+    pub fn call<Params, Results>(&mut self, name: &str, params: Params) -> Result<Results, Trap>
     where
         Params: WasmParams,
         Results: WasmResults,
@@ -70,14 +75,14 @@ impl ProgramStack {
     }
 
     /// Moves the values to the stack. They must fit into the 16 slots of a new one.
-    fn push(&mut self, values: &[Value]) {
+    pub fn push(&mut self, values: &[Value]) {
         for value in values {
             self.call::<_, ()>("push", *value).expect("pushing never traps");
         }
     }
 
     /// Everything on the stack, from the oldest to the newest value.
-    fn values(&self) -> Vec<Value> {
+    pub fn values(&self) -> Vec<Value> {
         let heap = &self.objects.heap;
         let items = heap.word(self.objects.program_stack);
         let (length, _) = self.size();
@@ -99,7 +104,7 @@ impl ProgramStack {
 
     /// Checks that exactly these objects were freed since the last check, and that `live`
     /// others exist.
-    fn check_freed(&mut self, freed: &[Value], live: u32) {
+    pub fn check_freed(&mut self, freed: &[Value], live: u32) {
         if self.is_keeping_freed {
             for object in freed {
                 assert_eq!(self.objects.count(*object), FREED);
@@ -111,7 +116,7 @@ impl ProgramStack {
     }
 }
 
-fn bool(value: bool) -> Value {
+pub fn bool(value: bool) -> Value {
     (tag(WasmValueType::Bool), value.into())
 }
 

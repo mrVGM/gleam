@@ -1,6 +1,10 @@
-//! Tests of printing `WatOp` functions, with trees written by hand.
+//! Tests of printing `WatOp` functions and running the result, with trees written by hand.
 
-use super::heap::Heap;
+use super::{
+    heap::Heap,
+    objects::int,
+    program_stack::{ProgramStack, bool},
+};
 use crate::webassembly::{
     wasm_op::WasmName,
     wat_op::{WatConstant, WatFunction, WatOp},
@@ -79,4 +83,112 @@ fn deeply_nested_ifs() {
     assert_eq!(text.matches("(if ").count(), 10_000);
     let indentation = text.lines().map(|line| line.len() - line.trim_start().len()).max();
     assert_eq!(indentation, Some(40));
+}
+
+/// The text of the function, and an export of it with the name `run`.
+fn exported(function: &WatFunction) -> String {
+    format!("{function}\n(export \"run\" (func $fn_{}))\n", function.name)
+}
+
+/// This is the function
+///
+///     fn swap(again, x, y) {
+///       case again {
+///         True -> {
+///           let z = y
+///           swap(False, z, x)
+///         }
+///         False -> {
+///           let w = x
+///           w
+///         }
+///       }
+///     }
+///
+/// where the last `w` is a copy, so that the end of its block has a variable to release.
+fn swap() -> WatFunction {
+    let name = name("my/mod", "swap");
+    WatFunction {
+        name: name.clone(),
+        arguments: 3,
+        space: 4,
+        body: vec![
+            WatOp::PushCopy { offset: 0 },
+            WatOp::If {
+                then: vec![
+                    WatOp::PushCopy { offset: 2 },
+                    WatOp::Push(WatConstant::Bool(false)),
+                    WatOp::PushCopy { offset: 3 },
+                    WatOp::PushCopy { offset: 1 },
+                    WatOp::ReleaseBelow { offset: 0, count: 3 },
+                    WatOp::ReturnCall(name),
+                ],
+                else_: vec![
+                    WatOp::PushCopy { offset: 1 },
+                    WatOp::PushCopy { offset: 3 },
+                    WatOp::ReleaseBelow { offset: 3, count: 1 },
+                ],
+            },
+            WatOp::ReleaseBelow { offset: 0, count: 1 },
+        ],
+    }
+}
+
+#[test]
+fn run_blocks_and_a_tail_call() {
+    for mut stack in ProgramStack::both_with_exports(&exported(&swap())) {
+        let [x, y] = ["x", "y"].map(|text| stack.objects.string(text));
+        stack.push(&[bool(true), x, y]);
+
+        stack.call::<(), ()>("run", ()).expect("the function returns");
+        assert_eq!(stack.values(), [y]);
+        assert_eq!(stack.objects.count(y), 1);
+        stack.check_freed(&[x], 1);
+    }
+}
+
+/// The function of the test calls `swap(True, x, y)` with its arguments `x` and `y`, after
+/// a value that nothing uses.
+#[test]
+fn run_a_call() {
+    let caller = WatFunction {
+        name: name("app", "main"),
+        arguments: 2,
+        space: 3,
+        body: vec![
+            WatOp::Push(WatConstant::Nil),
+            WatOp::Drop,
+            WatOp::Push(WatConstant::Bool(true)),
+            WatOp::PushCopy { offset: 0 },
+            WatOp::PushCopy { offset: 1 },
+            WatOp::Call(name("my/mod", "swap")),
+            WatOp::ReleaseBelow { offset: 0, count: 1 },
+        ],
+    };
+    let functions = format!("{}\n{}", swap(), exported(&caller));
+    for mut stack in ProgramStack::both_with_exports(&functions) {
+        let [x, y] = ["x", "y"].map(|text| stack.objects.string(text));
+        // The first value belongs to another function, so the start index isn't 0.
+        stack.push(&[int(9), x, y]);
+
+        stack.call::<(), ()>("run", ()).expect("the function returns");
+        assert_eq!(stack.values(), [int(9), y]);
+        assert_eq!(stack.objects.count(y), 1);
+        stack.check_freed(&[x], 1);
+    }
+}
+
+/// Only 2,000 levels, because compiling them takes much longer than printing.
+#[test]
+fn run_deeply_nested_ifs() {
+    let mut stack = ProgramStack::with_exports(&exported(&nested_ifs(2_000)), false);
+    stack.push(&[bool(false)]);
+    stack.call::<(), ()>("run", ()).expect("the function returns");
+    assert_eq!(stack.values(), [int(-1)]);
+
+    // The outermost `If` has the highest number.
+    stack.call::<(), ()>("drop", ()).expect("the stack isn't empty");
+    stack.push(&[bool(true)]);
+    stack.call::<(), ()>("run", ()).expect("the function returns");
+    assert_eq!(stack.values(), [int(2_000)]);
 }
