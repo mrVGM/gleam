@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, ops::Range};
 
 use wasmtime::{
     Engine, Global, Instance, Memory, Module, Store, StoreLimits, StoreLimitsBuilder, Trap,
-    TypedFunc,
+    TypedFunc, WasmParams, WasmResults,
 };
 
 use crate::webassembly::link::RUNTIME;
@@ -33,7 +33,7 @@ pub type Block = (u32, u32, bool);
 
 pub struct Heap {
     pub store: Store<StoreLimits>,
-    pub instance: Instance,
+    instance: Instance,
     pub memory: Memory,
     alloc: TypedFunc<u32, u32>,
     free: TypedFunc<u32, ()>,
@@ -70,6 +70,15 @@ impl Heap {
             allocated: BTreeMap::new(),
             last_fill: 0,
         }
+    }
+
+    /// A function by the name it is exported with.
+    pub fn function<Params, Results>(&mut self, name: &str) -> TypedFunc<Params, Results>
+    where
+        Params: WasmParams,
+        Results: WasmResults,
+    {
+        self.instance.get_typed_func(&mut self.store, name).expect(name)
     }
 
     /// Only calls the runtime. The block isn't remembered, so `check` can't be used after it.

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use wasmtime::{Trap, TypedFunc, WasmParams, WasmResults};
+use wasmtime::{Trap, TypedFunc};
 
 use super::heap::{Heap, MIB, Random};
 
@@ -46,12 +46,12 @@ impl Stacks {
     fn new() -> Self {
         let mut heap = Heap::with_exports(STACK_EXPORTS);
         Self {
-            create: function(&mut heap, "stack_create"),
-            destroy: function(&mut heap, "stack_destroy"),
-            reserve: function(&mut heap, "stack_reserve"),
-            push: function(&mut heap, "stack_push"),
-            push_unchecked: function(&mut heap, "stack_push_unchecked"),
-            pop: function(&mut heap, "stack_pop"),
+            create: heap.function("stack_create"),
+            destroy: heap.function("stack_destroy"),
+            reserve: heap.function("stack_reserve"),
+            push: heap.function("stack_push"),
+            push_unchecked: heap.function("stack_push_unchecked"),
+            pop: heap.function("stack_pop"),
             heap,
             expected: BTreeMap::new(),
         }
@@ -137,14 +137,6 @@ impl Stacks {
         }
         let _ = self.heap.check_with(&blocks);
     }
-}
-
-fn function<Params, Results>(heap: &mut Heap, name: &str) -> TypedFunc<Params, Results>
-where
-    Params: WasmParams,
-    Results: WasmResults,
-{
-    heap.instance.get_typed_func(&mut heap.store, name).expect(name)
 }
 
 /// A different tag and different data for each number.
