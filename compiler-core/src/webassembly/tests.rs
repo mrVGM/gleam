@@ -52,6 +52,7 @@ mod tail_calls;
 mod tuples;
 mod use_;
 mod variables;
+mod wat_op;
 
 /// Compiles a module and snapshots the `WasmOp` tree of each of its functions. The
 /// modules it can import come first, as pairs of a name and a source.
