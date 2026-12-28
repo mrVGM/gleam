@@ -109,10 +109,13 @@ New memory is already a valid empty heap, so the allocator needs no init functio
 A data structure of the runtime, not a Gleam value, so it has no reference count:
 
 - The stack is a small block with a pointer to its items, its length and its capacity.
-  Items are 16-byte slots.
+  Items are 16-byte slots, and length and capacity count items, not bytes.
 - `push` on a full stack allocates a block twice as large, copies the items and frees the
   old block. The address of the stack itself never changes.
-- The operations are create, reserve space, push, pop and destroy.
+- The operations are create, reserve space, push, pop and destroy. They only move values
+  and never change a reference count. Popping from an empty stack traps.
+- The capacity never shrinks, so a function keeps the space it reserved while others run.
+  The memory is only given back when the stack is destroyed.
 
 The program stack is one of these. The runtime also uses stacks instead of recursion to
 free, compare and print nested values, so deep nesting doesn't overflow the wasm stack.
@@ -216,8 +219,8 @@ may contain an absolute address or table index:
 - **The runtime** has names that start with `$rt.`, which compiled names can't. It is the
   first fragment of a program, because imports have to come before everything else.
 - All of this happens in one `$init_<module>` function. The linker adds the runtime once
-  and exports a `main` that calls every init in link order, then the program's `main`,
-  and releases its result.
+  and exports a `main` that calls `$rt.init`, which creates the stacks of the runtime, then
+  every init in link order, then the program's `main`, and releases its result.
 
 ## Files
 
