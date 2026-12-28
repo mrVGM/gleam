@@ -1,10 +1,9 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // https://tour.gleam.run/advanced-features/opaque-types/
 #[test]
 fn tour_opaque_types() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   let positive = new(1)
   let zero = new(0)
@@ -29,6 +28,7 @@ pub fn new(i: Int) -> PositiveInt {
 pub fn to_int(i: PositiveInt) -> Int {
   i.inner
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "1\n0\n0\n");
 }

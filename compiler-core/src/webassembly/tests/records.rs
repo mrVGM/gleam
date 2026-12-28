@@ -1,10 +1,9 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // https://tour.gleam.run/data-types/custom-types/
 #[test]
 fn tour_custom_types() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub type Season {
   Spring
   Summer
@@ -25,15 +24,15 @@ fn weather(season: Season) -> String {
     Winter -> "Cold"
   }
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "\"Mild\"\n\"Windy\"\n");
 }
 
 // https://tour.gleam.run/data-types/records/
 #[test]
 fn tour_records() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub type Person {
   Person(name: String, age: Int, needs_glasses: Bool)
 }
@@ -46,15 +45,15 @@ pub fn main() {
   let friends = [amy, jared, tom]
   echo friends
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "Internal List\n");
 }
 
 // https://tour.gleam.run/data-types/record-accessors/
 #[test]
 fn tour_record_accessors() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub type SchoolPerson {
   Teacher(name: String, subject: String)
   Student(name: String)
@@ -68,15 +67,15 @@ pub fn main() {
   echo student.name
   // echo student.subject
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "\"Mr Schofield\"\n\"Koushiar\"\n");
 }
 
 // https://tour.gleam.run/data-types/record-updates/
 #[test]
 fn tour_record_updates() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub type SchoolPerson {
   Teacher(name: String, subject: String, floor: Int, room: Int)
 }
@@ -90,8 +89,9 @@ pub fn main() {
   echo teacher1
   echo teacher2
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "Internal Record\nInternal Record\n");
 }
 
 // https://tour.gleam.run/data-types/generic-custom-types/
@@ -117,8 +117,7 @@ pub const level: Option(Int) = Some(10)
 // `io.println` is replaced with `echo`.
 #[test]
 fn tour_record_pattern_matching() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub type Fish {
   Starfish(name: String, favourite_colour: String)
   Jellyfish(name: String, jiggly: Bool)
@@ -146,16 +145,16 @@ fn handle_ice_cream(ice_cream: IceCream) {
   let IceCream(flavour) = ice_cream
   echo flavour
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "\"Pink\"\n\"strawberry\"\n");
 }
 
 // Simplified from https://tour.gleam.run/data-types/results/
 // The random number is replaced with an argument.
 #[test]
 fn tour_results() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   let _ = echo buy_pastry(10, 1)
   let _ = echo buy_pastry(3, 0)
@@ -176,8 +175,9 @@ fn buy_pastry(money: Int, luck: Int) -> Result(Int, PurchaseError) {
     False -> Error(NotEnoughMoney(required: 5))
   }
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "Internal Record\nInternal Record\n");
 }
 
 #[test]

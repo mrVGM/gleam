@@ -1517,6 +1517,106 @@ fn build(n, list) {
     );
 }
 
+/// The whole chain is freed at once, at the end of `main`.
+#[test]
+fn chain_with_a_million_records() {
+    assert_run!(
+        "
+pub type Chain {
+  End
+  Link(first: Int, rest: Chain)
+}
+
+pub fn main() {
+  let chain = build(1_000_000, End)
+  echo sum(chain, 0)
+}
+
+fn build(n, chain) {
+  case n {
+    0 -> chain
+    _ -> build(n - 1, Link(n, chain))
+  }
+}
+
+fn sum(chain, total) {
+  case chain {
+    End -> total
+    Link(first, rest) -> sum(rest, total + first)
+  }
+}
+",
+        "500000500000\n"
+    );
+}
+
+/// Each step frees the two records of the step before. The run that keeps freed objects stays below
+/// the limit of 256 MiB, but the records can't be much larger.
+#[test]
+fn million_steps_with_records() {
+    assert_run!(
+        "
+pub type State {
+  Start
+  State(total: Int, last: Step)
+}
+
+pub type Step {
+  None
+  Step(Int)
+}
+
+pub fn main() {
+  let assert State(total, last: Step(last)) = loop(1_000_000, Start)
+  echo total
+  echo last
+}
+
+fn loop(steps, state) {
+  case steps, state {
+    0, _ -> state
+    _, Start -> loop(steps, State(0, None))
+    _, State(total:, ..) -> loop(steps - 1, State(total + steps, Step(steps)))
+  }
+}
+",
+        "500000500000\n1\n"
+    );
+}
+
+/// Each variant has a fixed record with a global of its own, and a clause that checks its index.
+#[test]
+fn many_variants() {
+    let variants: String = (0..1_000).map(|n| format!("  V{n}\n")).collect();
+    let clauses: String = (0..999).map(|n| format!("    V{n} -> V{}\n", n + 1)).collect();
+    assert_run!(
+        &format!(
+            "
+pub type V {{
+{variants}}}
+
+pub fn main() {{
+  echo count(V0, 0)
+}}
+
+fn count(v, steps) {{
+  case next(v) {{
+    V0 -> steps + 1
+    v -> count(v, steps + 1)
+  }}
+}}
+
+fn next(v) {{
+  case v {{
+{clauses}    V999 -> V0
+  }}
+}}
+"
+        ),
+        "1000\n"
+    );
+}
+
 #[test]
 #[should_panic(expected = "live blocks after main")]
 fn finds_a_leak() {
