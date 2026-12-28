@@ -32,8 +32,8 @@ pub enum ABinOpKind {
     Concatenate,
 }
 
-impl<'a> Documentable<'a> for ABinOpKind {
-    fn to_doc(self) -> Document<'a> {
+impl ABinOpKind {
+    pub fn name(self) -> &'static str {
         match self {
             ABinOpKind::Eq => "eq",
             ABinOpKind::NotEq => "not_eq",
@@ -56,7 +56,12 @@ impl<'a> Documentable<'a> for ABinOpKind {
             ABinOpKind::RemainderInt => "remainder_int",
             ABinOpKind::Concatenate => "concatenate",
         }
-        .to_doc()
+    }
+}
+
+impl<'a> Documentable<'a> for ABinOpKind {
+    fn to_doc(self) -> Document<'a> {
+        self.name().to_doc()
     }
 }
 
