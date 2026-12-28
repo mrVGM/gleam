@@ -31,7 +31,8 @@ Also decided:
 
 - **Printing** is one import, `gleam.print(pointer, length)`, defined through
   wasmtime's `Linker`. It writes to stderr, as `echo` does on the other targets.
-  No WASI needed.
+  No WASI needed. The host reads the text from the memory of the program, which
+  `runtime.wat` exports as `memory`.
 - **Int** is a wrapping `i64`. `x / 0` and `x % 0` give 0, as in Gleam elsewhere.
 - **Where wasmtime goes:** `compiler-core` is also built for the browser, so there it
   can only be a dev-dependency, for tests. `compiler-cli` gets it as a normal
@@ -234,7 +235,7 @@ In `compiler-core/src/webassembly/`:
 Each stage is a few small commits, and all tests pass after each commit.
 
 1. **Test setup.** Add wasmtime and `assert_run!`, proven with a handwritten module that
-   prints and makes a tail call.
+   prints and makes a tail call. `assert_run!` takes WAT until stage 3, then Gleam source.
 2. **Complete `WasmOp`.** `&&` and `||` become `AIf`. No WAT yet, only snapshot changes.
 3. **First running programs.**
    - the runtime's allocator and stack, each with tests of its own
