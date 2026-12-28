@@ -61,9 +61,12 @@ fn echo_leaves_the_value() {
     }
 }
 
+/// Growing the stack moves its slots behind memory that is all 0. That would be read as Nil
+/// without the check for an empty stack.
 #[test]
 fn echo_nothing() {
     let mut stack = new_stack();
+    let _: u32 = stack.call("enter", (0, 20)).expect("there is enough memory");
     assert_eq!(echo(&mut stack), Err(Trap::UnreachableCodeReached));
     assert_eq!(output(&stack), "");
 }

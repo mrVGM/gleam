@@ -11,7 +11,7 @@ use wasmtime::{
 /// In bytes. A module that needs more can't grow its memory.
 const MEMORY_LIMIT: usize = 256 * 1024 * 1024;
 
-/// In seconds, from the start of an instance. The slowest tests need less than one second,
+/// In seconds, from the start of an instance. The slowest tests need one or two seconds,
 /// and the rest is for slow machines.
 const TIME_LIMIT: u64 = 30;
 
