@@ -28,6 +28,7 @@ mod function_values;
 mod externals;
 mod functions;
 mod guards;
+mod heap;
 mod imports;
 mod let_assert;
 mod list_patterns;
