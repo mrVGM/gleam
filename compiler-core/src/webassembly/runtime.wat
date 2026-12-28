@@ -977,15 +977,16 @@
 
 ;; Removes the two newest values, and returns 1 if they are equal and 0 otherwise.
 ;;
-;; Traps for the types that can't be compared yet, which are all but Nil, Int and Bool.
-;; These three are stored in place, so they are equal when their data is, and there is
-;; nothing to release. Also traps when the tags are different, because the type checker
-;; gives both operands the same type.
+;; Traps for the types that can't be compared yet, which are all but Nil, Int, Bool and
+;; String. The first three are stored in place, so they are equal when their data is, and
+;; there is nothing to release. Also traps when the tags are different, because the type
+;; checker gives both operands the same type.
 (func $rt.pop_equal (result i32)
   (local $left_tag i32)
   (local $left i64)
   (local $right_tag i32)
   (local $right i64)
+  (local $is_equal i32)
   (call $rt.stack_pop (global.get $rt.program_stack))
   (local.set $right)
   (local.set $right_tag)
@@ -995,12 +996,54 @@
 
   (if (i32.ne (local.get $left_tag) (local.get $right_tag))
     (then (unreachable)))
-  ;; The types from String on have an object.
+  (if (i32.eq (local.get $left_tag) (global.get $rt.tag_string))
+    (then
+      (local.set $is_equal
+        (call $rt.equal_strings
+          (i32.wrap_i64 (local.get $left))
+          (i32.wrap_i64 (local.get $right))))
+      ;; Only after comparing, because this can free them.
+      (call $rt.release (local.get $left_tag) (local.get $left))
+      (call $rt.release (local.get $right_tag) (local.get $right))
+      (return (local.get $is_equal))))
+  ;; The types after String have an object too.
   (if (i32.or
         (i32.eq (local.get $left_tag) (global.get $rt.tag_float))
-        (i32.ge_u (local.get $left_tag) (global.get $rt.tag_string)))
+        (i32.gt_u (local.get $left_tag) (global.get $rt.tag_string)))
     (then (unreachable)))
   (i64.eq (local.get $left) (local.get $right)))
+
+;; Returns 1 if two String objects have the same text, and 0 otherwise. Equal texts have the
+;; same bytes, because characters that only look the same are different in Gleam.
+(func $rt.equal_strings (param $left i32) (param $right i32) (result i32)
+  (local $length i32)
+  ;; Often it is the same object, and then its text doesn't have to be read.
+  (if (i32.eq (local.get $left) (local.get $right))
+    (then (return (i32.const 1))))
+  (local.set $length (i32.load offset=4 (local.get $left)))
+  (if (i32.ne (local.get $length) (i32.load offset=4 (local.get $right)))
+    (then (return (i32.const 0))))
+  (call $rt.equal_bytes
+    (i32.add (local.get $left) (i32.const 8))
+    (i32.add (local.get $right) (i32.const 8))
+    (local.get $length)))
+
+;; Returns 1 if the $length bytes at two addresses are the same, and 0 otherwise.
+(func $rt.equal_bytes
+  (param $left i32) (param $right i32) (param $length i32) (result i32)
+  (local $end i32)
+  (local.set $end (i32.add (local.get $left) (local.get $length)))
+  (loop $next
+    (if (i32.eq (local.get $left) (local.get $end))
+      (then (return (i32.const 1))))
+    (if (i32.eq
+          (i32.load8_u (local.get $left))
+          (i32.load8_u (local.get $right)))
+      (then
+        (local.set $left (i32.add (local.get $left) (i32.const 1)))
+        (local.set $right (i32.add (local.get $right) (i32.const 1)))
+        (br $next))))
+  (i32.const 0))
 
 ;; Removes the newest value, which must be an Int, and returns it. Like in $rt.pop_bool, the
 ;; tag isn't checked, and there is nothing to release.

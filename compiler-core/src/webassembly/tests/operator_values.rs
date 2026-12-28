@@ -105,12 +105,98 @@ fn equality_of_values_in_place() {
     stack.check_freed(&[], 0);
 }
 
+/// Both operators alone, once with freed objects reused and once with them kept.
+fn stacks_with_equality() -> [ProgramStack; 2] {
+    ProgramStack::both_with_exports(
+        r#"
+(export "eq" (func $rt.eq))
+(export "not_eq" (func $rt.not_eq))
+"#,
+    )
+}
+
+#[test]
+fn equality_of_strings() {
+    let long = "a".repeat(1_000);
+    let mut long_with_other_end = long.clone();
+    let _ = long_with_other_end.pop();
+    long_with_other_end.push('b');
+
+    for mut stack in stacks_with_equality() {
+        for (left, right) in [
+            ("", ""),
+            ("", "a"),
+            ("abc", "abc"),
+            ("ab", "abc"),
+            ("abc", "ab"),
+            ("abc", "abd"),
+            ("bbc", "abc"),
+            ("a\0b", "a\0c"),
+            // They look the same.
+            ("é", "e\u{301}"),
+            (&long, &long),
+            (&long, &long_with_other_end),
+        ] {
+            for (operator, expected) in [("eq", left == right), ("not_eq", left != right)] {
+                let operands = [left, right].map(|text| stack.objects.string(text));
+                stack.push(&[int(9)]);
+                stack.push(&operands);
+                run(&mut stack, operator).expect("strings can be compared");
+                assert_eq!(
+                    stack.values(),
+                    [int(9), bool(expected)],
+                    "{operator} of {left:?} and {right:?}"
+                );
+                stack.check_freed(&operands, 0);
+                for _ in 0..2 {
+                    stack.call::<(), ()>("drop", ()).expect("the stack isn't empty");
+                }
+            }
+        }
+    }
+}
+
+/// The third reference to the string is outside of the stack.
+#[test]
+fn equality_of_the_same_string() {
+    for mut stack in stacks_with_equality() {
+        let string = stack.objects.string("abc");
+        stack.objects.retain(string);
+        stack.objects.retain(string);
+        stack.push(&[string, string]);
+        run(&mut stack, "eq").expect("strings can be compared");
+        assert_eq!(stack.values(), [bool(true)]);
+        assert_eq!(stack.objects.count(string), 1);
+        stack.check_freed(&[], 1);
+    }
+}
+
+#[test]
+fn equality_of_a_string_and_an_int() {
+    for operator in ["eq", "not_eq"] {
+        let mut stack = new_stack();
+        let string = stack.objects.string("abc");
+        stack.push(&[string, int(string.1 as i64)]);
+        assert_eq!(run(&mut stack, operator), Err(Trap::UnreachableCodeReached));
+    }
+}
+
+#[test]
+fn equality_of_a_freed_string() {
+    for is_left_freed in [true, false] {
+        let [_, mut stack] = stacks_with_equality();
+        let [freed, string] = ["a", "b"].map(|text| stack.objects.string(text));
+        stack.objects.release(freed);
+        stack.push(&if is_left_freed { [freed, string] } else { [string, freed] });
+        assert_eq!(run(&mut stack, "eq"), Err(Trap::UnreachableCodeReached));
+    }
+}
+
 /// The data of both operands is the same, so a missing check would give a result.
 #[test]
 fn equality_that_is_not_supported() {
     let same_type = [
         WasmValueType::Float,
-        WasmValueType::String,
         WasmValueType::BitArray,
         WasmValueType::List,
         WasmValueType::Tuple,
