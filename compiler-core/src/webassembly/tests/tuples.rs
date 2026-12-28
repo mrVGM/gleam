@@ -50,3 +50,44 @@ pub fn main(x: Int) {
 "#
     );
 }
+
+#[test]
+fn destructuring_as_the_last_statement() {
+    assert_wasm!(
+        r#"
+pub fn in_a_function(x: Int) -> #(Int, Int) {
+  let #(a, _) = in_a_function(x)
+}
+
+pub fn in_a_block(x: #(Int, Int)) {
+  let y = {
+    let #(a, _) = x
+  }
+  y.1
+}
+
+pub fn in_an_anonymous_function(x: Int) {
+  fn() {
+    let #(a, _) = #(x, 1)
+  }
+}
+"#
+    );
+}
+
+#[test]
+fn destructuring_before_other_statements() {
+    assert_wasm!(
+        r#"
+pub fn before_a_call(x: Int) -> #(Int, Int) {
+  let #(a, _) = before_a_call(x)
+  before_a_call(a)
+}
+
+pub fn without_variables(x: #(Int, Int)) {
+  let #(_, _) = x
+  x.0
+}
+"#
+    );
+}

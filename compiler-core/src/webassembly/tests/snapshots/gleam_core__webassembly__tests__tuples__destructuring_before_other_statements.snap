@@ -1,0 +1,21 @@
+---
+source: compiler-core/src/webassembly/tests/tuples.rs
+expression: "\npub fn before_a_call(x: Int) -> #(Int, Int) {\n  let #(a, _) = before_a_call(x)\n  before_a_call(a)\n}\n\npub fn without_variables(x: #(Int, Int)) {\n  let #(_, _) = x\n  x.0\n}\n"
+---
+----- SOURCE CODE
+
+pub fn before_a_call(x: Int) -> #(Int, Int) {
+  let #(a, _) = before_a_call(x)
+  before_a_call(a)
+}
+
+pub fn without_variables(x: #(Int, Int)) {
+  let #(_, _) = x
+  x.0
+}
+
+
+----- COMPILED WASM
+(func $fn_my/mod.before_a_call (param $arg_x Int) (result Tuple) (block $bl_1 (block $bl_2 (@local_set $l__subject (call $fn_my/mod.before_a_call (local.get $arg_x))) (@local_set $l__part (@tuple_get (local.get $l__subject) 0)) (@local_set $l_a (local.get $l__part)) (local.get $l__subject)) (return_call $fn_my/mod.before_a_call (local.get $l_a))))
+
+(func $fn_my/mod.without_variables (param $arg_x Tuple) (result Int) (block $bl_1 (block $bl_2 (local.get $arg_x)) (@tuple_get (local.get $arg_x) 0)))

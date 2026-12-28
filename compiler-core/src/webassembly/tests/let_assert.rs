@@ -63,3 +63,18 @@ pub fn main() {
 "#
     );
 }
+
+#[test]
+fn let_assert_as_the_last_statement() {
+    assert_wasm!(
+        r#"
+pub fn can_match(x: Result(Int, Nil)) {
+  let assert Ok(_) = x
+}
+
+pub fn never_matches() {
+  let assert Error(_) = Ok(1)
+}
+"#
+    );
+}

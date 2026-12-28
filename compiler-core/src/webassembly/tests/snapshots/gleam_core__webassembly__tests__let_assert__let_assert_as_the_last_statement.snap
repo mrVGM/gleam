@@ -1,0 +1,19 @@
+---
+source: compiler-core/src/webassembly/tests/let_assert.rs
+expression: "\npub fn can_match(x: Result(Int, Nil)) {\n  let assert Ok(_) = x\n}\n\npub fn never_matches() {\n  let assert Error(_) = Ok(1)\n}\n"
+---
+----- SOURCE CODE
+
+pub fn can_match(x: Result(Int, Nil)) {
+  let assert Ok(_) = x
+}
+
+pub fn never_matches() {
+  let assert Error(_) = Ok(1)
+}
+
+
+----- COMPILED WASM
+(func $fn_my/mod.can_match (param $arg_x Record) (result Record) (block $bl_1 (block $bl_2 (@if (@record_is_variant (local.get $arg_x) Ok 0) (then nop) (else (@panic let_assert (@a_const_string "Pattern match failed, no pattern matched the value.")))) (local.get $arg_x))))
+
+(func $fn_my/mod.never_matches (result Record) (block $bl_1 (block $bl_2 (@local_set $l__subject (@record Ok 0 (@a_const_int 1))) (@panic let_assert (@a_const_string "Pattern match failed, no pattern matched the value.")))))
