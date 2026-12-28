@@ -152,8 +152,7 @@ fn step_towards_zero(x: Int) -> Int {
 // https://tour.gleam.run/flow-control/pattern-aliases/
 #[test]
 fn tour_pattern_aliases() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   echo get_first_non_empty([[], [1, 2, 3], [4, 5]])
   echo get_first_non_empty([[1, 2], [3, 4, 5], []])
@@ -167,8 +166,9 @@ fn get_first_non_empty(lists: List(List(t))) -> List(t) {
     [] -> []
   }
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "Internal List\nInternal List\nInternal List\n");
 }
 
 // Simplified from https://tour.gleam.run/flow-control/multiple-subjects/

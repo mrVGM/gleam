@@ -1,10 +1,9 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // https://tour.gleam.run/advanced-features/external-gleam-fallbacks/
 #[test]
 fn tour_external_gleam_fallbacks() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 @external(erlang, "lists", "reverse")
 pub fn reverse_list(items: List(e)) -> List(e) {
   tail_recursive_reverse(items, [])
@@ -21,6 +20,7 @@ pub fn main() {
   echo reverse_list([1, 2, 3, 4, 5])
   echo reverse_list(["a", "b", "c", "d", "e"])
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "Internal List\nInternal List\n");
 }

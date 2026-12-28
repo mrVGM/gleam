@@ -1342,7 +1342,10 @@
 ;; Echo
 ;; ---------------------------------------------------------------------------------------
 ;;
-;; Prints values as they are written in Gleam, with the same text as on the other targets.
+;; Prints Nil, Int, Bool and String as they are written in Gleam, with the same text as on the
+;; other targets. For now, every other type has a fixed text, such as Internal List, which says
+;; nothing about the content of the value. Only Float has none yet.
+;;
 ;; All text goes through $rt.print. Nothing is allocated for it.
 ;;
 ;; These addresses in the first page are used, right after the lists of the allocator:
@@ -1360,6 +1363,11 @@
 ;;   1848 - 1852   the letters of the short escapes for the characters 9 to 13, with 0 in the
 ;;                 place of 11, which has none
 ;;   1856 - 1871   the hexadecimal digits
+;;   1872          "Internal List"
+;;   1888          "Internal Record"
+;;   1904          "Internal BitArray"
+;;   1928          "Internal Tuple"
+;;   1944 - 1960   "Internal Function"
 
 (data (i32.const 1768) "Nil")
 (data (i32.const 1776) "True")
@@ -1370,6 +1378,11 @@
 (data (i32.const 1840) "\\u{0000}")
 (data (i32.const 1848) "tn\00fr")
 (data (i32.const 1856) "0123456789ABCDEF")
+(data (i32.const 1872) "Internal List")
+(data (i32.const 1888) "Internal Record")
+(data (i32.const 1904) "Internal BitArray")
+(data (i32.const 1928) "Internal Tuple")
+(data (i32.const 1944) "Internal Function")
 
 ;; Prints the newest value of the program stack and a newline, and leaves the value there.
 ;; It pushes nothing to the program stack, so the caller doesn't have to reserve room.
@@ -1391,8 +1404,8 @@
     (i64.load offset=8 (local.get $slot)))
   (call $rt.print (i32.const 1792) (i32.const 1)))
 
-;; Prints a value without a newline. Traps for the types that can't be printed yet, which
-;; are all but Nil, Int, Bool and String.
+;; Prints a value without a newline. Traps for a Float, which can't be printed yet, and for a
+;; tag that doesn't exist.
 (func $rt.print_value (param $tag i32) (param $data i64)
   (if (i32.eq (local.get $tag) (global.get $rt.tag_nil))
     (then
@@ -1411,6 +1424,27 @@
   (if (i32.eq (local.get $tag) (global.get $rt.tag_string))
     (then
       (call $rt.print_string (i32.wrap_i64 (local.get $data)))
+      (return)))
+  ;; The fixed texts. They only need the tag, so the objects aren't read.
+  (if (i32.eq (local.get $tag) (global.get $rt.tag_list))
+    (then
+      (call $rt.print (i32.const 1872) (i32.const 13))
+      (return)))
+  (if (i32.eq (local.get $tag) (global.get $rt.tag_record))
+    (then
+      (call $rt.print (i32.const 1888) (i32.const 15))
+      (return)))
+  (if (i32.eq (local.get $tag) (global.get $rt.tag_bit_array))
+    (then
+      (call $rt.print (i32.const 1904) (i32.const 17))
+      (return)))
+  (if (i32.eq (local.get $tag) (global.get $rt.tag_tuple))
+    (then
+      (call $rt.print (i32.const 1928) (i32.const 14))
+      (return)))
+  (if (i32.eq (local.get $tag) (global.get $rt.tag_function))
+    (then
+      (call $rt.print (i32.const 1944) (i32.const 17))
       (return)))
   (unreachable))
 

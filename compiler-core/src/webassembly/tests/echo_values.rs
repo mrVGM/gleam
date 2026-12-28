@@ -3,9 +3,10 @@
 use wasmtime::Trap;
 
 use super::{
-    objects::{Value, int, nil},
+    objects::{Value, empty_list, int, nil, tag},
     program_stack::{ProgramStack, bool},
 };
+use crate::webassembly::wasm_value::WasmValueType;
 
 fn new_stack() -> ProgramStack {
     ProgramStack::with_exports(r#"(export "echo" (func $rt.echo))"#, false)
@@ -127,11 +128,53 @@ fn echo_nothing() {
     assert_eq!(output(&stack), "");
 }
 
+/// Each value is the newest one of a full stack. Neither it nor the String in the list may
+/// change.
+#[test]
+fn echo_without_content() {
+    let mut stack = new_stack();
+    let string = stack.objects.string("a");
+    let list = stack.objects.cell(string, empty_list());
+    let bit_array = stack.objects.bit_array(b"abc");
+    let [record, tuple, function] =
+        [WasmValueType::Record, WasmValueType::Tuple, WasmValueType::Function]
+            .map(|value_type| stack.objects.composite(value_type, &[int(1)]));
+    let objects = [string, list, bit_array, record, tuple, function];
+
+    stack.push(&[int(9); 15]);
+    let mut expected = String::new();
+    for (value, text) in [
+        (empty_list(), "Internal List\n"),
+        (list, "Internal List\n"),
+        (record, "Internal Record\n"),
+        (bit_array, "Internal BitArray\n"),
+        (tuple, "Internal Tuple\n"),
+        (function, "Internal Function\n"),
+    ] {
+        // The test keeps a reference of its own, so dropping the value doesn't free it.
+        stack.objects.retain(value);
+        stack.push(&[value]);
+        echo(&mut stack).expect("the type can be printed");
+        expected.push_str(text);
+        assert_eq!(output(&stack), expected);
+        assert_eq!(stack.values(), [&[int(9); 15][..], &[value]].concat());
+        assert_eq!(stack.size(), (16, 16));
+
+        stack.call::<(), ()>("drop", ()).expect("the stack isn't empty");
+        for object in objects {
+            assert_eq!(stack.objects.count(object), 1);
+        }
+        stack.check_freed(&[], 6);
+    }
+}
+
+/// A Float, and a tag that no type has.
 #[test]
 fn echo_a_type_that_is_not_supported() {
-    let mut stack = new_stack();
-    let bit_array = stack.objects.bit_array(b"abc");
-    stack.push(&[bit_array]);
-    assert_eq!(echo(&mut stack), Err(Trap::UnreachableCodeReached));
-    assert_eq!(output(&stack), "");
+    for tag in [tag(WasmValueType::Float), 10] {
+        let mut stack = new_stack();
+        stack.push(&[(tag, 0)]);
+        assert_eq!(echo(&mut stack), Err(Trap::UnreachableCodeReached));
+        assert_eq!(output(&stack), "");
+    }
 }

@@ -1,10 +1,9 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // https://tour.gleam.run/basics/lists/
 #[test]
 fn tour_lists() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   let ints = [1, 2, 3]
 
@@ -19,8 +18,9 @@ pub fn main() {
   // The original lists are unchanged
   echo ints
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "Internal List\nInternal List\nInternal List\n");
 }
 
 #[test]

@@ -114,6 +114,24 @@ pub fn main() {
     );
 }
 
+/// For now, these types have a fixed text. `echo` still results in the whole value.
+#[test]
+fn echo_without_content() {
+    assert_run!(
+        r#"
+pub fn main() {
+  let list = echo ["a" <> "b", "c"]
+  echo []
+  let tuple = echo #(list, 1)
+  echo #()
+  let assert [first, ..] = tuple.0
+  echo first
+}
+"#,
+        "Internal List\nInternal List\nInternal Tuple\nInternal Tuple\n\"ab\"\n"
+    );
+}
+
 #[test]
 fn echo_results_in_its_value() {
     assert_run!(
