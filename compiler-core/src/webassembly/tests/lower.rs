@@ -12,7 +12,7 @@ use crate::webassembly::{
         run_code,
         wat_op::exported,
     },
-    wasm_op::{ABinOpKind, WasmLocal, WasmName, WasmOp},
+    wasm_op::{ABinOpKind, WasmLocal, WasmName, WasmOp, WasmVariant},
     wasm_value::WasmValueType,
     wat_op::WatFunction,
 };
@@ -53,6 +53,23 @@ fn list(elements: Vec<WasmOp>, tail: Option<WasmOp>) -> WasmOp {
 
 fn tuple_get(tuple: WasmOp) -> WasmOp {
     WasmOp::ATupleGet { tuple: Box::new(tuple), index: 0 }
+}
+
+/// The variant of all records that are made by hand.
+fn variant() -> WasmVariant {
+    WasmVariant { name: "V".into(), index: 1 }
+}
+
+fn record(fields: Vec<WasmOp>) -> WasmOp {
+    WasmOp::ARecord { variant: variant(), fields }
+}
+
+fn is_variant(record: WasmOp) -> WasmOp {
+    WasmOp::ARecordIsVariant { record: Box::new(record), variant: variant() }
+}
+
+fn record_get(record: WasmOp) -> WasmOp {
+    WasmOp::ARecordGet { record: Box::new(record), index: 0 }
 }
 
 fn variable(name: &str, shadowed: usize) -> WasmLocal {
@@ -486,6 +503,9 @@ fn code_after_an_op_that_never_returns() {
         (WasmOp::AListRest(Box::new(WasmOp::Trap)), 1),
         (WasmOp::ATuple(vec![WasmOp::AInt(1), WasmOp::Trap, unset()]), 2),
         (tuple_get(WasmOp::Trap), 1),
+        (record(vec![WasmOp::AInt(1), WasmOp::Trap, unset()]), 2),
+        (is_variant(WasmOp::Trap), 1),
+        (record_get(WasmOp::Trap), 1),
         (echo(WasmOp::Trap), 1),
         (block(vec![WasmOp::Trap, unset()]), 1),
         (set(variable("b", 0), WasmOp::Trap), 1),
@@ -701,6 +721,22 @@ fn deeply_nested_fields() {
     assert_eq!(function.space, 1);
 }
 
+#[test]
+fn deeply_nested_records() {
+    let op = (0..10_000).fold(WasmOp::ANil, |field, _| record(vec![field]));
+    let function = lower_main(op);
+    assert_eq!(function.body.len(), 10_001);
+    assert_eq!(function.space, 1);
+}
+
+#[test]
+fn deeply_nested_fields_of_records() {
+    let op = (0..10_000).fold(WasmOp::ANil, |record, _| record_get(record));
+    let function = lower_main(op);
+    assert_eq!(function.body.len(), 10_001);
+    assert_eq!(function.space, 1);
+}
+
 /// `run_code` only gives `main` exactly the space that it reserves. This does it for a function
 /// with arguments. When the capacity is the length, the stack grows by the reserved 7 slots,
 /// because doubling the 2 slots isn't enough.
@@ -751,8 +787,9 @@ fn call_of_a_function_value() {
     let _ = compile_wat("pub fn main(f) { f(1) }");
 }
 
+/// Only a direct call of a constructor creates a record.
 #[test]
-#[should_panic(expected = "doesn't support records yet, which my/mod.main needs")]
-fn call_of_a_constructor() {
-    let _ = compile_wat("pub type T { T(Int) }\npub fn main() { T(1) }");
+#[should_panic(expected = "doesn't support function values yet, which my/mod.main needs")]
+fn constructor_as_a_function() {
+    let _ = compile_wat("pub type T { T(Int) }\npub fn main() { let f = T f(1) }");
 }

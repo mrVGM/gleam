@@ -76,6 +76,9 @@ enum Step<'a> {
     CreateList { elements: u32 },
     /// Adds the code that creates a tuple, after the code of its fields.
     CreateTuple { fields: u32 },
+    /// Adds the code that creates a record of the variant with this index, after the code of its
+    /// fields. There is at least one.
+    CreateRecord { variant: usize, fields: u32 },
     /// Adds this op, which replaces the newest value with something that it reads from it.
     Read(WatOp),
     /// Adds the call, after the code of its arguments.
@@ -211,6 +214,11 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                     // The tuple replaces its fields. Without fields it needs a new slot.
                     self.height -= fields;
                     self.raise_height();
+                }
+                Step::CreateRecord { variant, fields } => {
+                    self.code.push(WatOp::CreateRecord { variant, fields });
+                    // One slot is left of those of the fields.
+                    self.height -= fields - 1;
                 }
                 Step::Read(op) => self.code.push(op),
                 Step::Call { function, arguments, is_tail: false } => {
@@ -387,6 +395,24 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 return self.add_read_steps(tuple, WatOp::TupleGet { index: *index });
             }
 
+            WasmOp::ARecord { fields, .. } if fields.is_empty() => "variants without fields",
+            WasmOp::ARecord { variant, fields } => {
+                self.steps.push(Step::CreateRecord {
+                    variant: variant.index,
+                    fields: fields.len() as u32,
+                });
+                // In reverse, so the first field runs first.
+                self.steps.extend(fields.iter().rev().map(Step::Lower));
+                return;
+            }
+            WasmOp::ARecordIsVariant { record, variant } => {
+                let op = WatOp::RecordIsVariant { variant: variant.index };
+                return self.add_read_steps(record, op);
+            }
+            WasmOp::ARecordGet { record, index } => {
+                return self.add_read_steps(record, WatOp::RecordGet { index: *index });
+            }
+
             WasmOp::LocalGet(local) => {
                 self.code.push(WatOp::PushCopy { offset: self.slot(local) });
                 return self.raise_height();
@@ -427,9 +453,6 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 return;
             }
             WasmOp::AFloat(_) => "floats",
-            WasmOp::ARecord { .. }
-            | WasmOp::ARecordIsVariant { .. }
-            | WasmOp::ARecordGet { .. } => "records",
             WasmOp::ABitArray(_) => "bit arrays",
             WasmOp::FunctionRef(_) | WasmOp::Closure { .. } | WasmOp::CallValue { .. } => {
                 "function values"

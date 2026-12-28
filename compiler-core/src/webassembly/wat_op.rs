@@ -77,6 +77,14 @@ pub enum WatOp {
     CreateTuple { fields: u32 },
     /// Replaces the newest value, a tuple, with its field at this index.
     TupleGet { index: u64 },
+    /// Replaces the newest values, which are this many fields, with a record of them. There is
+    /// at least one. `variant` is the position of its variant in the custom type.
+    CreateRecord { variant: usize, fields: u32 },
+    /// Replaces the newest value, a record, with a Bool: whether it is of the variant with this
+    /// index.
+    RecordIsVariant { variant: usize },
+    /// Replaces the newest value, a record, with its field at this index.
+    RecordGet { index: u64 },
     /// Prints the newest value, and leaves it where it is.
     Echo,
     /// Traps.
@@ -258,6 +266,21 @@ impl Display for WatFunction {
                 }
                 Pending::Op(WatOp::TupleGet { index }) => {
                     let tag = tag(WasmValueType::Tuple);
+                    writeln!(f, "(call $rt.get_field (i32.const {tag}) (i32.const {index}))")?;
+                }
+                Pending::Op(WatOp::CreateRecord { variant, fields }) => {
+                    let tag = tag(WasmValueType::Record);
+                    // Nothing prints the name of the variant yet, so it is 0.
+                    writeln!(
+                        f,
+                        "(call $rt.create_composite (i32.const {tag}) (i32.const {variant}) (i32.const {fields}) (i32.const 0))"
+                    )?;
+                }
+                Pending::Op(WatOp::RecordIsVariant { variant }) => {
+                    writeln!(f, "(call $rt.is_variant (i32.const {variant}))")?;
+                }
+                Pending::Op(WatOp::RecordGet { index }) => {
+                    let tag = tag(WasmValueType::Record);
                     writeln!(f, "(call $rt.get_field (i32.const {tag}) (i32.const {index}))")?;
                 }
                 Pending::Op(WatOp::Echo) => writeln!(f, "(call $rt.echo)")?,

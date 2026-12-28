@@ -1078,6 +1078,38 @@ fn check(list, next) {{
     );
 }
 
+/// The type has one variant, so no pattern checks it. A field is read from a variable and from
+/// another field.
+#[test]
+fn guards_with_fields() {
+    assert_run!(
+        r#"
+pub type Point {
+  Point(x: Int, y: Int)
+}
+
+pub type Line {
+  Line(from: Point, to: Point)
+}
+
+pub fn main() {
+  echo f(Line(Point(1, 2), Point(1, 3)))
+  echo f(Line(Point(1, 2), Point(4, 2)))
+  echo f(Line(Point(1, 2), Point(3, 4)))
+}
+
+fn f(line: Line) {
+  case line {
+    l if l.from.x == l.to.x -> "vertical"
+    Line(from:, to:) if from.y == to.y -> "horizontal"
+    _ -> "other"
+  }
+}
+"#,
+        "\"vertical\"\n\"horizontal\"\n\"other\"\n"
+    );
+}
+
 /// Each step frees the tuple and the list of the step before. The run that keeps freed objects
 /// grows to 128 MiB, half of the limit, so a step can't make much more.
 #[test]
