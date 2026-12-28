@@ -175,6 +175,89 @@ pub fn main() {
     );
 }
 
+/// The operands print, so the output shows their order.
+#[test]
+fn operands_run_in_order() {
+    assert_run!(
+        "
+pub fn main() {
+  echo { echo 1 } - { echo 2 }
+  echo { echo 1 } * { echo 2 } - { { echo 3 } + { echo 4 } }
+}
+",
+        "1\n2\n-1\n1\n2\n3\n4\n-5\n"
+    );
+}
+
+#[test]
+fn variables() {
+    assert_run!(
+        "
+pub fn main() {
+  let x = 5
+  let y = x + 1
+  let x = x * y
+  echo x
+  echo y
+  let _ = echo 7
+  let z as w = y
+  echo z + w
+}
+",
+        "30\n6\n7\n12\n"
+    );
+}
+
+#[test]
+fn main_ending_with_let() {
+    assert_run!(
+        "
+pub fn main() {
+  let x = echo 1
+  let y = echo x + 1
+}
+",
+        "1\n2\n"
+    );
+}
+
+/// The third `echo` has a block with variables between two operands. If they weren't released at
+/// the end of the block, the operator after it would use one of them.
+#[test]
+fn blocks() {
+    assert_run!(
+        "
+pub fn main() {
+  let x = 5
+  let y = {
+    let x = x + 1
+    let z = x * 2
+    z - 1
+  }
+  echo x
+  echo y
+  echo 100 - { let a = 1 let b = 2 a + b } - x
+  echo { let a = 3 }
+  { let a = 4 a }
+  echo x
+}
+",
+        "5\n11\n92\n3\n5\n"
+    );
+}
+
+#[test]
+fn pipeline_with_echo() {
+    assert_run!(
+        "
+pub fn main() {
+  1 |> echo |> echo
+}
+",
+        "1\n1\n"
+    );
+}
+
 #[test]
 #[should_panic(expected = "live blocks after main")]
 fn finds_a_leak() {

@@ -1,12 +1,11 @@
 //! Tests of lowering `WasmOp` to `WatOp`. Most of them only look at the code. Whether it
-//! works is tested by running it, in `run.rs`, or here when the tree is made by hand.
+//! works is tested by running it, in `run.rs`, or here when the tree is made by hand or
+//! the test needs more than the output.
 
 use crate::webassembly::{
     lower::lower_function,
-    tests::{
-        Run, compile_wat, objects::int, program_stack::ProgramStack, run_code, wat_op::exported,
-    },
-    wasm_op::{ABinOpKind, WasmName, WasmOp},
+    tests::{compile_wat, objects::int, program_stack::ProgramStack, wat_op::exported},
+    wasm_op::{ABinOpKind, WasmLocal, WasmName, WasmOp},
     wasm_value::WasmValueType,
     wat_op::WatFunction,
 };
@@ -31,12 +30,31 @@ fn bin_op(kind: ABinOpKind, left: WasmOp, right: WasmOp) -> WasmOp {
     WasmOp::ABinOp { kind, left: Box::new(left), right: Box::new(right) }
 }
 
+fn variable(name: &str, shadowed: usize) -> WasmLocal {
+    WasmLocal::Variable { name: name.into(), shadowed }
+}
+
+fn set(local: WasmLocal, value: WasmOp) -> WasmOp {
+    WasmOp::LocalSet { local, value: Box::new(value) }
+}
+
+fn block(ops: Vec<WasmOp>) -> WasmOp {
+    WasmOp::Block { id: 2, ops }
+}
+
 /// The tree of `0 - (1 - (2 - ... last))`. All numbers are on the stack before the first
 /// subtraction. For an even `last` the result is `last / 2`.
 fn nested_subtractions(last: i64) -> WasmOp {
     (0..last).rev().fold(WasmOp::AInt(last), |right, number| {
         bin_op(ABinOpKind::SubInt, WasmOp::AInt(number), right)
     })
+}
+
+/// The program stack with the function `run` of a Gleam module, which a test can call with
+/// objects that it builds itself.
+fn stacks_with_run(src: &str) -> [ProgramStack; 2] {
+    let export = r#"(export "run" (func $fn_my/mod.run))"#;
+    ProgramStack::both_with_exports(&format!("{}{export}", compile_wat(src)))
 }
 
 #[test]
@@ -117,20 +135,6 @@ fn concatenation() {
     let _ = compile_wat(r#"pub fn main() { "a" <> "b" }"#);
 }
 
-/// The operands are `echo 1` to `echo 4`. In source they would need blocks around them, which
-/// can't be lowered yet, because `echo 1 - echo 2` means `echo { 1 - echo 2 }`.
-#[test]
-fn left_operand_runs_first() {
-    let echo_int = |number| echo(WasmOp::AInt(number));
-    let function = lower_main(echo(bin_op(
-        ABinOpKind::SubInt,
-        bin_op(ABinOpKind::MultInt, echo_int(1), echo_int(2)),
-        bin_op(ABinOpKind::AddInt, echo_int(3), echo_int(4)),
-    )));
-    let run = run_code(&function.to_string());
-    assert_eq!(run, Run { output: "1\n2\n3\n4\n-5\n".into(), trap: None });
-}
-
 #[test]
 fn deeply_nested_left_operands() {
     let mut op = WasmOp::AInt(0);
@@ -167,4 +171,59 @@ fn space_is_the_greatest_height() {
         assert_eq!(stack.values(), [int(last / 2 - 1)]);
         stack.check_freed(&[], 0);
     }
+}
+
+/// This copies arguments and variables, drops the copy of `b`, and ends a block that has two
+/// variables. The start index is 1, because of the value below the arguments.
+#[test]
+fn variables_with_objects() {
+    let source = "
+pub fn run(a: String, b: String) {
+  let c = a
+  b
+  let d = {
+    let e = b
+    let c = c
+    e
+  }
+  c
+}
+";
+    for mut stack in stacks_with_run(source) {
+        let [a, b] = ["a", "b"].map(|text| stack.objects.string(text));
+        stack.push(&[int(9), a, b]);
+        stack.call::<(), ()>("run", ()).expect("the function returns");
+        assert_eq!(stack.values(), [int(9), a]);
+        assert_eq!(stack.objects.count(a), 1);
+        stack.check_freed(&[b], 1);
+    }
+}
+
+#[test]
+#[should_panic(expected = "my/mod.main reads $l_a where it isn't set")]
+fn variable_read_after_its_block() {
+    let a = variable("a", 0);
+    let inner = block(vec![set(a.clone(), WasmOp::AInt(1)), WasmOp::ANil]);
+    let _ = lower_main(block(vec![inner, WasmOp::LocalGet(a)]));
+}
+
+/// Only a `LocalSet` that is directly in a block defines its variable.
+#[test]
+#[should_panic(expected = "my/mod.main reads $l_a where it isn't set")]
+fn variable_read_after_the_expression_that_sets_it() {
+    let a = variable("a", 0);
+    let expression = echo(set(a.clone(), WasmOp::AInt(1)));
+    let _ = lower_main(block(vec![expression, WasmOp::LocalGet(a)]));
+}
+
+/// All variables are on the stack before the innermost value.
+#[test]
+fn deeply_nested_blocks() {
+    let op = (0..10_000).fold(WasmOp::AInt(1), |inner, shadowed| {
+        block(vec![set(variable("a", shadowed), WasmOp::AInt(1)), inner])
+    });
+    let function = lower_main(op);
+    // Each block has a push and a release.
+    assert_eq!(function.body.len(), 20_001);
+    assert_eq!(function.space, 10_001);
 }

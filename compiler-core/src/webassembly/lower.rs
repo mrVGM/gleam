@@ -3,10 +3,12 @@
 //!
 //! The code of every op leaves exactly one more value on the program stack.
 
+use std::collections::HashMap;
+
 use itertools::Itertools;
 
 use crate::webassembly::{
-    wasm_op::{ABinOpKind, WasmName, WasmOp},
+    wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp},
     wat_op::{WatConstant, WatFunction, WatOp},
 };
 
@@ -25,7 +27,7 @@ pub fn lower_function(op: &WasmOp) -> WatFunction {
             let WasmOp::Block { id: _, ops } = body.as_ref() else {
                 unreachable!("the body of a function is a block")
             };
-            FunctionLowering::new(name, arguments.len() as u32).lower(ops)
+            FunctionLowering::new(name, arguments).lower(ops)
         }
         WasmOp::Constant { name, .. } => not_implemented("constants", name),
         _ => unreachable!("a module has only constants and functions"),
@@ -42,17 +44,31 @@ enum Step<'a> {
     Echo,
     /// Adds the code that replaces the two newest values with the result of the operator.
     BinOp(ABinOpKind),
+    /// Makes the newest value a variable. It stays in its slot, so this adds no code.
+    SetVariable(&'a WasmLocal),
+    /// Adds the code that releases the variables of a block, and leaves only its result.
+    EndBlock {
+        /// The slot where the first value of the block is, and where its result belongs.
+        offset: u32,
+        /// The index in `variables` where those of the block start.
+        first_variable: usize,
+    },
 }
 
 /// The state while a function is lowered.
 struct FunctionLowering<'a> {
     name: &'a WasmName,
-    /// How many arguments the function has, including the unnamed ones.
-    arguments: u32,
+    /// All of them, including the unnamed ones. The slot of each is its position.
+    arguments: &'a [WasmFunctionArg],
     /// How many slots there are above the start index, at this point of the code.
     height: u32,
     /// The greatest height so far.
     max_height: u32,
+    /// The variables that can be read at this point, from the oldest to the newest.
+    variables: Vec<&'a WasmLocal>,
+    /// The slot of each of these variables. Every variable of a function has a name of its
+    /// own, so shadowing needs nothing special.
+    slots: HashMap<&'a WasmLocal, u32>,
     code: Vec<WatOp>,
     /// Everything that is still to be done, and the next step is the last. Recursion
     /// could overflow the stack when ops are nested deeply. Instead, an op adds a step for
@@ -61,12 +77,15 @@ struct FunctionLowering<'a> {
 }
 
 impl<'a> FunctionLowering<'a> {
-    fn new(name: &'a WasmName, arguments: u32) -> Self {
+    fn new(name: &'a WasmName, arguments: &'a [WasmFunctionArg]) -> Self {
+        let height = arguments.len() as u32;
         Self {
             name,
             arguments,
-            height: arguments,
-            max_height: arguments,
+            height,
+            max_height: height,
+            variables: vec![],
+            slots: HashMap::new(),
             code: vec![],
             steps: vec![],
         }
@@ -90,6 +109,22 @@ impl<'a> FunctionLowering<'a> {
                     self.code.push(WatOp::BinOp(kind));
                     self.height -= 1;
                 }
+                Step::SetVariable(local) => {
+                    let existing = self.slots.insert(local, self.height - 1);
+                    assert_eq!(existing, None, "{} sets {local} twice", self.name);
+                    self.variables.push(local);
+                }
+                Step::EndBlock { offset, first_variable } => {
+                    if self.height > offset + 1 {
+                        self.code.push(WatOp::ReleaseBelow { offset, count: 1 });
+                        self.height = offset + 1;
+                    }
+                    // Other values will use the slots, so reading these variables later must
+                    // stop the compiler.
+                    for local in self.variables.drain(first_variable..) {
+                        let _ = self.slots.remove(local);
+                    }
+                }
             }
         }
 
@@ -97,23 +132,29 @@ impl<'a> FunctionLowering<'a> {
         if self.height > 1 {
             self.code.push(WatOp::ReleaseBelow { offset: 0, count: 1 });
         }
+        let arguments = self.arguments.len() as u32;
         WatFunction {
             name: self.name.clone(),
-            arguments: self.arguments,
-            space: self.max_height - self.arguments,
+            arguments,
+            space: self.max_height - arguments,
             body: self.code,
         }
     }
 
     /// Adds the steps for the ops of a block, which results in the value of the last one.
-    /// The values of the others are dropped.
+    /// The values of the others are dropped, except for those that become variables.
     fn add_block_steps(&mut self, ops: &'a [WasmOp]) {
         // In reverse, so this starts with the last op.
         let mut ops = ops.iter().rev();
         self.steps.extend(ops.next().map(Step::Lower));
         for op in ops {
-            self.steps.push(Step::Drop);
-            self.steps.push(Step::Lower(op));
+            if let WasmOp::LocalSet { local, value } = op {
+                self.steps.push(Step::SetVariable(local));
+                self.steps.push(Step::Lower(value));
+            } else {
+                self.steps.push(Step::Drop);
+                self.steps.push(Step::Lower(op));
+            }
         }
     }
 
@@ -157,8 +198,20 @@ impl<'a> FunctionLowering<'a> {
                 ABinOpKind::Concatenate => "strings",
             },
 
-            WasmOp::LocalSet { .. } | WasmOp::LocalGet(_) => "variables",
-            WasmOp::Block { .. } => "blocks",
+            WasmOp::LocalGet(local) => {
+                self.code.push(WatOp::PushCopy { offset: self.slot(local) });
+                return self.raise_height();
+            }
+            // Only the last op of a block gets here, because `add_block_steps` handles the
+            // others. Nothing can read the variable after it, so only the value matters.
+            WasmOp::LocalSet { local: _, value } => return self.steps.push(Step::Lower(value)),
+            WasmOp::Block { id: _, ops } => {
+                self.steps.push(Step::EndBlock {
+                    offset: self.height,
+                    first_variable: self.variables.len(),
+                });
+                return self.add_block_steps(ops);
+            }
             WasmOp::AIf { .. } => "conditions",
             WasmOp::Call { .. } => "calls",
             WasmOp::APanic { .. } | WasmOp::Trap => "panics",
@@ -191,6 +244,26 @@ impl<'a> FunctionLowering<'a> {
 
     fn push(&mut self, constant: WatConstant) {
         self.code.push(WatOp::Push(constant));
+        self.raise_height();
+    }
+
+    /// The slot of an argument or a variable, counted from the start index.
+    ///
+    /// Panics when it can't be read at this point, which is a mistake in the compiler.
+    fn slot(&self, local: &WasmLocal) -> u32 {
+        let slot = match local {
+            WasmLocal::Argument(name) => self
+                .arguments
+                .iter()
+                .position(|argument| argument.name == *name)
+                .map(|index| index as u32),
+            WasmLocal::Variable { .. } => self.slots.get(local).copied(),
+        };
+        slot.unwrap_or_else(|| panic!("{} reads {local} where it isn't set", self.name))
+    }
+
+    /// For code that leaves one more value on the program stack.
+    fn raise_height(&mut self) {
         self.height += 1;
         self.max_height = self.max_height.max(self.height);
     }
