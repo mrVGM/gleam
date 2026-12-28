@@ -19,11 +19,12 @@ The design and the content of each stage are in `wat_implementations.md`.
 What works:
 
 - Tests compile a Gleam module to real WAT and run its `main` in wasmtime.
-  `assert_run!` checks what it prints, that it releases everything, and that it never uses
-  a freed object. `gleam build` still writes the pseudo code.
+  `assert_run!` checks what it prints, that it releases everything, that it never uses a
+  freed object, and that the heap is intact. `gleam build` still writes the pseudo code.
 - So far, `main` can only have `echo`, the literals of Int, Bool and Nil, the operators on
-  Int, `==`, `!=`, `-x` and `!x`. For everything else `lower.rs` panics with the name of
-  the missing feature, also in functions that nothing calls.
+  Int, `==`, `!=`, `&&`, `||`, `-x`, `!x`, `let`, blocks, and `case` on Int, Bool and
+  Nil, also with guards. For everything else `lower.rs` panics with the name of the missing
+  feature, also in functions that nothing calls and branches that never run.
 - In `runtime.wat`:
   - the allocator: `$rt.alloc` and `$rt.free`
   - growable stacks of values: `$rt.stack_create` and the other `$rt.stack_` functions
@@ -52,9 +53,9 @@ Decisions that are not in the design:
   with the square of the depth.
 - `lower.rs` doesn't use recursion. It has a stack of steps: an op adds one for each of its
   operands, and one that finishes it.
-- `assert_run!` doesn't notice when a function reserves too little space, because values
-  then overwrite the heap after the stack. Everything that changes the height of the stack
-  needs a test like `space_is_the_greatest_height` in `tests/lower.rs`.
+- `assert_run!` notices when `main` reserves too little space, but not always for the
+  functions that it calls. These need a test like `space_is_the_greatest_height` in
+  `tests/lower.rs`.
 
 Not decided yet:
 

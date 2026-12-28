@@ -350,7 +350,8 @@ the compiler stops with a clear message instead of writing broken WAT.
 - **Heap and space:** `assert_run!` also checks the whole heap after `main`. Before `main`
   it sets the capacity of the program stack to 0, so `main` gets exactly the space that it
   reserves, and one value too many overwrites the next block of the heap. Other functions
-  can get more than they reserve, because the stack at least doubles when it grows.
+  can get more than they reserve, because the stack at least doubles when it grows. And if
+  `main` reserves nothing at all, the stack keeps its first 16 slots.
 - **Endless loops:** the tests stop a module after 30 seconds, with the epoch interruption
   of wasmtime. Its fuel would make the tests much slower.
 - **Double frees:** in tests, freed objects get a marker as their count and their memory
