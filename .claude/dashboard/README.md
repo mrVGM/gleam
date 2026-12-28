@@ -1,7 +1,7 @@
 # Wasm loop dashboard
 
-A read-only board showing the passes of the `wasm-loop` skill, what the agents
-are doing and whether one is waiting for you. Prompts are answered in the
+A read-only board showing the passes of the `wasm-loop` and `wat-loop` skills,
+what the agents are doing and whether one is waiting for you. Prompts are answered in the
 terminal, never here.
 
 Open http://localhost:3000. The server starts with each Claude Code session.
@@ -11,7 +11,8 @@ Open http://localhost:3000. The server starts with each Claude Code session.
     bun .claude/dashboard/card.ts          # list the commands that move cards
     bun test ./.claude/dashboard
 
-- `card.ts` is run by the loop and writes the cards.
+- `card.ts` is run by the loops and writes the cards. The steps of each loop are named
+  in `state.ts`.
 - `hook.ts` is run by the hooks in `.claude/settings.json` and records activity.
 - `state.ts` combines both, and `server.ts` serves the result.
 

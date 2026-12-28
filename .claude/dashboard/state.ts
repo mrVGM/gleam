@@ -15,8 +15,18 @@ export type AgentEvent = {
 
 export type Commit = { sha: string; subject: string };
 
+/** The steps of a pass, for each loop skill. */
+export const STEPS = {
+  wasm: ["Pick a sample", "Simplify it", "Implement", "Check the output", "Save the result"],
+  wat: ["Write the task", "Check the task", "Implement", "Verify", "Record"],
+};
+
+export type Loop = keyof typeof STEPS;
+
 export type Card = {
   feature: string;
+  /** Cards without one are from the wasm loop. */
+  loop?: Loop;
   lesson?: string;
   status: "in_progress" | "done";
   step: number;
@@ -144,7 +154,7 @@ export function buildState(events: AgentEvent[], board: Board, now: number) {
       stale: now - lastSeen >= STALE_AFTER,
     })),
     planned: board.planned,
-    inProgress,
+    inProgress: inProgress.map((card) => ({ ...card, steps: STEPS[card.loop ?? "wasm"] })),
     done: board.cards
       .filter((card) => card.status === "done")
       .sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0)),

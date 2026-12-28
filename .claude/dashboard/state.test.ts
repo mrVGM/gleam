@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type AgentEvent, buildState, STALE_AFTER } from "./state";
+import { type AgentEvent, buildState, STALE_AFTER, STEPS } from "./state";
 import { parseEvents } from "./store";
 
 const NOW = 1_000_000_000;
@@ -50,6 +50,14 @@ test("silent agents are stale, but keep their prompt", () => {
 test("a question from the loop needs the user", () => {
   const card = { feature: "let", status: "in_progress" as const, step: 3, startedAt: 1, startSha: "x", ask: { text: "Which layout?", since: 2 } };
   expect(buildState([], { planned: [], cards: [card] }, NOW).needsYou).toEqual([{ who: "let", text: "Which layout?", since: 2 }]);
+});
+
+test("a card has the steps of its own loop", () => {
+  const card = { feature: "let", status: "in_progress" as const, step: 1, startedAt: 1, startSha: "x" };
+  const steps = (more: object) => buildState([], { planned: [], cards: [{ ...card, ...more }] }, NOW).inProgress[0].steps;
+  expect(steps({})).toEqual(STEPS.wasm);
+  expect(steps({ loop: "wasm" })).toEqual(STEPS.wasm);
+  expect(steps({ loop: "wat" })).toEqual(STEPS.wat);
 });
 
 test("malformed event lines are skipped", () => {

@@ -1,12 +1,13 @@
-// Moves cards on the dashboard. Used by the wasm-loop skill.
-import type { Card, Commit } from "./state";
+// Moves cards on the dashboard. Used by the wasm-loop and wat-loop skills.
+import { type Card, type Commit, type Loop, STEPS } from "./state";
 import { readBoard, writeBoard } from "./store";
 
 const USAGE = `Usage: bun .claude/dashboard/card.ts <command>
   list                                show the board
-  plan <lesson>...                    add lessons to Planned
-  unplan <lesson>...                  remove lessons covered by another pass
-  start <feature> [--lesson <lesson>] start a pass
+  plan <item>...                      add lessons or tasks to Planned
+  unplan <item>...                    remove items covered by another pass
+  start <feature> [--lesson <lesson>] start a pass of the wasm loop
+  start <task> --loop wat             start a pass of the wat loop
   step <1-5>                          set the loop step of the current pass
   ask <question>                      show that the pass is waiting for the user
   done                                finish the current pass
@@ -57,14 +58,21 @@ switch (command) {
     board.planned = board.planned.filter((lesson) => !args.includes(lesson));
     break;
   case "start": {
-    const flag = args.indexOf("--lesson");
-    const lesson = flag >= 0 ? args[flag + 1] : undefined;
+    const flag = args.findIndex((arg) => arg.startsWith("--"));
     const feature = (flag >= 0 ? args.slice(0, flag) : args).join(" ");
-    if (!feature || (flag >= 0 && !lesson)) fail(USAGE);
+    const [option, value, ...rest] = flag >= 0 ? args.slice(flag) : [];
+    if (!feature || rest.length > 0) fail(USAGE);
+    let loop: Loop = "wasm";
+    let lesson: string | undefined;
+    if (option === "--lesson" && value) lesson = value;
+    else if (option === "--loop" && value && Object.hasOwn(STEPS, value)) loop = value as Loop;
+    else if (option) fail(USAGE);
     if (active) fail(`"${active.feature}" is still in progress. Run \`done\` or \`drop\` first.`);
-    board.planned = board.planned.filter((other) => other !== lesson);
+    const planned = loop === "wat" ? feature : lesson;
+    board.planned = board.planned.filter((other) => other !== planned);
     board.cards.push({
       feature,
+      loop,
       lesson,
       status: "in_progress",
       step: 1,
@@ -91,7 +99,8 @@ switch (command) {
   case "drop": {
     const card = current();
     board.cards = board.cards.filter((other) => other !== card);
-    if (card.lesson) board.planned.unshift(card.lesson);
+    const planned = card.loop === "wat" ? card.feature : card.lesson;
+    if (planned) board.planned.unshift(planned);
     break;
   }
   default:

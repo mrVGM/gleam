@@ -55,7 +55,6 @@
   <section class="column"><h2>Done <span class="count" id="done-count"></span></h2><ul class="cards" id="done"></ul></section>
 </main>
 <script>
-  const STEPS = ["Pick a sample", "Simplify it", "Implement", "Check the output", "Save the result"];
   const $ = (id) => document.getElementById(id);
 
   // All text goes through textContent, never through HTML.
@@ -77,12 +76,12 @@
   }
 
   function progressCard(card) {
-    const steps = el("div", "steps", ...STEPS.map((_, i) => el("span", i < card.step ? "reached" : "")));
+    const steps = el("div", "steps", ...card.steps.map((_, i) => el("span", i < card.step ? "reached" : "")));
     return el("li", card.ask ? "card waiting" : "card",
       el("h3", "", card.feature),
       card.lesson ? el("p", "muted", `Lesson: ${card.lesson}`) : null,
       steps,
-      el("p", "", `Step ${card.step} of 5: ${STEPS[card.step - 1]}`),
+      el("p", "", `Step ${card.step} of ${card.steps.length}: ${card.steps[card.step - 1]}`),
       el("p", "muted", `Started ${time(card.startedAt)}`));
   }
 
