@@ -18,9 +18,13 @@ The design and the content of each stage are in `wat_implementations.md`.
 
 What works:
 
-- Tests can run a WAT module in wasmtime: `run_wat` returns what it printed and the trap
-  that stopped it, if any. `assert_run!` checks the output of a module that must not trap.
-- In `runtime.wat`, which no program uses yet:
+- Tests compile a Gleam module to real WAT and run its `main` in wasmtime.
+  `assert_run!` checks what it prints, that it releases everything, and that it never uses
+  a freed object. `gleam build` still writes the pseudo code.
+- So far, `main` can only have `echo`s of Int, Bool and Nil literals. For everything else
+  `lower.rs` panics with the name of the missing feature, also in functions that nothing
+  calls.
+- In `runtime.wat`:
   - the allocator: `$rt.alloc` and `$rt.free`
   - growable stacks of values: `$rt.stack_create` and the other `$rt.stack_` functions
   - the tags of values, and the layouts of all objects
@@ -28,10 +32,12 @@ What works:
   - reference counting for all objects: `$rt.retain` and `$rt.release`
   - the helpers that compiled code uses for the program stack, such as `$rt.push` and
     `$rt.release_below`
+  - printing Nil, Bool and Int: `$rt.echo`. The line with the source location, colours and
+    the message of `echo ... as` are missing.
 
   Their tests drive them from Rust and check the whole heap (`tests/heap.rs`).
-- `WatOp`, the tree of real instructions, and its printer in `wat_op.rs`. Only tests make
-  such trees so far, and run them.
+- `WatOp`, the tree of real instructions, and its printer in `wat_op.rs`. `lower.rs` makes
+  it from `WasmOp`, and `link_program` in `link.rs` adds the runtime to one module.
 
 Decisions that are not in the design:
 
@@ -43,6 +49,13 @@ Decisions that are not in the design:
 - The printer of `WatOp` writes to the formatter instead of making a `Document`, because
   lines never have to be broken. Indentation stops at 40 spaces, or the text would grow
   with the square of the depth.
+- `lower.rs` doesn't use recursion. It has a stack of steps: an op adds one for each of its
+  operands, and one that finishes it.
+
+Not decided yet:
+
+- `$rt.echo` calls `gleam.print` several times for one `echo`. In stage 6 each call would
+  be a write to stderr, unless the host or the runtime collects the text first.
 
 ## Implemented
 
