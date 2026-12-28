@@ -118,6 +118,18 @@ impl Objects {
         (self.slot(address + 8), (tag(WasmValueType::List), next.into()))
     }
 
+    /// The variant index, the address of the name, and the fields of a tuple or a record that the
+    /// runtime created. It must have a count of 1. From now on, it is one of the objects that
+    /// must exist.
+    pub fn add_created_composite(&mut self, object: Value) -> (u32, u32, Vec<Value>) {
+        assert!([WasmValueType::Tuple, WasmValueType::Record].map(tag).contains(&object.0));
+        let address = object.1 as u32;
+        let [variant, count, name] = [4, 8, 12].map(|offset| self.heap.word(address + offset));
+        self.add_created(object, 16 + count * 16);
+        let fields = (0..count).map(|index| self.slot(address + 16 + index * 16)).collect();
+        (variant, name, fields)
+    }
+
     /// Adds an object of this size to those that must exist.
     fn add_created(&mut self, object: Value, size: u32) {
         assert_eq!(self.count(object), 1);

@@ -1179,8 +1179,9 @@
 ;; Lists, tuples and records
 ;; ---------------------------------------------------------------------------------------
 ;;
-;; These helpers create the objects for lists, and read parts of them. They take their operands
-;; off the program stack and push one result.
+;; These helpers create the objects of these types, and read parts of them. They take their
+;; operands off the program stack and push one result. Tuples and records are the same kind of
+;; object, a composite, so they share the helpers.
 ;;
 ;; Creating moves the values into the new object, so no count changes. The object has a count
 ;; of 1, for its slot on the stack.
@@ -1190,7 +1191,8 @@
 ;; Otherwise it can be the last reference, and the object is freed with all its other parts.
 ;;
 ;; Like $rt.push, they don't check that there is room for the result. It fits, because each
-;; one takes at least one value.
+;; one takes at least one value. Only creating a composite without fields, such as #(), takes
+;; none. As for a call without arguments, the function has to reserve the slot for it.
 ;;
 ;; The compiler only reads a part after checking that it exists. So everything else is a bug
 ;; in the compiler, and traps.
@@ -1256,6 +1258,60 @@
     (global.get $rt.tag_list)
     ;; The address of the next cell has only 4 bytes.
     (i64.load32_u offset=4 (local.get $list))))
+
+;; Creates a tuple or a record from the newest $count values, its fields. The last field is the
+;; newest value. $name is the address of the variant's name, or 0. For a tuple, $variant and
+;; $name are 0.
+(func $rt.create_composite
+  (param $tag i32) (param $variant i32) (param $count i32) (param $name i32)
+  (local $length i32)
+  (local $object i32)
+  (local.set $length (i32.load offset=4 (global.get $rt.program_stack)))
+  (if (i32.gt_u (local.get $count) (local.get $length))
+    (then (unreachable)))
+  ;; The size can't wrap. A stack has at most 0x7ffffff items, so $count isn't greater either,
+  ;; and the size is at most 0x80000000. $rt.alloc traps on that.
+  (local.set $object
+    (call $rt.alloc
+      (i32.add
+        (i32.shl (local.get $count) (i32.const 4))
+        (i32.const 16))))
+  (i32.store (local.get $object) (i32.const 1))
+  (i32.store offset=4 (local.get $object) (local.get $variant))
+  (i32.store offset=8 (local.get $object) (local.get $count))
+  (i32.store offset=12 (local.get $object) (local.get $name))
+  ;; Slots are the same on the stack and in the object, and the fields are already in order. So
+  ;; they are all moved at once, and then taken off the stack.
+  (local.set $length (i32.sub (local.get $length) (local.get $count)))
+  (memory.copy
+    (i32.add (local.get $object) (i32.const 16))
+    (i32.add
+      (i32.load (global.get $rt.program_stack))
+      (i32.shl (local.get $length) (i32.const 4)))
+    (i32.shl (local.get $count) (i32.const 4)))
+  (i32.store offset=4 (global.get $rt.program_stack) (local.get $length))
+  (call $rt.push (local.get $tag) (i64.extend_i32_u (local.get $object))))
+
+;; Replaces the newest value, a tuple or a record as $tag says, with one of its fields. Traps
+;; when it doesn't have that many fields.
+(func $rt.get_field (param $tag i32) (param $index i32)
+  (local $object i32)
+  (local $slot i32)
+  (local.set $object (call $rt.pop_object (local.get $tag)))
+  (if (i32.ge_u
+        (local.get $index)
+        (i32.load offset=8 (local.get $object)))
+    (then (unreachable)))
+  ;; The slots start at offset 16, which is added when loading.
+  (local.set $slot
+    (i32.add
+      (local.get $object)
+      (i32.shl (local.get $index) (i32.const 4))))
+  (call $rt.replace_with_part
+    (local.get $tag)
+    (local.get $object)
+    (i32.load offset=16 (local.get $slot))
+    (i64.load offset=24 (local.get $slot))))
 
 ;; Removes the newest value, which must have the tag $expected, and returns the address of its
 ;; object, or 0 for the empty list. Any other tag traps. The reference moves to the caller.
