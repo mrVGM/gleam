@@ -4,8 +4,7 @@ use crate::webassembly::tests::{assert_run, assert_wasm};
 // `int.random` is replaced with a function of the module.
 #[test]
 fn tour_case_expressions() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   let x = number()
   echo x
@@ -24,8 +23,9 @@ pub fn main() {
 fn number() -> Int {
   3
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "3\n\"Other\"\n");
 }
 
 // Simplified from https://tour.gleam.run/flow-control/variable-patterns/

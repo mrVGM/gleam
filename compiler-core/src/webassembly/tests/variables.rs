@@ -33,8 +33,7 @@ pub fn main() {
 // https://tour.gleam.run/basics/assignments/
 #[test]
 fn tour_assignments() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   let x = "Original"
   echo x
@@ -50,8 +49,9 @@ pub fn main() {
   // The `y` still refers to the original value
   echo y
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "\"Original\"\n\"Original\"\n\"New\"\n\"Original\"\n");
 }
 
 #[test]
@@ -119,8 +119,7 @@ pub fn main() {
 // https://tour.gleam.run/basics/type-annotations/
 #[test]
 fn tour_type_annotations() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   let _name: String = "Gleam"
 
@@ -128,8 +127,9 @@ pub fn main() {
 
   let _version: Int = 1
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "");
 }
 
 #[test]

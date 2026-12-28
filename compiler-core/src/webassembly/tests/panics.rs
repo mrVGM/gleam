@@ -24,8 +24,7 @@ pub fn todo_without_reason() {
 // `io.println` is replaced with `echo`.
 #[test]
 fn tour_panic() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   print_score(10)
   print_score(100_000)
@@ -39,8 +38,12 @@ pub fn print_score(score: Int) {
     _ -> panic as "Scores should never be negative!"
   }
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    let run = run_gleam(src);
+    let output = "\"Still working on it\"\n\"High score!\"\n".into();
+    let trap = Some(Trap::UnreachableCodeReached);
+    assert_eq!(run, Run { output, trap });
 }
 
 #[test]
