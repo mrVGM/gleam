@@ -95,6 +95,9 @@ the values that point to the object, so the object doesn't repeat it.
 Strings store their length because `"a\u{0000}b"` is a valid Gleam string, which a
 terminator would cut short, and because `<>`, `==` and printing all need the length.
 
+The unused low bits in the last byte of a BitArray are always 0, so that comparing the bytes
+is enough.
+
 Tuples and records share the Composite layout, so they also share the code for creating,
 reading, comparing and freeing them. They keep separate tags, which tell `echo` how to
 print them. A tuple has no variant name, so its pointer is 0, and its variant index is 0.
@@ -247,8 +250,15 @@ operand, as on the other targets. `$rt.div_int` gives 0 for `x / 0`, and must ha
 smallest Int divided by -1, where `i64.div_s` traps. The result wraps to the smallest Int.
 
 `$rt.eq` and `$rt.not_eq` remove both operands, so they release them after comparing. They
-trap for types that can't be compared yet, which in stage 3 are all but Nil, Int and Bool.
-Stage 4 adds the others, starting with String.
+trap for a type that can't be compared yet, which in stage 3 are all but Nil, Int and Bool.
+Stage 4 adds the others. Float is the last one, and also traps inside other values.
+
+Comparing lists, tuples and records uses the work stack of `$rt.release`, which is empty
+whenever a comparison starts. An item is a pair of objects that still have to be compared:
+their tag, and both addresses in the data. It isn't a Gleam value and holds no references.
+The next cell of a list and the last field are compared last, as in `$rt.release`, so long
+lists need little space. The same address always means equal. Different addresses only mean
+different for functions.
 
 A helper can read a fixed object of the module by its address, without a slot or a
 reference, because the module's own reference keeps the object alive. The prefix helpers do
