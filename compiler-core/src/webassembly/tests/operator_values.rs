@@ -195,15 +195,9 @@ fn equality_of_a_freed_string() {
 /// The data of both operands is the same, so a missing check would give a result.
 #[test]
 fn equality_that_is_not_supported() {
-    let same_type = [
-        WasmValueType::Float,
-        WasmValueType::BitArray,
-        WasmValueType::List,
-        WasmValueType::Tuple,
-        WasmValueType::Record,
-        WasmValueType::Function,
-    ]
-    .map(|value_type| [(tag(value_type), 0); 2]);
+    let same_type = [WasmValueType::Float, WasmValueType::BitArray, WasmValueType::Function].map(
+        |value_type| [(tag(value_type), 0); 2],
+    );
     let different_types = [int(0), nil()];
 
     for operands in same_type.into_iter().chain([different_types]) {

@@ -163,6 +163,12 @@ impl Objects {
         self.object(value_type, &[1, 3, values.len() as u32, 0], &slots(values))
     }
 
+    /// A record of the variant with this index.
+    pub fn record(&mut self, variant: u32, fields: &[Value]) -> Value {
+        let words = [1, variant, fields.len() as u32, 0];
+        self.object(WasmValueType::Record, &words, &slots(fields))
+    }
+
     fn object(&mut self, value_type: WasmValueType, words: &[u32], rest: &[u8]) -> Value {
         let mut bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
         bytes.extend(rest);

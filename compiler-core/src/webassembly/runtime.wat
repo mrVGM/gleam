@@ -593,7 +593,9 @@
 ;; The arguments, variables and temporary values of all running functions.
 (global $rt.program_stack (mut i32) (i32.const 0))
 
-;; The objects that $rt.release still has to go through. Empty at any other time.
+;; What $rt.release still has to go through, which are values, or what $rt.equal_values still
+;; has to compare, which are pairs of objects. The two can share a stack, because releasing
+;; never compares and comparing never releases. Empty at any other time.
 (global $rt.work_stack (mut i32) (i32.const 0))
 
 ;; Creates the stacks of the runtime. It must be called once, before anything that uses
@@ -976,11 +978,6 @@
   (call $rt.push_bool (i32.eqz (call $rt.pop_equal))))
 
 ;; Removes the two newest values, and returns 1 if they are equal and 0 otherwise.
-;;
-;; Traps for the types that can't be compared yet, which are all but Nil, Int, Bool and
-;; String. The first three are stored in place, so they are equal when their data is, and
-;; there is nothing to release. Also traps when the tags are different, because the type
-;; checker gives both operands the same type.
 (func $rt.pop_equal (result i32)
   (local $left_tag i32)
   (local $left i64)
@@ -993,33 +990,166 @@
   (call $rt.stack_pop (global.get $rt.program_stack))
   (local.set $left)
   (local.set $left_tag)
+  (local.set $is_equal
+    (call $rt.equal_values
+      (local.get $left_tag)
+      (local.get $left)
+      (local.get $right_tag)
+      (local.get $right)))
+  ;; Only after comparing, because this can free them.
+  (call $rt.release (local.get $left_tag) (local.get $left))
+  (call $rt.release (local.get $right_tag) (local.get $right))
+  (local.get $is_equal))
 
+;; Returns 1 if two values are equal, and 0 otherwise. It changes no reference counts, so
+;; the caller must hold a reference to each value. That keeps everything in them alive.
+;;
+;; Recursion could overflow the wasm stack when values are nested deeply. So the parts that
+;; are still to be compared are on the work stack of $rt.release instead, which is empty
+;; before and after. Only pairs of lists, tuples and records are pushed. All other values
+;; are compared right away.
+;;
+;; A pair is one item of the stack, but not a Gleam value: the tag that both objects have,
+;; and as data the address of the left one in the lower 4 bytes and of the right one in the
+;; upper 4 bytes. It doesn't count as a reference to them.
+;;
+;; The order is the same as for freeing an object, and keeps the stack small for the same
+;; reasons. See "Reference counting".
+(func $rt.equal_values
+  (param $left_tag i32) (param $left i64) (param $right_tag i32) (param $right i64)
+  (result i32)
+  (local $tag i32)
+  (local $pair i64)
+  (if (i32.eqz
+        (call $rt.equal_or_push
+          (local.get $left_tag)
+          (local.get $left)
+          (local.get $right_tag)
+          (local.get $right)))
+    (then (return (i32.const 0))))
+
+  (loop $next
+    ;; Everything was compared, and nothing was different.
+    (if (i32.eqz (i32.load offset=4 (global.get $rt.work_stack)))
+      (then (return (i32.const 1))))
+    (call $rt.stack_pop (global.get $rt.work_stack))
+    (local.set $pair)
+    (local.set $tag)
+    (br_if $next
+      (call $rt.equal_content
+        (local.get $tag)
+        (i32.wrap_i64 (local.get $pair))
+        (i32.wrap_i64 (i64.shr_u (local.get $pair) (i64.const 32))))))
+
+  ;; Remove the pairs that are left, by setting the length to 0. $rt.release would take them
+  ;; for values.
+  (i32.store offset=4 (global.get $rt.work_stack) (i32.const 0))
+  (i32.const 0))
+
+;; Compares two values without looking into lists, tuples and records. Returns 0 if they are
+;; different. Otherwise returns 1: they are equal, or that isn't known yet and the pair is
+;; now on the work stack.
+;;
+;; Traps for the types that can't be compared yet, which are Float, BitArray and Function.
+;; Also traps when the tags are different, because the type checker gives both operands the
+;; same type, and when there is no such tag.
+(func $rt.equal_or_push
+  (param $left_tag i32) (param $left i64) (param $right_tag i32) (param $right i64)
+  (result i32)
   (if (i32.ne (local.get $left_tag) (local.get $right_tag))
     (then (unreachable)))
+  (if (i32.eq (local.get $left_tag) (global.get $rt.tag_float))
+    (then (unreachable)))
+  (if (i32.eq (local.get $left_tag) (global.get $rt.tag_bit_array))
+    (then (unreachable)))
+  (if (i32.gt_u (local.get $left_tag) (global.get $rt.tag_record))
+    (then (unreachable)))
+
+  ;; The same value in place, two empty lists, or the same object. An object is equal to
+  ;; itself, so its content doesn't have to be read.
+  (if (i64.eq (local.get $left) (local.get $right))
+    (then (return (i32.const 1))))
+  ;; From here on, the data is different. For values in place, that decides it.
+  (if (i32.lt_u (local.get $left_tag) (global.get $rt.tag_string))
+    (then (return (i32.const 0))))
   (if (i32.eq (local.get $left_tag) (global.get $rt.tag_string))
     (then
-      (local.set $is_equal
+      (return
         (call $rt.equal_strings
           (i32.wrap_i64 (local.get $left))
-          (i32.wrap_i64 (local.get $right))))
-      ;; Only after comparing, because this can free them.
-      (call $rt.release (local.get $left_tag) (local.get $left))
-      (call $rt.release (local.get $right_tag) (local.get $right))
-      (return (local.get $is_equal))))
-  ;; The types after String have an object too.
-  (if (i32.or
-        (i32.eq (local.get $left_tag) (global.get $rt.tag_float))
-        (i32.gt_u (local.get $left_tag) (global.get $rt.tag_string)))
+          (i32.wrap_i64 (local.get $right))))))
+  ;; Only one of two lists is empty.
+  (if (i32.or (i64.eqz (local.get $left)) (i64.eqz (local.get $right)))
+    (then (return (i32.const 0))))
+  ;; Two objects that hold other values. They can be equal although their addresses are
+  ;; different, even for the same variant without fields, which each module creates itself.
+  (call $rt.stack_push
+    (global.get $rt.work_stack)
+    (local.get $left_tag)
+    (i64.or
+      (local.get $left)
+      (i64.shl (local.get $right) (i64.const 32))))
+  (i32.const 1))
+
+;; Calls $rt.equal_or_push for the parts of two lists, tuples or records, which must have
+;; this tag. Returns 0 as soon as one of them is different, and 1 otherwise.
+(func $rt.equal_content
+  (param $tag i32) (param $left i32) (param $right i32) (result i32)
+  (local $count i32)
+  (local $left_slot i32)
+  (local $right_slot i32)
+  (if (i32.eq (local.get $tag) (global.get $rt.tag_list))
+    (then
+      ;; First the next cells, whose addresses have only 4 bytes, and then the elements.
+      (if (i32.eqz
+            (call $rt.equal_or_push
+              (global.get $rt.tag_list)
+              (i64.load32_u offset=4 (local.get $left))
+              (global.get $rt.tag_list)
+              (i64.load32_u offset=4 (local.get $right))))
+        (then (return (i32.const 0))))
+      (return
+        (call $rt.equal_or_push
+          (i32.load offset=8 (local.get $left))
+          (i64.load offset=16 (local.get $left))
+          (i32.load offset=8 (local.get $right))
+          (i64.load offset=16 (local.get $right))))))
+
+  ;; The variants. All tuples have the same one.
+  (if (i32.ne
+        (i32.load offset=4 (local.get $left))
+        (i32.load offset=4 (local.get $right)))
+    (then (return (i32.const 0))))
+  ;; The same variant always has the same number of fields. Anything else is a bug in the
+  ;; compiler, and would read outside of an object.
+  (local.set $count (i32.load offset=8 (local.get $left)))
+  (if (i32.ne (local.get $count) (i32.load offset=8 (local.get $right)))
     (then (unreachable)))
-  (i64.eq (local.get $left) (local.get $right)))
+
+  ;; The fields, from the last to the first. As in $rt.push_content, the last slot is at
+  ;; object + number * 16, and going back from the first one leads to the object.
+  (local.set $left_slot
+    (i32.add (local.get $left) (i32.shl (local.get $count) (i32.const 4))))
+  (local.set $right_slot
+    (i32.add (local.get $right) (i32.shl (local.get $count) (i32.const 4))))
+  (loop $next
+    (if (i32.eq (local.get $left_slot) (local.get $left))
+      (then (return (i32.const 1))))
+    (if (call $rt.equal_or_push
+          (i32.load (local.get $left_slot))
+          (i64.load offset=8 (local.get $left_slot))
+          (i32.load (local.get $right_slot))
+          (i64.load offset=8 (local.get $right_slot)))
+      (then
+        (local.set $left_slot (i32.sub (local.get $left_slot) (i32.const 16)))
+        (local.set $right_slot (i32.sub (local.get $right_slot) (i32.const 16)))
+        (br $next))))
+  (i32.const 0))
 
 ;; Returns 1 if two String objects have the same text, and 0 otherwise. Equal texts have the
 ;; same bytes, because characters that only look the same are different in Gleam.
 (func $rt.equal_strings (param $left i32) (param $right i32) (result i32)
   (local $length i32)
-  ;; Often it is the same object, and then its text doesn't have to be read.
-  (if (i32.eq (local.get $left) (local.get $right))
-    (then (return (i32.const 1))))
   (local.set $length (i32.load offset=4 (local.get $left)))
   (if (i32.ne (local.get $length) (i32.load offset=4 (local.get $right)))
     (then (return (i32.const 0))))
