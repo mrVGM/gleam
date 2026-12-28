@@ -8,21 +8,25 @@ Status: draft, under discussion. Nothing here is implemented yet.
 still pseudo code (`(@list ...)`, `(@if ...)`). This design is for step 2 of `CLAUDE.md`:
 turn the tree into WAT that wasmtime can compile and run.
 
-`WasmOp` can't be printed as WAT yet: it lacks the types of blocks and locals,
-doesn't mark conversions to `Generic`, and says nothing about memory.
+`WasmOp` can't be printed as WAT yet: it says nothing about memory, or about when values
+are retained and released.
 
 ## Decisions
 
 | Topic | Decision |
 |---|---|
-| Values | Linear memory. Typed, and boxed where generic |
-| Freeing | Reference counting from the start |
+| Values | A type tag and 8 bytes of data, the same for every type. 16 bytes in memory |
+| Memory | Linear memory only, no wasm GC objects |
+| Allocator | TLSF, as in AssemblyScript |
+| Stack | A growable data structure in the runtime, allocated with TLSF |
+| Calls | Functions without wasm parameters. Arguments, variables and results are on one global program stack |
+| Strings | Length in bytes, then UTF-8. Not zero-terminated |
+| Freeing | Reference counting from the start. Each slot with a pointer counts as one reference |
 | Runtime helpers | Handwritten WAT, embedded in the compiler |
 | Stages | `WasmOp`, then a second tree of real instructions, then text |
 | Compiling and running | The `wasmtime` crate, which also provides printing |
-| Signatures of imported functions | **Open**, to discuss before stage 6 |
 
-Proposed by Claude, not confirmed yet:
+Also decided:
 
 - **Printing** is one import, `gleam.print(pointer, length)`, defined through
   wasmtime's `Linker`. It writes to stderr, as `echo` does on the other targets.
@@ -32,63 +36,158 @@ Proposed by Claude, not confirmed yet:
   can only be a dev-dependency, for tests. `compiler-cli` gets it as a normal
   dependency, for `gleam run`.
 
+Decided for now, and may change later:
+
+- **Variants without fields** are one fixed object per module that uses them, created at
+  start, so using `None` doesn't allocate.
+- **Equality** is one runtime function that compares contents, and functions by address.
+
 ## Design
 
-    TypedModule -> WasmOp -> ownership pass -> WatOp -> WAT text -> link.rs
-      expr.rs    (typed)     ownership.rs     lower.rs   wat_op.rs  + runtime.wat
+    TypedModule -> WasmOp -> WatOp -> WAT text -> link.rs
+      expr.rs      lower.rs   wat_op.rs        + runtime.wat
 
 ### Values
 
-| Type | Local, argument, result | Boxed (`Generic`) |
-|---|---|---|
-| Int | `i64` | heap object |
-| Float | `f64` | heap object |
-| Bool, Nil | `i32` | pointer to a fixed object |
-| all others | `i32` pointer | the same pointer |
+Every value has the same shape: a tag that says its type, and 8 bytes of data.
 
-- List elements, tuple and record fields, and captures are always boxed `i32` slots.
-- Functions called through a value take and return only boxed values, so a
-  `fn(Int) -> Int` can be passed where `fn(a) -> a` is expected.
-- A direct `Call` uses the types in the callee's declaration.
-- A new op, `AConvert { value, from, to }`, marks every place a value is boxed or
-  unboxed. A call whose result is converted is not a tail call.
+| Type | Data |
+|---|---|
+| Nil | 0 |
+| Int | the `i64` |
+| Float | the bits of the `f64` |
+| Bool | 0 or 1 |
+| List | pointer to the first cell, or 0 for `[]` |
+| String, BitArray, Tuple, Record, Function | pointer to the object |
+
+- **In memory** a value is a 16-byte slot: the tag at offset 0, 4 unused bytes that are 0,
+  and the data at offset 8, so the data is always aligned.
+- Slots are the same on the program stack and inside heap objects.
+- Generic code needs no conversions, and a call needs no types from the callee, also when
+  it is in another module.
+- Tags are the ids of `WasmValueType::get_value_type_id`, renumbered so that all types
+  stored in place come before those with a pointer. One comparison then tells whether a
+  value is counted.
+- Pointers are 4 bytes, so the upper half of the data is 0 for them.
 
 ### Objects
 
-Aligned to 8 bytes. Header: `i32` count, `u16` type id, `u16` variant index. The type
-ids are those of `WasmValueType::get_value_type_id`.
+Aligned to 8 bytes. Each starts with an `i32` reference count, and the fields before the
+first slot take 8 or 16 bytes, so that slots are aligned too. The type is in the tag of
+the values that point to the object, so the object doesn't repeat it.
 
-| Object | After the header |
+| Object | After the count |
 |---|---|
-| Int, Float | 8-byte value |
-| String | length in bytes, UTF-8 |
+| String | length in bytes, UTF-8 bytes |
 | BitArray | length in bits, bytes |
-| List cell | first, rest. The empty list is one fixed object |
-| Tuple | number of fields, fields |
-| Record | number of fields, pointer to the variant name (for `echo`), fields |
-| Function | table index, number of captures, captures |
+| List cell | pointer to the next cell or 0, first element (a slot) |
+| Composite (Tuple, Record) | variant index, number of fields, pointer to the variant name (for `echo`), fields (slots) |
+| Function | table index, number of captures, 4 unused bytes, captures (slots) |
 
-Fixed objects (`Nil`, `True`, `False`, `[]`) start with a count of 1 held by the
-runtime, so they are never freed and need no special check.
+Strings store their length because `"a\u{0000}b"` is a valid Gleam string, which a
+terminator would cut short, and because `<>`, `==` and printing all need the length.
+
+Tuples and records share the Composite layout, so they also share the code for creating,
+reading, comparing and freeing them. They keep separate tags, which tell `echo` how to
+print them. A tuple has no variant name, so its pointer is 0, and its variant index is 0.
+
+Fixed objects, such as string literals, start with a count of 1 held by the module that
+creates them, so they are never freed and need no special check.
+
+### Allocator
+
+TLSF, handwritten in `runtime.wat`. Allocating and freeing take constant time, and free
+neighbours are merged. It grows the wasm memory when no free block is large enough.
+
+### Stack
+
+A data structure of the runtime, not a Gleam value, so it has no reference count:
+
+- The stack is a small block with a pointer to its items, its length and its capacity.
+  Items are 16-byte slots.
+- `push` on a full stack allocates a block twice as large, copies the items and frees the
+  old block. The address of the stack itself never changes.
+- The operations are create, reserve space, push, pop and destroy.
+
+The program stack is one of these. The runtime also uses stacks instead of recursion to
+free, compare and print nested values, so deep nesting doesn't overflow the wasm stack.
+
+### Program stack and calls
+
+One global stack, the program stack, holds the arguments, captures, variables and temporary
+values of all running functions. Compiled functions have no wasm parameters or results, so
+they all have the type `() -> ()`. Runtime helpers are handwritten and use normal wasm
+parameters and locals.
+
+    start index -> | arguments | captures | variables and temporary values ...
+
+- **Start index.** The only wasm local. A function sets it on entry to the length of the
+  stack minus the number of its arguments and captures.
+- **Expressions** take their operands from the top of the stack and push one value.
+- **Variables** are the slot where their value was pushed. The compiler knows how many
+  values are on the stack at every point, so the offset from the start index is a constant
+  in the code. Reading a variable pushes a copy.
+- **Blocks and branches** leave exactly one value. At the end of a block its variables are
+  released, and the result moves down into their place.
+- **Results.** A function releases all its slots and leaves its result at the start index.
+  For the caller, a call replaces the arguments with one result.
+- **Tail calls** compute the new arguments first, because they may use the old ones:
+  1. push the new arguments
+  2. release everything from the start index up to them
+  3. move them down to the start index
+  4. `return_call`
+- **Calling a function value.** The function is evaluated before its arguments, so it is
+  below them. A helper moves the arguments down over it, pushes copies of its captures,
+  releases the Function object and makes the call. In a tail call, the slots of the caller
+  are released first, as above. Named functions are values without captures.
+- **Indices, not addresses.** The stack moves in memory when it grows, so code never keeps
+  the address of a slot.
+- **Space** is checked once when a function starts, for the most slots it can use, and not
+  on every push. Helpers that push check for themselves.
+
+For example:
+
+```gleam
+fn count(list, total) {
+  case list {
+    [] -> total
+    [_, ..rest] -> count(rest, total + 1)
+  }
+}
+```
+
+The second clause changes the stack like this:
+
+| Step | Stack from the start index |
+|---|---|
+| start | list, total |
+| set `rest`, retained | list, total, rest |
+| push the new arguments, `rest` retained again | list, total, rest, rest, total + 1 |
+| release the old slots, which frees the first cell if nothing else uses it | -, -, -, rest, total + 1 |
+| move the arguments down, then `return_call` | rest, total + 1 |
 
 ### Reference counting
 
-Gleam values can't form cycles, so counting frees everything.
+Gleam values can't form cycles, so counting frees everything. There is one rule: **every
+slot that holds a pointer counts as one reference**, on the program stack or in an object.
+The pointer to the next cell of a list counts too.
 
-- **Functions own their arguments** and must release or pass them on. Nothing is left
-  to release after a tail call, so tail calls keep working.
-- `ownership.rs` walks each function backwards and marks each `LocalGet`:
-  - `Move`: the last use, no change to the count
-  - `Copy`: used again later, so retain
-  - `Borrow`: an op only looks at the value, and the variable is still live after that
-    whole op
-- It adds `Release` where a branch doesn't use a variable that another branch does, and
-  for unused variables, arguments and discarded statement values.
-- A function called through a value loads and retains its captures first, then releases
-  its closure object.
-- Freeing uses a work list stored in the freed objects, so long lists don't overflow the
-  stack.
-- The allocator has a free list per size class and grows memory when they are empty.
+- **Copying** a value retains it: reading a variable, a field, an element or a constant.
+- **Moving** a value doesn't change its count: a result or argument that moves down, or
+  values taken from the stack into a new list, record or closure.
+- **Removing** a value releases it.
+- A new object starts with a count of 1, for the slot it is pushed to.
+- Captures are retained when the Function object is created and released when it is freed,
+  which can be after the function that created it returned.
+- Retain and release do nothing for tags stored in place and for `[]`.
+- Freeing an object pushes the counted values it holds on a separate stack kept for this,
+  and goes on until that is empty. For a list it loops over the cells, so the stack stays
+  small.
+- Panics release nothing, because the program ends there.
+
+The costs, accepted for the first version: every value goes through memory, so arithmetic
+is slower than with wasm locals, and a variable is kept until its block ends or a tail call
+is made, not only until its last use.
 
 ### Modules stay independent
 
@@ -99,7 +198,7 @@ may contain an absolute address or table index:
   once, at start, and kept in a global.
 - **Function values** are passive `elem` segments. At start, a module grows the shared
   table and remembers where its part begins.
-- **Constants** are mutable globals, set at start in the existing order.
+- **Constants** are pairs of mutable globals, for the tag and the data, set at start in the existing order.
 - All of this happens in one `$init_<module>` function. The linker adds the runtime once
   and exports a `main` that calls every init in link order, then the program's `main`.
 
@@ -107,8 +206,9 @@ may contain an absolute address or table index:
 
 In `compiler-core/src/webassembly/`:
 
-- `wasm_op.rs`, `expr.rs`: missing types, `AConvert`, ownership marks
-- `ownership.rs`, `lower.rs`, `wat_op.rs`, `runtime.wat`: new
+- `wasm_op.rs`, `expr.rs`: the small change of stage 2
+- `wasm_value.rs`: renumbered type ids
+- `lower.rs`, `wat_op.rs`, `runtime.wat`: new
 - `link.rs`: runtime, inits, start function
 - `tests/`: `assert_wasm!` keeps its `WasmOp` snapshots, through a new
   `module_to_op_string`. A new `assert_run!` runs a program and checks what it prints.
@@ -116,8 +216,8 @@ In `compiler-core/src/webassembly/`:
 **Outside the directories Claude may edit.** Each needs approval before its stage starts:
 
 - `compiler-core/Cargo.toml`: `wasmtime` dev-dependency (stage 1)
-- `compiler-cli/Cargo.toml`: `wasmtime` dependency (stage 7)
-- `compiler-cli/src/run.rs`: replace the panic for this target (stage 7)
+- `compiler-cli/Cargo.toml`: `wasmtime` dependency (stage 6)
+- `compiler-cli/src/run.rs`: replace the panic for this target (stage 6)
 - `Cargo.lock`, and `deny.toml` if wasmtime's license isn't on its allowed list
 
 `module_to_string` keeps its signature, so `codegen.rs` needs no change for this.
@@ -128,37 +228,22 @@ Each stage is a few small commits, and all tests pass after each commit.
 
 1. **Test setup.** Add wasmtime and `assert_run!`, proven with a handwritten module that
    prints and makes a tail call.
-2. **Complete `WasmOp`.** No WAT yet, only snapshot changes.
-   - result types on blocks, `AIf`, variables and field reads
-   - `AConvert`, using signatures from one lookup function. It covers functions of the
-     same module; imported ones wait for the open decision.
-   - `&&` and `||` become `AIf`
-   - unique names for discarded arguments
-3. **Ownership pass**, with snapshots of the marks and releases.
-4. **First running programs.** `WatOp`, its printer, the allocator, retain and release,
-   and lowering of Int, Bool, Nil, variables, blocks, `AIf`, direct and tail calls,
-   panics, and `echo` of those types.
-5. **The rest of the values**, one commit group each:
+2. **Complete `WasmOp`.** `&&` and `||` become `AIf`. No WAT yet, only snapshot changes.
+3. **First running programs.**
+   - the runtime's allocator and stack, each with tests of its own
+   - `WatOp`, its printer, retain and release
+   - lowering of Int, Bool, Nil, variables, blocks, `AIf`, direct and tail calls, panics,
+     and `echo` of those types
+4. **The rest of the values**, one commit group each:
    - strings and prefixes
    - lists, tuples and records, with structural equality
    - closures, function values and captures
    - constants
    - Float, where printing the shortest exact form is the hardest helper
    - bit array expressions
-6. **Whole programs.** Settle the open decision, then support imports in the lowering,
-   update `link.rs`, and switch `module_to_string` to WAT.
-7. **`gleam run --target wasm`** through wasmtime in `compiler-cli`.
-
-## Open decision, before stage 6
-
-To box arguments correctly, a call must know the declared types of an imported function,
-and the wasm code generator can't see them today. The options are:
-
-- pass it the interfaces the build already has, with a small edit of `codegen.rs` and
-  `package_compiler.rs`
-- give every public function a second version where all values are boxed
-
-Stages 1 to 5 don't depend on it, because the lookup is in one place.
+5. **Whole programs.** Support imports in the lowering, update `link.rs`, and switch
+   `module_to_string` to WAT.
+6. **`gleam run --target wasm`** through wasmtime in `compiler-cli`.
 
 ## Not included
 
@@ -173,12 +258,12 @@ the compiler stops with a clear message instead of writing broken WAT.
 - wasmtime validates every module that `assert_run!` compiles.
 - **Leaks:** the runtime counts live objects and exports the number. `assert_run!` checks
   that it is the same after `main` as after the inits, except for programs that panic.
-- **Double frees:** in tests, freed objects get a marker as their type id, and touching one
-  traps.
+- **Double frees:** in tests, freed objects get a marker as their count and their memory
+  isn't reused. Retaining or releasing one traps.
 - **Stack and memory:** a tail-recursive loop of a million steps that allocates, and
   freeing a list of a million elements.
 - Every tour sample already in `tests/` gets an `assert_run!`, as far as its features are
   included.
-- After stage 7, `gleam run --target wasm` on a sample project with two modules.
+- After stage 6, `gleam run --target wasm` on a sample project with two modules.
 - `PROGRESS.md` is updated with each stage. Its notes on what WAT generation has to do are
   replaced by how it is done.
