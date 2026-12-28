@@ -11,7 +11,7 @@ The design and the content of each stage are in `wat_implementations.md`.
 |---|---|
 | 1. Test setup | done |
 | 2. Complete `WasmOp` | done |
-| 3. First running programs | in progress |
+| 3. First running programs | done |
 | 4. The rest of the values | not started |
 | 5. Whole programs | not started |
 | 6. `gleam run --target wasm` | not started |
@@ -21,10 +21,13 @@ What works:
 - Tests compile a Gleam module to real WAT and run its `main` in wasmtime.
   `assert_run!` checks what it prints, that it releases everything, that it never uses a
   freed object, and that the heap is intact. `gleam build` still writes the pseudo code.
-- So far, `main` can only have `echo`, the literals of Int, Bool and Nil, the operators on
-  Int, `==`, `!=`, `&&`, `||`, `-x`, `!x`, `let`, blocks, and `case` on Int, Bool and
-  Nil, also with guards. For everything else `lower.rs` panics with the name of the missing
-  feature, also in functions that nothing calls and branches that never run.
+- Programs of one module can use Int, Bool and Nil, with `echo`, all operators on them,
+  `let`, blocks, `case`, guards, calls of named functions, tail calls, `assert` and
+  `let assert`. Panics only trap, without a message. For everything else `lower.rs` panics
+  with the name of the missing feature, also in functions that nothing calls and branches
+  that never run. Only code after an op that never returns is skipped.
+- The tour samples that need nothing else run in the tests too, with `assert_run!` next to
+  `assert_wasm!`.
 - In `runtime.wat`:
   - the allocator: `$rt.alloc` and `$rt.free`
   - growable stacks of values: `$rt.stack_create` and the other `$rt.stack_` functions
