@@ -20,8 +20,11 @@ What works:
 
 - Tests can run a WAT module in wasmtime: `run_wat` returns what it printed and the trap
   that stopped it, if any. `assert_run!` checks the output of a module that must not trap.
-- The allocator in `runtime.wat`: `$rt.alloc` and `$rt.free`. Its tests drive it from
-  Rust and check the whole heap. No program uses it yet.
+- In `runtime.wat`, which no program uses yet:
+  - the allocator: `$rt.alloc` and `$rt.free`
+  - growable stacks of values: `$rt.stack_create` and the other `$rt.stack_` functions
+
+  Their tests drive them from Rust and check the whole heap (`tests/heap.rs`).
 
 Decisions that are not in the design:
 
