@@ -26,8 +26,12 @@ What works:
   - the tags of values, and the layouts of all objects
   - `$rt.init`, which creates the program stack and the work stack of `$rt.release`
   - reference counting for all objects: `$rt.retain` and `$rt.release`
+  - the helpers that compiled code uses for the program stack, such as `$rt.push` and
+    `$rt.release_below`
 
   Their tests drive them from Rust and check the whole heap (`tests/heap.rs`).
+- `WatOp`, the tree of real instructions, and its printer in `wat_op.rs`. Only tests make
+  such trees so far, and run them.
 
 Decisions that are not in the design:
 
@@ -36,6 +40,9 @@ Decisions that are not in the design:
   resolver depends on that order when a package has optional dependencies, so it then
   picks wrong versions in most runs. Check this before upgrading: run the
   `dependency::` tests many times, since they still pass in some runs.
+- The printer of `WatOp` writes to the formatter instead of making a `Document`, because
+  lines never have to be broken. Indentation stops at 40 spaces, or the text would grow
+  with the square of the depth.
 
 ## Implemented
 
