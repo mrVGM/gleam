@@ -10,7 +10,7 @@ The design and the content of each stage are in `wat_implementations.md`.
 | Stage | Status |
 |---|---|
 | 1. Test setup | done |
-| 2. Complete `WasmOp` | not started |
+| 2. Complete `WasmOp` | in progress |
 | 3. First running programs | not started |
 | 4. The rest of the values | not started |
 | 5. Whole programs | not started |
@@ -182,19 +182,15 @@ Decisions that are not in the design:
   `$arg_x`.
 - `AConstString` holds the content of the string, with escapes already decoded.
   They are added back, in WAT syntax, only when printing.
-- `ABinOp` lists both operands of `&&` and `||`, but the right one must only run
-  when the left one doesn't decide the result. Generating WAT has to respect that.
+- `&&` and `||` lower to `AIf`, because the right operand must only run when the left one
+  doesn't decide the result. A call in the right operand can be a tail call. `ABinOp`
+  always runs both of its operands.
 
 ## Known gaps
 
 - Int literals must fit in 64 bits. Larger ones make the compiler panic.
-- Nothing marks where a value goes between a known type and `Generic`, such as the
-  arguments and the result of `twice(10, add_one)`. If the two are stored
-  differently, WAT needs a conversion there. A call whose result has to be
-  converted can't be a tail call.
 - Records don't hold the labels of their fields, which `echo` may want to print.
 - `case` with patterns of bit arrays is not implemented.
-- Blocks and `AIf` don't record the type they result in, which WAT needs.
 - `APanic` doesn't hold the module, function and line that Gleam reports with the
   error.
 - `echo` with a message (`echo x as "..."`) is not implemented. `AEcho` also lacks
@@ -206,7 +202,3 @@ Decisions that are not in the design:
 - `gleam run` and `gleam test` don't work on this target.
 - A failed `let assert` doesn't report the value that didn't match, and a failed
   `assert` doesn't report the operands or arguments of its condition.
-- Variables don't record their type, and functions don't list their variables.
-  WAT needs both to declare locals.
-- All discarded arguments are named `$arg__`, which WAT would reject when there
-  are several.
