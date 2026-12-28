@@ -1146,9 +1146,12 @@
   ;; From here on, the data is different. For values in place, that decides it.
   (if (i32.lt_u (local.get $left_tag) (global.get $rt.tag_string))
     (then (return (i32.const 0))))
-  ;; Functions are only compared by address.
   (if (i32.eq (local.get $left_tag) (global.get $rt.tag_function))
-    (then (return (i32.const 0))))
+    (then
+      (return
+        (call $rt.equal_functions
+          (i32.wrap_i64 (local.get $left))
+          (i32.wrap_i64 (local.get $right))))))
   (if (i32.eq (local.get $left_tag) (global.get $rt.tag_string))
     (then
       (return
@@ -1229,6 +1232,24 @@
         (local.set $right_slot (i32.sub (local.get $right_slot) (i32.const 16)))
         (br $next))))
   (i32.const 0))
+
+;; Returns 1 if two Function objects are equal, and 0 otherwise. They must have different
+;; addresses, because an object is always equal to itself.
+;;
+;; Named functions are equal if they have the same name. Each module that uses one as a value
+;; has an object of its own for it, and also its own entry in the table. So neither the
+;; addresses nor the table indices can tell. An anonymous function has no name, and is only
+;; equal to itself.
+(func $rt.equal_functions (param $left i32) (param $right i32) (result i32)
+  (local $left_name i32)
+  (local $right_name i32)
+  (local.set $left_name (i32.load offset=12 (local.get $left)))
+  (local.set $right_name (i32.load offset=12 (local.get $right)))
+  (if (i32.or
+        (i32.eqz (local.get $left_name))
+        (i32.eqz (local.get $right_name)))
+    (then (return (i32.const 0))))
+  (call $rt.equal_strings (local.get $left_name) (local.get $right_name)))
 
 ;; Returns 1 if two BitArray objects have the same bits, and 0 otherwise. The unused bits of
 ;; the last byte are always 0, so whole bytes can be compared.

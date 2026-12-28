@@ -169,6 +169,13 @@ impl Objects {
         self.object(WasmValueType::Record, &words, &slots(fields))
     }
 
+    /// A function without captures that has this name, a String. This is no reference to the
+    /// String, so it must exist as long as the function.
+    pub fn named_function(&mut self, table_index: u32, name: Value) -> Value {
+        assert_eq!(name.0, tag(WasmValueType::String));
+        self.object(WasmValueType::Function, &[1, table_index, 0, name.1 as u32], &[])
+    }
+
     fn object(&mut self, value_type: WasmValueType, words: &[u32], rest: &[u8]) -> Value {
         let mut bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
         bytes.extend(rest);

@@ -1,4 +1,4 @@
-//! Runs programs that compare lists, tuples and records with `==` and `!=`.
+//! Runs programs that compare lists, tuples, records and functions with `==` and `!=`.
 
 use crate::webassembly::tests::assert_run;
 
@@ -175,5 +175,95 @@ fn repeat(n, last, equal) {
 }
 ",
         "50000\n"
+    );
+}
+
+/// A named function is equal to itself everywhere. Anonymous functions, function captures and
+/// constructors are only equal if they come from the same evaluation. JavaScript gives the same
+/// results.
+#[test]
+fn equality_of_functions() {
+    assert_run!(
+        "
+pub fn main() {
+  let g = f
+  echo f == f
+  echo g == f
+  echo g != f
+  echo [f] == [f]
+  echo f == other
+  echo f == create()
+  echo create() == create()
+  echo create_with_capture(1) == create_with_capture(1)
+  let h = create_with_capture(1)
+  echo h == h
+  echo #(h, f) == #(h, identity(f))
+  echo #(h, f) == #(h, other)
+  echo h(2)
+}
+
+fn f(x: Int) {
+  x
+}
+
+fn other(x: Int) {
+  x
+}
+
+fn create() {
+  fn(x: Int) { x }
+}
+
+fn create_with_capture(n: Int) {
+  fn(x: Int) { x + n }
+}
+
+fn identity(x) {
+  x
+}
+",
+        "True\nTrue\nFalse\nTrue\nFalse\nFalse\nFalse\nFalse\nTrue\nTrue\nFalse\n3\n"
+    );
+}
+
+#[test]
+fn equality_of_function_captures_and_constructors() {
+    assert_run!(
+        "
+pub type Option {
+  Some(Int)
+  None
+}
+
+pub fn main() {
+  echo Some == Some
+  let some = Some
+  echo some == some
+  echo constructor() == constructor()
+  echo add(1, _) == add(1, _)
+  echo capture(1) == capture(1)
+  let add_one = capture(1)
+  echo add_one == add_one
+  echo identity(_) == identity(_)
+  echo identity != add(1, _)
+}
+
+fn constructor() {
+  Some
+}
+
+fn add(a: Int, b: Int) {
+  a + b
+}
+
+fn capture(n) {
+  add(n, _)
+}
+
+fn identity(x: Int) {
+  x
+}
+",
+        "False\nTrue\nFalse\nFalse\nFalse\nTrue\nFalse\nTrue\n"
     );
 }

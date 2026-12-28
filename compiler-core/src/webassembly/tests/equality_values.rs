@@ -317,7 +317,7 @@ fn equality_of_bit_arrays_with_incomplete_bytes() {
     }
 }
 
-/// Two functions with the same code and the same captures are different.
+/// Two anonymous functions with the same code and the same captures are different.
 #[test]
 fn equality_of_functions() {
     let create = |stack: &mut ProgramStack| {
@@ -345,6 +345,53 @@ fn equality_of_functions() {
                 freed.extend(operands);
             }
             check_eq(&mut stack, operands, is_same, &freed);
+        }
+    }
+}
+
+/// They are equal if the names have the same text, whatever their table indices and the
+/// addresses of the names are. A function without a name is different from all others. The names
+/// are not freed with the functions.
+#[test]
+fn equality_of_named_functions() {
+    /// The table index and the name.
+    type Function = (u32, Option<&'static str>);
+    let cases: [(Function, Function, bool); 5] = [
+        ((1, Some("a.f")), (2, Some("a.f")), true),
+        ((1, Some("a.f")), (2, Some("a.g")), false),
+        ((1, Some("a.f")), (1, Some("b.f")), false),
+        ((3, Some("a.f")), (3, None), false),
+        ((3, None), (3, Some("a.f")), false),
+    ];
+    for mut stack in ProgramStack::both_with_exports(EXPORTS) {
+        for (left, right, expected) in cases {
+            for is_in_tuples in [false, true] {
+                let mut names = vec![];
+                let mut operands = [left, right].map(|(table_index, name)| {
+                    let Some(name) = name else {
+                        return stack.objects.composite(WasmValueType::Function, &[]);
+                    };
+                    let name = stack.objects.string(name);
+                    names.push(name);
+                    stack.objects.named_function(table_index, name)
+                });
+                let mut freed = operands.to_vec();
+                if is_in_tuples {
+                    operands = operands
+                        .map(|value| stack.objects.composite(WasmValueType::Tuple, &[value]));
+                    freed.extend(operands);
+                }
+
+                eq(&mut stack, operands[0], operands[1]).expect("functions can be compared");
+                assert_eq!(stack.values(), [bool(expected)], "{left:?} and {right:?}");
+                stack.check_freed(&freed, names.len() as u32);
+                drop_newest(&mut stack);
+                for name in &names {
+                    assert_eq!(stack.objects.count(*name), 1);
+                    stack.objects.release(*name);
+                }
+                stack.check_freed(&names, 0);
+            }
         }
     }
 }

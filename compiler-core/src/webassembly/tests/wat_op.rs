@@ -2,9 +2,11 @@
 //! written by hand.
 
 use super::{
+    Run,
     heap::Heap,
     objects::int,
     program_stack::{ProgramStack, bool},
+    run_code,
 };
 use crate::webassembly::{
     wasm_op::{ABinOpKind, WasmName},
@@ -241,4 +243,84 @@ fn run_deeply_nested_ifs() {
     stack.push(&[bool(true)]);
     stack.call::<(), ()>("run", ()).expect("the function returns");
     assert_eq!(stack.values(), [int(2_000)]);
+}
+
+/// A module without records. The function values are pairs of a name and its index in the
+/// strings, or `None`.
+fn module_with_function_values(
+    module: &str,
+    strings: &[&str],
+    function_values: &[(WasmName, Option<usize>)],
+    functions: Vec<WatFunction>,
+) -> WatModule {
+    WatModule {
+        name: module.into(),
+        strings: strings.iter().copied().map(String::from).collect(),
+        fixed_records: [].into_iter().collect(),
+        function_values: function_values.iter().cloned().collect(),
+        functions,
+    }
+}
+
+/// Two modules use the function `f` of `a` as a value, and each one has its own object and table
+/// entry for it. `a` also has `g`, and `get_f` and `get_g` return the two functions. This is the
+/// `main` of `my/mod`:
+///
+///     echo a.f == a.get_f()
+///     echo a.f == a.get_g()
+///     echo { a.f }()
+///     echo a.get_g()()
+///
+/// The index of `a.f` is different in the strings and in the function values of the two.
+#[test]
+fn run_two_modules_with_the_same_function_value() {
+    let function = |name, space, body| WatFunction { name, arguments: 0, space, body };
+    let [f, g, get_f, get_g] = ["f", "g", "get_f", "get_g"].map(|text| name("a", text));
+
+    let a = module_with_function_values(
+        "a",
+        &["unused", "a.g", "a.f"],
+        &[(g.clone(), Some(1)), (f.clone(), Some(2))],
+        vec![
+            function(f.clone(), 1, vec![WatOp::Push(WatConstant::Int(1))]),
+            function(g, 1, vec![WatOp::Push(WatConstant::Int(2))]),
+            function(get_f.clone(), 1, vec![WatOp::PushNamedFunction { index: 1 }]),
+            function(get_g.clone(), 1, vec![WatOp::PushNamedFunction { index: 0 }]),
+        ],
+    );
+
+    let push_f = || WatOp::PushNamedFunction { index: 0 };
+    let main = vec![
+        push_f(),
+        WatOp::Call(get_f),
+        WatOp::BinOp(ABinOpKind::Eq),
+        WatOp::Echo,
+        WatOp::Drop,
+        push_f(),
+        WatOp::Call(get_g.clone()),
+        WatOp::BinOp(ABinOpKind::Eq),
+        WatOp::Echo,
+        WatOp::Drop,
+        push_f(),
+        WatOp::CallValue { arguments: 0 },
+        WatOp::Echo,
+        WatOp::Drop,
+        WatOp::Call(get_g),
+        WatOp::CallValue { arguments: 0 },
+        WatOp::Echo,
+    ];
+    let my_mod = module_with_function_values(
+        "my/mod",
+        &["a.f"],
+        &[(f, Some(0))],
+        vec![function(name("my/mod", "main"), 2, main)],
+    );
+
+    // The linker only supports one module so far, so the init of `my/mod` calls that of `a`.
+    let init = "(func $init_my/mod\n";
+    let my_mod = my_mod.to_string();
+    assert!(my_mod.contains(init));
+    let my_mod = my_mod.replace(init, &format!("{init} (call $init_a)\n"));
+    let run = run_code(&format!("{a}\n{my_mod}"));
+    assert_eq!(run, Run { output: "True\nFalse\n1\n2\n".into(), trap: None });
 }
