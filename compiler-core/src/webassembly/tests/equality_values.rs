@@ -1,5 +1,5 @@
-//! Tests of the runtime helpers for `==` and `!=` with lists, tuples and records. Equality of
-//! all other values is tested in `operator_values.rs`.
+//! Tests of the runtime helpers for `==` and `!=` with values that hold others, bit arrays and
+//! functions. Equality of all other values is tested in `operator_values.rs`.
 
 use wasmtime::{Trap, TypedFunc};
 
@@ -22,13 +22,14 @@ enum Model {
     Int(i64),
     Bool(bool),
     String(&'static str),
+    BitArray(Vec<u8>),
     List(Vec<Model>),
     Tuple(Vec<Model>),
     /// The variant index and the fields.
     Record(u32, Vec<Model>),
 }
 
-use Model::{Bool, Int, List, Nil, Record, String, Tuple};
+use Model::{BitArray, Bool, Int, List, Nil, Record, String, Tuple};
 
 /// Builds a value that shares nothing with others, and adds all its objects to `created`.
 fn build(stack: &mut ProgramStack, model: &Model, created: &mut Vec<Value>) -> Value {
@@ -37,6 +38,7 @@ fn build(stack: &mut ProgramStack, model: &Model, created: &mut Vec<Value>) -> V
         Int(number) => return int(*number),
         Bool(value) => return bool(*value),
         String(text) => stack.objects.string(text),
+        BitArray(bytes) => stack.objects.bit_array(bytes),
         List(elements) => {
             let mut list = empty_list();
             for element in elements.iter().rev() {
@@ -184,6 +186,14 @@ fn equality_of_nested_values() {
             some(Tuple(vec![ints(&[2]), String("a")])),
             none(),
         ],
+        vec![
+            BitArray(vec![]),
+            BitArray(vec![0]),
+            BitArray(vec![1]),
+            BitArray(vec![0, 0]),
+            BitArray([[7; 100], [8; 100]].concat()),
+            BitArray([[7; 100], [9; 100]].concat()),
+        ],
     ];
 
     for mut stack in full_stacks() {
@@ -201,6 +211,7 @@ fn equality_of_nested_values() {
 enum Type {
     Int,
     String,
+    BitArray,
     List(Box<Type>),
     Tuple(Vec<Type>),
     /// The types of the fields of each variant.
@@ -209,11 +220,12 @@ enum Type {
 
 /// A type with at most this many levels of lists, tuples and records.
 fn random_type(random: &mut Random, levels: u32) -> Type {
-    match random.below(if levels == 0 { 2 } else { 8 }) {
+    match random.below(if levels == 0 { 3 } else { 9 }) {
         0 => Type::Int,
         1 => Type::String,
-        2 | 3 => Type::List(Box::new(random_type(random, levels - 1))),
-        4 | 5 => Type::Tuple(random_types(random, levels - 1)),
+        2 => Type::BitArray,
+        3 | 4 => Type::List(Box::new(random_type(random, levels - 1))),
+        5 | 6 => Type::Tuple(random_types(random, levels - 1)),
         _ => {
             let variants = 1 + random.below(3);
             Type::Record((0..variants).map(|_| random_types(random, levels - 1)).collect())
@@ -230,6 +242,7 @@ fn random_value(random: &mut Random, type_: &Type) -> Model {
     match type_ {
         Type::Int => Int(random.below(4).into()),
         Type::String => String(["", "a", "b", "ab"][random.below(4) as usize]),
+        Type::BitArray => BitArray(vec![0; random.below(3) as usize]),
         Type::List(type_) => {
             List((0..random.below(4)).map(|_| random_value(random, type_)).collect())
         }
@@ -279,6 +292,60 @@ fn equality_of_random_values() {
             check(&mut stack, &left, &right);
         }
         assert!((50..150).contains(&equal), "{equal} of 200 pairs are equal");
+    }
+}
+
+/// Bit arrays whose length in bits isn't a multiple of 8.
+#[test]
+fn equality_of_bit_arrays_with_incomplete_bytes() {
+    let mut stack = ProgramStack::with_exports(EXPORTS, false);
+    let cases: [((&[u8], u32), (&[u8], u32), bool); 6] = [
+        ((&[0b1010_0000], 3), (&[0b1010_0000], 3), true),
+        ((&[0b1010_0000], 3), (&[0b1010_0000], 4), false),
+        ((&[0b1010_0000], 3), (&[0b1000_0000], 3), false),
+        ((&[1, 0b1000_0000], 9), (&[1, 0b1000_0000], 9), true),
+        ((&[1, 0b1000_0000], 9), (&[1, 0], 9), false),
+        ((&[1, 0], 9), (&[1, 0], 16), false),
+    ];
+    for (left, right, expected) in cases {
+        let operands = [left, right].map(|(bytes, bits)| {
+            let object = stack.objects.bit_array(bytes);
+            stack.objects.write(object.1 as u32 + 4, &bits.to_le_bytes());
+            object
+        });
+        check_eq(&mut stack, operands, expected, &operands);
+    }
+}
+
+/// Two functions with the same code and the same captures are different.
+#[test]
+fn equality_of_functions() {
+    let create = |stack: &mut ProgramStack| {
+        stack.objects.composite(WasmValueType::Function, &[int(1)])
+    };
+    for mut stack in ProgramStack::both_with_exports(EXPORTS) {
+        for (is_same, is_in_tuples) in
+            [(true, false), (false, false), (true, true), (false, true)]
+        {
+            let left = create(&mut stack);
+            let mut freed = vec![left];
+            let right = if is_same {
+                stack.objects.retain(left);
+                left
+            } else {
+                let right = create(&mut stack);
+                freed.push(right);
+                right
+            };
+
+            let mut operands = [left, right];
+            if is_in_tuples {
+                operands = operands
+                    .map(|value| stack.objects.composite(WasmValueType::Tuple, &[value]));
+                freed.extend(operands);
+            }
+            check_eq(&mut stack, operands, is_same, &freed);
+        }
     }
 }
 
@@ -373,10 +440,12 @@ fn equality_that_traps() {
 #[test]
 fn equality_of_freed_objects() {
     let mut stack = ProgramStack::with_exports(EXPORTS, true);
-    let types: [(&str, fn(&mut ProgramStack) -> Value); 3] = [
+    let types: [(&str, fn(&mut ProgramStack) -> Value); 5] = [
         ("list", |stack| stack.objects.cell(int(1), empty_list())),
         ("tuple", |stack| stack.objects.composite(WasmValueType::Tuple, &[int(1)])),
         ("record", |stack| stack.objects.record(0, &[int(1)])),
+        ("bit array", |stack| stack.objects.bit_array(&[1])),
+        ("function", |stack| stack.objects.composite(WasmValueType::Function, &[int(1)])),
     ];
     for (name, create) in types {
         let freed = create(&mut stack);

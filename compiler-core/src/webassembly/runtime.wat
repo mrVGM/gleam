@@ -545,7 +545,8 @@
 ;;                   8        the bytes, in UTF-8
 ;;
 ;;   BitArray        4        length in bits
-;;                   8        the bytes
+;;                   8        the bytes. If the length isn't a multiple of 8, the last byte
+;;                            has unused low bits, which are always 0.
 ;;
 ;;   List cell       4        address of the next cell, or 0
 ;;                   8        slot of the element
@@ -1050,9 +1051,8 @@
 ;; different. Otherwise returns 1: they are equal, or that isn't known yet and the pair is
 ;; now on the work stack.
 ;;
-;; Traps for the types that can't be compared yet, which are Float, BitArray and Function.
-;; Also traps when the tags are different, because the type checker gives both operands the
-;; same type, and when there is no such tag.
+;; Traps for Floats, which can't be compared yet. Also traps when the tags are different,
+;; because the type checker gives both operands the same type, and when there is no such tag.
 (func $rt.equal_or_push
   (param $left_tag i32) (param $left i64) (param $right_tag i32) (param $right i64)
   (result i32)
@@ -1060,9 +1060,7 @@
     (then (unreachable)))
   (if (i32.eq (local.get $left_tag) (global.get $rt.tag_float))
     (then (unreachable)))
-  (if (i32.eq (local.get $left_tag) (global.get $rt.tag_bit_array))
-    (then (unreachable)))
-  (if (i32.gt_u (local.get $left_tag) (global.get $rt.tag_record))
+  (if (i32.gt_u (local.get $left_tag) (global.get $rt.tag_function))
     (then (unreachable)))
 
   ;; The same value in place, two empty lists, or the same object. An object is equal to
@@ -1072,10 +1070,19 @@
   ;; From here on, the data is different. For values in place, that decides it.
   (if (i32.lt_u (local.get $left_tag) (global.get $rt.tag_string))
     (then (return (i32.const 0))))
+  ;; Functions are only compared by address.
+  (if (i32.eq (local.get $left_tag) (global.get $rt.tag_function))
+    (then (return (i32.const 0))))
   (if (i32.eq (local.get $left_tag) (global.get $rt.tag_string))
     (then
       (return
         (call $rt.equal_strings
+          (i32.wrap_i64 (local.get $left))
+          (i32.wrap_i64 (local.get $right))))))
+  (if (i32.eq (local.get $left_tag) (global.get $rt.tag_bit_array))
+    (then
+      (return
+        (call $rt.equal_bit_arrays
           (i32.wrap_i64 (local.get $left))
           (i32.wrap_i64 (local.get $right))))))
   ;; Only one of two lists is empty.
@@ -1145,6 +1152,22 @@
         (local.set $right_slot (i32.sub (local.get $right_slot) (i32.const 16)))
         (br $next))))
   (i32.const 0))
+
+;; Returns 1 if two BitArray objects have the same bits, and 0 otherwise. The unused bits of
+;; the last byte are always 0, so whole bytes can be compared.
+(func $rt.equal_bit_arrays (param $left i32) (param $right i32) (result i32)
+  (local $bits i32)
+  (local.set $bits (i32.load offset=4 (local.get $left)))
+  (if (i32.ne (local.get $bits) (i32.load offset=4 (local.get $right)))
+    (then (return (i32.const 0))))
+  (call $rt.equal_bytes
+    (i32.add (local.get $left) (i32.const 8))
+    (i32.add (local.get $right) (i32.const 8))
+    ;; The number of bytes: bits / 8, and 1 more for a rest. Adding 7 before dividing could
+    ;; overflow.
+    (i32.add
+      (i32.shr_u (local.get $bits) (i32.const 3))
+      (i32.ne (i32.and (local.get $bits) (i32.const 7)) (i32.const 0)))))
 
 ;; Returns 1 if two String objects have the same text, and 0 otherwise. Equal texts have the
 ;; same bytes, because characters that only look the same are different in Gleam.
