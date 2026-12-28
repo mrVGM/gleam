@@ -33,6 +33,7 @@ pub type Block = (u32, u32, bool);
 
 pub struct Heap {
     pub store: Store<StoreLimits>,
+    pub instance: Instance,
     pub memory: Memory,
     alloc: TypedFunc<u32, u32>,
     free: TypedFunc<u32, ()>,
@@ -45,8 +46,13 @@ pub struct Heap {
 
 impl Heap {
     pub fn new() -> Self {
+        Self::with_exports("")
+    }
+
+    /// `exports` are WAT module fields that export more of the runtime.
+    pub fn with_exports(exports: &str) -> Self {
         let engine = Engine::default();
-        let module = Module::new(&engine, format!("{RUNTIME}{TEST_EXPORTS}"))
+        let module = Module::new(&engine, format!("{RUNTIME}{TEST_EXPORTS}{exports}"))
             .expect("the runtime is valid");
         let limits = StoreLimitsBuilder::new().memory_size(MEMORY_LIMIT).build();
         let mut store = Store::new(&engine, limits);
@@ -60,6 +66,7 @@ impl Heap {
             live_blocks: instance.get_global(&mut store, "live_blocks").expect("live_blocks"),
             first_level: instance.get_global(&mut store, "first_level").expect("first_level"),
             store,
+            instance,
             allocated: BTreeMap::new(),
             last_fill: 0,
         }
@@ -121,7 +128,7 @@ impl Heap {
         self.memory.size(&self.store)
     }
 
-    fn word(&self, address: u32) -> u32 {
+    pub fn word(&self, address: u32) -> u32 {
         let start = address as usize;
         let bytes = &self.memory.data(&self.store)[start..start + 4];
         u32::from_le_bytes(bytes.try_into().expect("a word has 4 bytes"))
@@ -139,12 +146,24 @@ impl Heap {
     /// Checks everything that must always be true, and returns all blocks from left to
     /// right.
     pub fn check(&mut self) -> Vec<Block> {
-        let blocks = self.check_blocks();
+        self.check_with(&BTreeMap::new())
+    }
+
+    /// Like `check`, when the runtime allocated blocks itself. `others` has the requested
+    /// size for the pointer of each of them.
+    pub fn check_with(&mut self, others: &BTreeMap<u32, u32>) -> Vec<Block> {
+        let blocks = self.check_blocks(others);
         self.check_free_lists(&blocks);
         blocks
     }
 
-    fn check_blocks(&mut self) -> Vec<Block> {
+    fn check_blocks(&mut self, others: &BTreeMap<u32, u32>) -> Vec<Block> {
+        let mut expected = others.clone();
+        for (pointer, (size, _)) in &self.allocated {
+            let existing = expected.insert(*pointer, *size);
+            assert_eq!(existing, None, "{pointer} is allocated twice");
+        }
+
         let end = self.memory.data_size(&self.store) as u32 - 4;
         let mut blocks = vec![];
         let mut pointers = vec![];
@@ -163,8 +182,8 @@ impl Heap {
                 assert_eq!(self.word(address + size - 4), address, "wrong last word");
             } else {
                 let pointer = address + 4;
-                let requested = self.allocated.get(&pointer);
-                let (requested, _) = requested.expect("only allocated blocks are in use");
+                let requested = expected.get(&pointer);
+                let requested = requested.expect("only allocated blocks are in use");
                 assert!(requested + 4 <= size, "the block at {address} is too small");
                 pointers.push(pointer);
             }
@@ -174,7 +193,7 @@ impl Heap {
         }
         assert_eq!(self.word(end), if is_left_free { 2 } else { 0 }, "wrong end marker");
 
-        assert!(pointers.iter().eq(self.allocated.keys()), "an allocated block is missing");
+        assert!(pointers.iter().eq(expected.keys()), "an allocated block is missing");
         assert_eq!(self.live_blocks() as usize, pointers.len());
         blocks
     }

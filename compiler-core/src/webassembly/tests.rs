@@ -43,6 +43,7 @@ mod panics;
 mod pipelines;
 mod records;
 mod run;
+mod stack;
 mod string_patterns;
 mod tail_calls;
 mod tuples;

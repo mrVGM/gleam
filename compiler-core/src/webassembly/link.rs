@@ -14,7 +14,8 @@ use crate::{
     type_::{ModuleInterface, PRELUDE_MODULE_NAME},
 };
 
-/// The allocator, and later everything else that compiled code needs at run time.
+/// The allocator and the stack, and later everything else that compiled code needs at run
+/// time.
 ///
 /// It is a list of module fields without a `(module ...)` around it, like the code of a
 /// module. It has to be the first fragment of a program, because in WAT imports must come

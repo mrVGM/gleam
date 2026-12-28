@@ -377,3 +377,133 @@
       (i32.or (local.get $size) (i32.const 1))
       (i32.and (i32.load (local.get $block)) (i32.const 2))))
   (call $rt.insert_block (local.get $block)))
+
+;; ---------------------------------------------------------------------------------------
+;; Stack
+;; ---------------------------------------------------------------------------------------
+;;
+;; A growable stack of Gleam values. It is for the stack of the running program, and for
+;; helpers that would otherwise need recursion to walk through nested values.
+;;
+;; A stack is two blocks of the allocator. The first one has 12 bytes, and its address is
+;; what all functions here take. It never changes:
+;;
+;;   offset
+;;   0        pointer to the items
+;;   4        length: how many items are on the stack
+;;   8        capacity: how many items fit
+;;
+;; Other code may read and write these three words directly, for example the length to see
+;; whether the stack is empty.
+;;
+;; The second block holds the items, from the oldest to the newest. Each one is a value
+;; slot of 16 bytes, so item n is at items + n * 16, or n << 4:
+;;
+;;   offset
+;;   0        tag
+;;   4        always 0
+;;   8        data, aligned to 8
+;;
+;; - Items move to another address when the stack grows. So refer to them by their index,
+;;   and load the pointer to the items again after everything that can push or reserve.
+;; - The functions only move values and never change a reference count. $rt.stack_destroy
+;;   doesn't release the values that are still on the stack.
+;; - The capacity never shrinks, so space that was reserved stays available, whatever is
+;;   pushed and popped above it in the meantime.
+;; - Values are passed as the tag and then the data, and popped in the same order.
+
+;; Returns a new empty stack. It has room for 16 items, which are 256 bytes.
+(func $rt.stack_create (result i32)
+  (local $stack i32)
+  (local.set $stack (call $rt.alloc (i32.const 12)))
+  (i32.store (local.get $stack) (call $rt.alloc (i32.const 256)))
+  (i32.store offset=4 (local.get $stack) (i32.const 0))
+  (i32.store offset=8 (local.get $stack) (i32.const 16))
+  (local.get $stack))
+
+;; Frees both blocks of a stack.
+(func $rt.stack_destroy (param $stack i32)
+  (call $rt.free (i32.load (local.get $stack)))
+  (call $rt.free (local.get $stack)))
+
+;; Makes room for $count more items than there are now. Traps when there is no memory left,
+;; and leaves the stack as it was in that case.
+(func $rt.stack_reserve (param $stack i32) (param $count i32)
+  (local $length i32)
+  (local $capacity i32)
+  (local $needed i32)
+  (local $items i32)
+  (local.set $length (i32.load offset=4 (local.get $stack)))
+  (local.set $capacity (i32.load offset=8 (local.get $stack)))
+  (if (i32.le_u
+        (local.get $count)
+        (i32.sub (local.get $capacity) (local.get $length)))
+    (then (return)))
+
+  ;; $rt.alloc can't give more than 0x7ffffff items of 16 bytes. Checking it here keeps the
+  ;; numbers below from overflowing: the new capacity is less than twice as much, and that
+  ;; times 16 still fits into 32 bits.
+  (if (i32.gt_u
+        (local.get $count)
+        (i32.sub (i32.const 0x7ffffff) (local.get $length)))
+    (then (unreachable)))
+
+  ;; Double the capacity at least, so that growing stays rare.
+  (local.set $needed (i32.add (local.get $length) (local.get $count)))
+  (local.set $capacity (i32.shl (local.get $capacity) (i32.const 1)))
+  (if (i32.lt_u (local.get $capacity) (local.get $needed))
+    (then (local.set $capacity (local.get $needed))))
+
+  ;; Change the stack only after $rt.alloc, which can trap. Free the old items only after
+  ;; copying them, because $rt.free writes into the block.
+  (local.set $items
+    (call $rt.alloc (i32.shl (local.get $capacity) (i32.const 4))))
+  (memory.copy
+    (local.get $items)
+    (i32.load (local.get $stack))
+    (i32.shl (local.get $length) (i32.const 4)))
+  (call $rt.free (i32.load (local.get $stack)))
+  (i32.store (local.get $stack) (local.get $items))
+  (i32.store offset=8 (local.get $stack) (local.get $capacity)))
+
+;; Pushes a value, and makes room for it if needed.
+(func $rt.stack_push (param $stack i32) (param $tag i32) (param $data i64)
+  (call $rt.stack_reserve (local.get $stack) (i32.const 1))
+  (call $rt.stack_push_unchecked
+    (local.get $stack)
+    (local.get $tag)
+    (local.get $data)))
+
+;; Pushes a value without checking that there is room for it. Only for use after
+;; $rt.stack_reserve. Compiled functions reserve once for all their pushes.
+(func $rt.stack_push_unchecked (param $stack i32) (param $tag i32) (param $data i64)
+  (local $length i32)
+  (local $slot i32)
+  (local.set $length (i32.load offset=4 (local.get $stack)))
+  (local.set $slot
+    (i32.add
+      (i32.load (local.get $stack))
+      (i32.shl (local.get $length) (i32.const 4))))
+  ;; As 64 bits, the tag also sets the 4 bytes after it to 0.
+  (i64.store (local.get $slot) (i64.extend_i32_u (local.get $tag)))
+  (i64.store offset=8 (local.get $slot) (local.get $data))
+  (i32.store offset=4
+    (local.get $stack)
+    (i32.add (local.get $length) (i32.const 1))))
+
+;; Removes the newest value and returns its tag and data. Traps when the stack is empty.
+(func $rt.stack_pop (param $stack i32) (result i32 i64)
+  (local $length i32)
+  (local $slot i32)
+  (local.set $length (i32.load offset=4 (local.get $stack)))
+  (if (i32.eqz (local.get $length))
+    (then (unreachable)))
+  ;; The newest item is at the index length - 1, which is also the new length.
+  (local.set $length (i32.sub (local.get $length) (i32.const 1)))
+  (i32.store offset=4 (local.get $stack) (local.get $length))
+  (local.set $slot
+    (i32.add
+      (i32.load (local.get $stack))
+      (i32.shl (local.get $length) (i32.const 4))))
+  (i32.load (local.get $slot))
+  (i64.load offset=8 (local.get $slot)))
