@@ -8,8 +8,9 @@ use wasmtime::{Global, Instance, Memory, Store, Trap, TypedFunc, Val, WasmParams
 use super::host::{Host, Program};
 use crate::webassembly::link::RUNTIME;
 
-/// The runtime doesn't export these, because only the tests call them from outside.
-const TEST_EXPORTS: &str = r#"
+/// What `Heap::start` needs. The runtime doesn't export these, because only the tests call
+/// them from outside.
+pub const HEAP_EXPORTS: &str = r#"
 (export "alloc" (func $rt.alloc))
 (export "free" (func $rt.free))
 (export "first_level" (global $rt.first_level))
@@ -48,7 +49,11 @@ impl Heap {
 
     /// `exports` are WAT module fields that export more of the runtime.
     pub fn with_exports(exports: &str) -> Self {
-        let program = Program::new(&format!("{RUNTIME}{TEST_EXPORTS}{exports}"));
+        Self::start(&Program::new(&format!("{RUNTIME}{HEAP_EXPORTS}{exports}")))
+    }
+
+    /// The heap of a new instance. The program must have the `HEAP_EXPORTS`.
+    pub fn start(program: &Program) -> Self {
         let (mut store, instance) = program.start();
 
         Self {

@@ -8,9 +8,9 @@ use wasmtime::{Trap, TypedFunc};
 use super::heap::Heap;
 use crate::webassembly::wasm_value::WasmValueType;
 
-/// The runtime doesn't export these, because only the tests use them from outside.
-const EXPORTS: &str = r#"
-(export "init" (func $rt.init))
+/// What `Objects::init` needs, besides an exported `init`. The runtime doesn't export these,
+/// because only the tests use them from outside.
+pub const OBJECT_EXPORTS: &str = r#"
 (export "retain" (func $rt.retain))
 (export "release" (func $rt.release))
 (export "program_stack" (global $rt.program_stack))
@@ -27,7 +27,7 @@ const STACK_BLOCKS: u32 = 4;
 /// The tag and the data.
 pub type Value = (u32, u64);
 
-/// The runtime after `$rt.init`, and the objects that a test builds in its heap. A new
+/// The runtime after its init, and the objects that a test builds in its heap. A new
 /// object has a count of 1. Building it moves the values into it, without retaining them.
 pub struct Objects {
     pub heap: Heap,
@@ -46,7 +46,13 @@ impl Objects {
 
     /// `exports` are WAT module fields that export more of the runtime.
     pub fn with_exports(exports: &str) -> Self {
-        let mut heap = Heap::with_exports(&format!("{EXPORTS}{exports}"));
+        let init = r#"(export "init" (func $rt.init))"#;
+        Self::init(Heap::with_exports(&format!("{OBJECT_EXPORTS}{init}{exports}")))
+    }
+
+    /// Calls the function that the program exports as `init`, which must call `$rt.init`. The
+    /// program must also have the `OBJECT_EXPORTS`.
+    pub fn init(mut heap: Heap) -> Self {
         let init: TypedFunc<(), ()> = heap.function("init");
         init.call(&mut heap.store, ()).expect("there is enough memory");
         Self {
