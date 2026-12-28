@@ -1,0 +1,254 @@
+//! Drives the allocator of the runtime from Rust, and checks its whole heap from outside.
+
+use std::{collections::BTreeMap, ops::Range};
+
+use wasmtime::{
+    Engine, Global, Instance, Memory, Module, Store, StoreLimits, StoreLimitsBuilder, Trap,
+    TypedFunc,
+};
+
+use crate::webassembly::link::RUNTIME;
+
+/// The runtime doesn't export these, because only the tests call them from outside.
+const TEST_EXPORTS: &str = r#"
+(export "alloc" (func $rt.alloc))
+(export "first_level" (global $rt.first_level))
+"#;
+
+const MEMORY_LIMIT: usize = 256 * MIB as usize;
+const MIB: u32 = 1024 * 1024;
+
+/// The last word of the first page.
+const HEAP_START: u32 = 65532;
+
+const FIRST_LEVELS: u32 = 26;
+const SECOND_LEVELS: u32 = 16;
+/// Where the first blocks of the free lists are, after one word for each first level.
+const LISTS: u32 = FIRST_LEVELS * 4;
+
+/// The address, the size with the header, and whether the block is free.
+type Block = (u32, u32, bool);
+
+struct Heap {
+    store: Store<StoreLimits>,
+    memory: Memory,
+    alloc: TypedFunc<u32, u32>,
+    live_blocks: Global,
+    first_level: Global,
+    /// The requested size for each pointer that is allocated.
+    allocated: BTreeMap<u32, u32>,
+}
+
+impl Heap {
+    fn new() -> Self {
+        let engine = Engine::default();
+        let module = Module::new(&engine, format!("{RUNTIME}{TEST_EXPORTS}"))
+            .expect("the runtime is valid");
+        let limits = StoreLimitsBuilder::new().memory_size(MEMORY_LIMIT).build();
+        let mut store = Store::new(&engine, limits);
+        store.limiter(|limits| limits);
+        let instance = Instance::new(&mut store, &module, &[]).expect("there are no imports");
+
+        Self {
+            memory: instance.get_memory(&mut store, "memory").expect("memory"),
+            alloc: instance.get_typed_func(&mut store, "alloc").expect("alloc"),
+            live_blocks: instance.get_global(&mut store, "live_blocks").expect("live_blocks"),
+            first_level: instance.get_global(&mut store, "first_level").expect("first_level"),
+            store,
+            allocated: BTreeMap::new(),
+        }
+    }
+
+    /// Only calls the runtime. The block isn't remembered, so `check` can't be used after it.
+    fn try_alloc(&mut self, size: u32) -> Result<u32, Trap> {
+        self.alloc
+            .call(&mut self.store, size)
+            .map_err(|error| error.downcast().expect("only traps can happen"))
+    }
+
+    fn alloc(&mut self, size: u32) -> u32 {
+        let pointer = self.try_alloc(size).expect("there is enough memory");
+        assert_eq!(pointer % 8, 0, "{pointer} is not aligned");
+        let existing = self.allocated.insert(pointer, size);
+        assert_eq!(existing, None, "{pointer} is already allocated");
+        pointer
+    }
+
+    fn pages(&self) -> u64 {
+        self.memory.size(&self.store)
+    }
+
+    fn word(&self, address: u32) -> u32 {
+        let start = address as usize;
+        let bytes = &self.memory.data(&self.store)[start..start + 4];
+        u32::from_le_bytes(bytes.try_into().expect("a word has 4 bytes"))
+    }
+
+    fn global(&mut self, global: Global) -> u32 {
+        global.get(&mut self.store).unwrap_i32() as u32
+    }
+
+    /// Checks everything that must always be true, and returns all blocks from left to
+    /// right.
+    fn check(&mut self) -> Vec<Block> {
+        let blocks = self.check_blocks();
+        self.check_free_lists(&blocks);
+        blocks
+    }
+
+    fn check_blocks(&mut self) -> Vec<Block> {
+        let end = self.memory.data_size(&self.store) as u32 - 4;
+        let mut blocks = vec![];
+        let mut pointers = vec![];
+        let mut address = HEAP_START;
+        let mut is_left_free = false;
+        while address != end {
+            let header = self.word(address);
+            let size = header & !7;
+            let is_free = header & 1 != 0;
+            assert!(size >= 16, "the block at {address} has the size {size}");
+            assert_eq!(header & 4, 0, "bit 2 is set at {address}");
+            assert_eq!(header & 2 != 0, is_left_free, "wrong left flag at {address}");
+            assert!(size <= end - address, "the block at {address} is too long");
+            if is_free {
+                assert!(!is_left_free, "two free neighbours at {address}");
+                assert_eq!(self.word(address + size - 4), address, "wrong last word");
+            } else {
+                let pointer = address + 4;
+                let requested = self.allocated.get(&pointer);
+                let requested = requested.expect("only allocated blocks are in use");
+                assert!(requested + 4 <= size, "the block at {address} is too small");
+                pointers.push(pointer);
+            }
+            blocks.push((address, size, is_free));
+            is_left_free = is_free;
+            address += size;
+        }
+        assert_eq!(self.word(end), if is_left_free { 2 } else { 0 }, "wrong end marker");
+
+        assert!(pointers.iter().eq(self.allocated.keys()), "an allocated block is missing");
+        assert_eq!(self.global(self.live_blocks) as usize, pointers.len());
+        blocks
+    }
+
+    fn check_free_lists(&mut self, blocks: &[Block]) {
+        let first_level = self.global(self.first_level);
+        assert_eq!(first_level >> FIRST_LEVELS, 0);
+        let mut listed = 0;
+        for first in 0..FIRST_LEVELS {
+            let second_level = self.word(first * 4);
+            assert_eq!(second_level >> SECOND_LEVELS, 0);
+            assert_eq!(is_bit_set(first_level, first), second_level != 0, "level {first}");
+            for second in 0..SECOND_LEVELS {
+                let mut block = self.word(LISTS + (first * SECOND_LEVELS + second) * 4);
+                assert_eq!(is_bit_set(second_level, second), block != 0, "{first}, {second}");
+                let mut previous = 0;
+                while block != 0 {
+                    let header = self.word(block);
+                    let size = u64::from(header & !7);
+                    assert_eq!(header & 1, 1, "{block} is in a list but not free");
+                    assert!(
+                        class_sizes(first, second).contains(&size),
+                        "a block of {size} bytes is in the list {first}, {second}"
+                    );
+                    assert_eq!(self.word(block + 8), previous, "wrong previous at {block}");
+                    previous = block;
+                    block = self.word(block + 4);
+                    listed += 1;
+                }
+            }
+        }
+        let free = blocks.iter().filter(|(_, _, is_free)| *is_free).count();
+        assert_eq!(listed, free);
+    }
+}
+
+fn is_bit_set(map: u32, bit: u32) -> bool {
+    map >> bit & 1 == 1
+}
+
+/// The sizes of the blocks in a class.
+fn class_sizes(first: u32, second: u32) -> Range<u64> {
+    // The first level 0 starts at 0. Each one after it starts at a power of two, and ends
+    // at the next.
+    let (start, end) = if first == 0 { (0, 128) } else { (64 << first, 128 << first) };
+    let width = (end - start) / u64::from(SECOND_LEVELS);
+    let start = start + u64::from(second) * width;
+    start..start + width
+}
+
+#[test]
+fn runtime_is_valid_on_its_own() {
+    let engine = Engine::default();
+    for wat in [RUNTIME.to_string(), format!("(module\n{RUNTIME})")] {
+        let _ = Module::new(&engine, wat).expect("the runtime is valid");
+    }
+}
+
+#[test]
+fn block_sizes_and_alignment() {
+    let mut heap = Heap::new();
+    for (requested, expected) in [
+        (0, 16),
+        (12, 16),
+        (13, 24),
+        (20, 24),
+        (21, 32),
+        (24, 32),
+        (124, 128),
+        (125, 136),
+        (1000, 1008),
+    ] {
+        let pointer = heap.alloc(requested);
+        assert!(
+            heap.check().contains(&(pointer - 4, expected, false)),
+            "{requested} bytes should get a block of {expected}"
+        );
+    }
+}
+
+#[test]
+fn first_allocation() {
+    let mut heap = Heap::new();
+    assert_eq!(heap.alloc(24), 65536);
+    assert_eq!(heap.pages(), 2);
+    assert_eq!(heap.check(), [(65532, 32, false), (65564, 65504, true)]);
+}
+
+#[test]
+fn growing_continues_in_the_free_end_of_the_old_memory() {
+    let mut heap = Heap::new();
+    assert_eq!(heap.alloc(60_000), 65536);
+    let _ = heap.check();
+    assert_eq!(heap.alloc(100_000), 125_544);
+    assert_eq!(heap.pages(), 4);
+    assert_eq!(
+        heap.check(),
+        [(65532, 60_008, false), (125_540, 100_008, false), (225_548, 36_592, true)]
+    );
+}
+
+/// Uses `try_alloc`, which doesn't write to the large blocks.
+#[test]
+fn large_blocks_and_failing_to_grow() {
+    let mut heap = Heap::new();
+    let _ = heap.try_alloc(150 * MIB).expect("fits into the limit");
+    assert_eq!(heap.pages(), 2530);
+    // Twice the memory would be more than the limit, so it grows only as much as needed.
+    let _ = heap.try_alloc(50 * MIB).expect("fits into the limit");
+    assert_eq!(heap.pages(), 3363);
+
+    assert_eq!(heap.try_alloc(100 * MIB), Err(Trap::UnreachableCodeReached));
+    assert_eq!(heap.pages(), 3363);
+    let _ = heap.try_alloc(24).expect("the heap is still valid");
+}
+
+#[test]
+fn too_large() {
+    let mut heap = Heap::new();
+    for size in [0x7ffffff5, u32::MAX] {
+        assert_eq!(heap.try_alloc(size), Err(Trap::UnreachableCodeReached));
+        // It traps before it tries to grow.
+        assert_eq!(heap.pages(), 1);
+    }
+}

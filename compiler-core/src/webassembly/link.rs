@@ -14,6 +14,13 @@ use crate::{
     type_::{ModuleInterface, PRELUDE_MODULE_NAME},
 };
 
+/// The allocator, and later everything else that compiled code needs at run time.
+///
+/// It is a list of module fields without a `(module ...)` around it, like the code of a
+/// module. It has to be the first fragment of a program, because in WAT imports must come
+/// before everything else.
+pub const RUNTIME: &str = include_str!("runtime.wat");
+
 /// The WAT file for the main module and every module it imports, directly or not.
 /// `None` if there is no main module.
 ///

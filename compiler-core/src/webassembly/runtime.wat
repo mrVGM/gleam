@@ -1,0 +1,353 @@
+;; The runtime: handwritten functions that every program contains once.
+;;
+;; This file is a list of module fields without a (module ...) around them, so that it can
+;; be joined with the compiled modules. WAT allows leaving out the wrapper, so the file is
+;; also a valid module by itself.
+;;
+;; - It must be the first fragment of a program. Imports have to come before every
+;;   function, memory, table and global, and only this file may have them.
+;; - Everything defined here is called $rt.<name>. Compiled names start with letters and
+;;   then _, so the two can't clash, whatever a module is called.
+;; - It may use fixed memory addresses, because it is in a program only once. Compiled
+;;   modules may not.
+
+(memory (export "memory") 1)
+
+;; ---------------------------------------------------------------------------------------
+;; Allocator
+;; ---------------------------------------------------------------------------------------
+;;
+;; The algorithm is TLSF, "two-level segregated fit" (Masmano, Ripoll, Crespo and Real,
+;; 2004, http://www.gii.upv.es/tlsf/). Free blocks are kept in many lists, one for each
+;; range of sizes, and bitmaps tell which lists aren't empty. So a block is found without
+;; a loop. The memory layout was designed after AssemblyScript's std/assembly/rt/tlsf.ts.
+;;
+;; In names and comments, "left" and "right" are neighbours in memory, while "previous" and
+;; "next" are neighbours in a free list.
+;;
+;; Blocks
+;; ------
+;; The heap is a row of blocks without gaps. A block is named by the address of its header,
+;; and the payload, which the program uses, follows the header.
+;;
+;;   offset     allocated   free
+;;   0          header      header
+;;   4          payload     next block in the free list, or 0
+;;   8          payload     previous block in the free list, or 0
+;;   size - 4   payload     address of this block, so that its right neighbour finds it
+;;
+;; The header is the size of the whole block, including the header itself. Sizes are
+;; multiples of 8, which leaves the low bits for flags:
+;;
+;;   header & 1    this block is free
+;;   header & 2    the left neighbour is free
+;;   header & -8   the size (-8 has all bits set except the lowest three)
+;;
+;; Two free blocks are never neighbours, because they are merged right away.
+;;
+;; Headers are at addresses that are 4 modulo 8, so payloads are aligned to 8. The smallest
+;; block has 16 bytes: the header and the three words of a free block.
+;;
+;; The heap starts with the last word of the first page, at 65532, and ends with the last
+;; word of the memory. That last word is the end marker: a header with the size 0 that is
+;; not free, so nothing merges with it. It has the flag for its left neighbour as well.
+;;
+;; Size classes
+;; ------------
+;; There are 26 first levels with 16 second levels each. A class is one number,
+;; first * 16 + second, and has one free list.
+;;
+;;   first level 0         sizes below 128, a class for every multiple of 8
+;;   first level n, 1-25   sizes from 64 << n to below 128 << n, in 16 equal parts
+;;
+;; Below 256 bytes, every class holds only one size.
+;;
+;; Control structure
+;; -----------------
+;; It is at the start of the first page, and ends at 1768.
+;;
+;;   $rt.first_level      bit n is set when first level n has a free block
+;;   0,   26 words        for each first level, bit n is set when its second level n has a
+;;                        free block
+;;   104, 416 words       for each class, the first block of its free list, or 0
+;;
+;; New memory is all 0. That is an empty control structure, and an end marker at 65532, so
+;; the allocator needs no setup: the first $rt.alloc finds no block and grows the memory.
+;; The rest of the first page is not used by the allocator, except for the word at 65532.
+
+;; How many blocks are allocated and not yet freed.
+(global $rt.live_blocks (export "live_blocks") (mut i32) (i32.const 0))
+
+(global $rt.first_level (mut i32) (i32.const 0))
+
+;; Returns a pointer to at least $size bytes, aligned to 8. The bytes are not cleared.
+;; Traps when there is no memory left.
+(func $rt.alloc (param $size i32) (result i32)
+  (local $wanted i32)
+  (local $class i32)
+  (local $block i32)
+  (local $right i32)
+  (local $rest i32)
+  ;; For more than this, the block size would be 2 GiB or larger.
+  (if (i32.gt_u (local.get $size) (i32.const 0x7ffffff4))
+    (then (unreachable)))
+
+  ;; From here on, $size is the size of the block: 4 bytes more for the header, rounded up
+  ;; to a multiple of 8 (4 + 7 = 11), and at least 16.
+  (local.set $size
+    (i32.and
+      (i32.add (local.get $size) (i32.const 11))
+      (i32.const -8)))
+  (if (i32.lt_u (local.get $size) (i32.const 16))
+    (then (local.set $size (i32.const 16))))
+
+  ;; A class can hold blocks that are smaller than $size, if $size isn't the lower end of
+  ;; its range. So search from the class where all blocks are large enough, by adding the
+  ;; width of a class minus 1. The width is a 16th of the highest bit of $size, which is
+  ;; 1 << (31 - clz - 4). Below 128 bytes a class has only one size.
+  (local.set $wanted (local.get $size))
+  (if (i32.ge_u (local.get $size) (i32.const 128))
+    (then
+      (local.set $wanted
+        (i32.add
+          (local.get $size)
+          (i32.sub
+            (i32.shl
+              (i32.const 1)
+              (i32.sub (i32.const 27) (i32.clz (local.get $size))))
+            (i32.const 1))))))
+  (local.set $class (call $rt.size_class (local.get $wanted)))
+
+  (local.set $block (call $rt.find_block (local.get $class)))
+  (if (i32.eqz (local.get $block))
+    (then
+      ;; With $wanted instead of $size, the new block is in a class that is searched.
+      (call $rt.grow_heap (local.get $wanted))
+      (local.set $block (call $rt.find_block (local.get $class)))))
+  (call $rt.unlink_block (local.get $block))
+
+  ;; The left neighbour of a free block is never free, so the new header needs no flags.
+  (local.set $rest
+    (i32.sub
+      (i32.and (i32.load (local.get $block)) (i32.const -8))
+      (local.get $size)))
+  (if (i32.ge_u (local.get $rest) (i32.const 16))
+    (then
+      ;; Enough is left for another block: split off the right part, and free it.
+      (i32.store (local.get $block) (local.get $size))
+      (local.set $right (i32.add (local.get $block) (local.get $size)))
+      (i32.store (local.get $right) (i32.or (local.get $rest) (i32.const 1)))
+      (call $rt.insert_block (local.get $right)))
+    (else
+      ;; Use the whole block, and tell its right neighbour that it isn't free any more.
+      ;; -3 has all bits set except bit 1.
+      (local.set $size (i32.add (local.get $size) (local.get $rest)))
+      (i32.store (local.get $block) (local.get $size))
+      (local.set $right (i32.add (local.get $block) (local.get $size)))
+      (i32.store
+        (local.get $right)
+        (i32.and (i32.load (local.get $right)) (i32.const -3)))))
+
+  (global.set $rt.live_blocks
+    (i32.add (global.get $rt.live_blocks) (i32.const 1)))
+  (i32.add (local.get $block) (i32.const 4)))
+
+;; The class that blocks of this size belong to.
+(func $rt.size_class (param $size i32) (result i32)
+  (local $log i32)
+  (if (i32.lt_u (local.get $size) (i32.const 128))
+    (then (return (i32.shr_u (local.get $size) (i32.const 3)))))
+  ;; The position of the highest bit, at least 7. The first level is $log - 6.
+  (local.set $log (i32.sub (i32.const 31) (i32.clz (local.get $size))))
+  ;; The highest 5 bits of the size are a number from 16 to 31. The lower 4 of them are the
+  ;; second level, and the highest one adds 16, which is one first level. So only $log - 7
+  ;; first levels have to be added.
+  (i32.add
+    (i32.shl (i32.sub (local.get $log) (i32.const 7)) (i32.const 4))
+    (i32.shr_u (local.get $size) (i32.sub (local.get $log) (i32.const 4)))))
+
+;; Returns a free block of this class or the next larger one that has any, or 0 if there is
+;; none. The block stays in its list.
+(func $rt.find_block (param $class i32) (result i32)
+  (local $first i32)
+  (local $map i32)
+  ;; The second levels with free blocks, from the wanted one up. Shifting -1, which has all
+  ;; bits set, to the left gives a mask without the lower ones.
+  (local.set $first (i32.shr_u (local.get $class) (i32.const 4)))
+  (local.set $map
+    (i32.and
+      (i32.load (i32.shl (local.get $first) (i32.const 2)))
+      (i32.shl
+        (i32.const -1)
+        (i32.and (local.get $class) (i32.const 15)))))
+  (if (i32.eqz (local.get $map))
+    (then
+      ;; Take the lowest larger first level with a free block, and all its second levels.
+      ;; -2 instead of -1 leaves out the first level that was just searched.
+      (local.set $map
+        (i32.and
+          (global.get $rt.first_level)
+          (i32.shl (i32.const -2) (local.get $first))))
+      (if (i32.eqz (local.get $map))
+        (then (return (i32.const 0))))
+      (local.set $first (i32.ctz (local.get $map)))
+      (local.set $map (i32.load (i32.shl (local.get $first) (i32.const 2))))))
+  ;; The first block in the list of the lowest class that was found.
+  (i32.load offset=104
+    (i32.shl
+      (i32.add
+        (i32.shl (local.get $first) (i32.const 4))
+        (i32.ctz (local.get $map)))
+      (i32.const 2))))
+
+;; Adds a block to the free list of its class, after merging it with a free left neighbour.
+;; Its header must have the size and both flags, and it must not be in a list.
+(func $rt.insert_block (param $block i32)
+  (local $header i32)
+  (local $size i32)
+  (local $right i32)
+  (local $class i32)
+  (local $list i32)
+  (local $next i32)
+  (local $first i32)
+  (local $map_address i32)
+  (local.set $header (i32.load (local.get $block)))
+  (local.set $size (i32.and (local.get $header) (i32.const -8)))
+
+  ;; Merge with the left neighbour. Its address is in its last word, before this header.
+  (if (i32.and (local.get $header) (i32.const 2))
+    (then
+      (local.set $block
+        (i32.load (i32.sub (local.get $block) (i32.const 4))))
+      (call $rt.unlink_block (local.get $block))
+      (local.set $size
+        (i32.add
+          (local.get $size)
+          (i32.and (i32.load (local.get $block)) (i32.const -8))))))
+
+  ;; Write the header, the address in the last word, and the flag of the right neighbour.
+  (i32.store (local.get $block) (i32.or (local.get $size) (i32.const 1)))
+  (local.set $right (i32.add (local.get $block) (local.get $size)))
+  (i32.store
+    (i32.sub (local.get $right) (i32.const 4))
+    (local.get $block))
+  (i32.store
+    (local.get $right)
+    (i32.or (i32.load (local.get $right)) (i32.const 2)))
+
+  ;; Put the block first in the list. $list is the offset of the list in the table at 104.
+  (local.set $class (call $rt.size_class (local.get $size)))
+  (local.set $list (i32.shl (local.get $class) (i32.const 2)))
+  (local.set $next (i32.load offset=104 (local.get $list)))
+  (i32.store offset=4 (local.get $block) (local.get $next))
+  (i32.store offset=8 (local.get $block) (i32.const 0))
+  (if (local.get $next)
+    (then (i32.store offset=8 (local.get $next) (local.get $block))))
+  (i32.store offset=104 (local.get $list) (local.get $block))
+
+  ;; Set the bits of both levels.
+  (local.set $first (i32.shr_u (local.get $class) (i32.const 4)))
+  (global.set $rt.first_level
+    (i32.or
+      (global.get $rt.first_level)
+      (i32.shl (i32.const 1) (local.get $first))))
+  (local.set $map_address (i32.shl (local.get $first) (i32.const 2)))
+  (i32.store
+    (local.get $map_address)
+    (i32.or
+      (i32.load (local.get $map_address))
+      (i32.shl
+        (i32.const 1)
+        (i32.and (local.get $class) (i32.const 15))))))
+
+;; Removes a free block from its list. Its header stays as it is.
+(func $rt.unlink_block (param $block i32)
+  (local $next i32)
+  (local $previous i32)
+  (local $class i32)
+  (local $first i32)
+  (local $map_address i32)
+  (local $map i32)
+  (local.set $next (i32.load offset=4 (local.get $block)))
+  (local.set $previous (i32.load offset=8 (local.get $block)))
+  (if (local.get $next)
+    (then (i32.store offset=8 (local.get $next) (local.get $previous))))
+  (if (local.get $previous)
+    (then
+      (i32.store offset=4 (local.get $previous) (local.get $next))
+      (return)))
+
+  ;; It was the first block, so the list now starts with the next one.
+  (local.set $class
+    (call $rt.size_class
+      (i32.and (i32.load (local.get $block)) (i32.const -8))))
+  (i32.store offset=104
+    (i32.shl (local.get $class) (i32.const 2))
+    (local.get $next))
+  (if (local.get $next)
+    (then (return)))
+
+  ;; The list is empty: clear its second-level bit, and the first-level bit if that was the
+  ;; last one. The xor with -1 inverts all bits, for a mask that is 0 only at that bit.
+  (local.set $first (i32.shr_u (local.get $class) (i32.const 4)))
+  (local.set $map_address (i32.shl (local.get $first) (i32.const 2)))
+  (local.set $map
+    (i32.and
+      (i32.load (local.get $map_address))
+      (i32.xor
+        (i32.const -1)
+        (i32.shl
+          (i32.const 1)
+          (i32.and (local.get $class) (i32.const 15))))))
+  (i32.store (local.get $map_address) (local.get $map))
+  (if (i32.eqz (local.get $map))
+    (then
+      (global.set $rt.first_level
+        (i32.and
+          (global.get $rt.first_level)
+          (i32.xor
+            (i32.const -1)
+            (i32.shl (i32.const 1) (local.get $first))))))))
+
+;; Grows the memory and adds the new part to the heap, as a free block of at least $size
+;; bytes. Traps if that isn't possible.
+(func $rt.grow_heap (param $size i32)
+  (local $needed i32)
+  (local $pages i32)
+  (local $block i32)
+  ;; A page has 1 << 16 = 65536 bytes. Round up.
+  (local.set $needed
+    (i32.shr_u
+      (i32.add (local.get $size) (i32.const 65535))
+      (i32.const 16)))
+  (local.set $pages (memory.size))
+  ;; Try to double the memory at least, so that growing stays rare. If that is too much,
+  ;; try with only what is needed. memory.grow returns -1 when it fails.
+  (if (i32.eq
+        (memory.grow
+          (select
+            (local.get $pages)
+            (local.get $needed)
+            (i32.gt_u (local.get $pages) (local.get $needed))))
+        (i32.const -1))
+    (then
+      (if (i32.eq (memory.grow (local.get $needed)) (i32.const -1))
+        (then (unreachable)))))
+
+  ;; The old end marker, in the last word of the old memory, becomes the header of the new
+  ;; block. It keeps its flag for the left neighbour, so that the two are merged if that is
+  ;; free. The last word of the new memory is 0, which is already the new end marker.
+  (local.set $block
+    (i32.sub
+      (i32.shl (local.get $pages) (i32.const 16))
+      (i32.const 4)))
+  (local.set $size
+    (i32.shl
+      (i32.sub (memory.size) (local.get $pages))
+      (i32.const 16)))
+  (i32.store
+    (local.get $block)
+    (i32.or
+      (i32.or (local.get $size) (i32.const 1))
+      (i32.and (i32.load (local.get $block)) (i32.const 2))))
+  (call $rt.insert_block (local.get $block)))
