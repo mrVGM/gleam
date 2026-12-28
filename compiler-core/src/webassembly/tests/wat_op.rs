@@ -57,6 +57,8 @@ fn every_op() {
                 ],
             },
             WatOp::BinOp(ABinOpKind::SubInt),
+            WatOp::StringStartsWith { prefix: 3 },
+            WatOp::StringAfterPrefix { length: 7 },
             WatOp::Echo,
             WatOp::Unreachable,
         ],

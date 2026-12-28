@@ -29,6 +29,8 @@ expression: function
   )
  )
  (call $rt.sub_int)
+ (call $rt.string_starts_with (global.get $string_app/v2/mod.3))
+ (call $rt.string_after_prefix (i32.const 7))
  (call $rt.echo)
  (unreachable)
 )

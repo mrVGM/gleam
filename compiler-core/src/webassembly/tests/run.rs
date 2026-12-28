@@ -278,6 +278,124 @@ True
     );
 }
 
+/// The prefixes have escapes, characters of several bytes, and an emoji that starts with another
+/// one. The end of `main` matches with `let assert`, and then reads the matched variable again.
+#[test]
+fn string_prefixes() {
+    assert_run!(
+        r#"
+pub fn main() {
+  echo f("Hello, Joe")
+  echo f("Hello, ")
+  echo f("Hello,")
+  echo f("")
+  echo f("é: 日本")
+  echo f("e\u{301}: no")
+  echo f("👩\u{200D}💻👩")
+  echo f("👩!")
+  echo f("\u{0}\u{0}")
+  echo f("\u{0}a")
+  echo f("a\n\"\\b")
+  echo f("a\\n")
+  echo f("ab1")
+  echo f("abc1")
+  echo f("abcd")
+  echo f("x1")
+  echo f("y2")
+  echo f("z3")
+  let assert "ab" <> rest = "abcd"
+  echo rest
+  let assert "" <> all = rest
+  echo all
+  echo rest
+}
+
+fn f(x: String) -> String {
+  case x {
+    "Hello, " <> name -> name
+    "é: " <> rest -> rest
+    "👩\u{200D}💻" <> rest -> "coder " <> rest
+    "👩" <> rest -> "woman " <> rest
+    "\u{0}\u{0}" <> _ -> "zeros " <> x
+    "\u{0}" <> rest -> "zero " <> rest
+    "a\n\"\\" <> rest -> "escapes " <> rest
+    "a\\n" <> rest -> "backslash " <> rest
+    "abcd" -> "whole"
+    "ab" <> rest if rest == "1" -> "guard " <> rest
+    "abc" <> rest -> "abc " <> rest
+    "x" as letter <> rest | "y" as letter <> rest -> rest <> letter
+    "" -> "empty"
+    other -> "other " <> other
+  }
+}
+"#,
+        "\"Joe\"
+\"\"
+\"other Hello,\"
+\"empty\"
+\"日本\"
+\"other e\u{301}: no\"
+\"coder 👩\"
+\"woman !\"
+\"zeros \\u{0000}\\u{0000}\"
+\"zero a\"
+\"escapes b\"
+\"backslash \"
+\"guard 1\"
+\"abc 1\"
+\"whole\"
+\"1x\"
+\"2y\"
+\"other z3\"
+\"cd\"
+\"cd\"
+\"cd\"
+"
+    );
+}
+
+/// The first two loops build a text of 10,000 bytes and take it apart, and the last one makes
+/// 200,000 short strings. A string that a step doesn't release is a leaked block. The run that
+/// keeps freed objects needs the memory for all strings of the first two loops, about 50 MB, so
+/// they can't be much longer.
+#[test]
+fn strings_in_loops() {
+    assert_run!(
+        r#"
+pub fn main() {
+  let text = build(5000, "")
+  echo count(text, 0)
+  echo repeat(100_000, "ab")
+}
+
+fn build(n, text) {
+  case n {
+    0 -> text
+    _ -> build(n - 1, text <> "é")
+  }
+}
+
+fn count(text, total) {
+  case text {
+    "é" <> rest -> count(rest, total + 1)
+    "" -> total
+    _ -> -1
+  }
+}
+
+fn repeat(n, text: String) {
+  case n, text {
+    0, _ -> text
+    _, "a" <> rest -> repeat(n - 1, rest <> "a")
+    _, "b" <> rest -> repeat(n - 1, rest <> "b")
+    _, _ -> "never"
+  }
+}
+"#,
+        "5000\n\"ab\"\n"
+    );
+}
+
 /// Each literal has a data segment, a global and an object of its own.
 #[test]
 fn many_literals() {
@@ -569,6 +687,7 @@ fn panics() {
         // From assertions.
         ("assert 1 + 1 == 2 echo 1 assert 1 == 2 echo 2", "1\n"),
         ("let assert 5 as x = 2 + 3 echo x let assert 6 = x echo 7", "5\n"),
+        ("echo 1 let assert \"b\" <> r = \"ab\" echo r", "1\n"),
     ] {
         let run = run_gleam(&format!(
             "

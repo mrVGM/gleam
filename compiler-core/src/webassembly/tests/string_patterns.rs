@@ -1,10 +1,9 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // https://tour.gleam.run/flow-control/string-patterns/
 #[test]
 fn tour_string_patterns() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   echo get_name("Hello, Joe")
   echo get_name("Hello, Mike")
@@ -17,8 +16,9 @@ fn get_name(x: String) -> String {
     _ -> "Unknown"
   }
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "\"Joe\"\n\"Mike\"\n\"Unknown\"\n");
 }
 
 #[test]

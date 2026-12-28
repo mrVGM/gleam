@@ -17,7 +17,8 @@ use crate::webassembly::{
 #[derive(Debug)]
 pub struct WatModule {
     pub name: String,
-    /// The content of its string literals. Each one is there once, in the order of first use.
+    /// The content of its string literals, including the prefixes in patterns. Each one is there
+    /// once, in the order of first use.
     pub strings: IndexSet<String>,
     pub functions: Vec<WatFunction>,
 }
@@ -55,6 +56,12 @@ pub enum WatOp {
     If { then: Vec<WatOp>, else_: Vec<WatOp> },
     /// Replaces the two newest values, the left and then the right operand, with the result.
     BinOp(ABinOpKind),
+    /// Replaces the newest value, a String, with a Bool: whether it starts with the string
+    /// literal with this index in `WatModule::strings`. The literal isn't pushed.
+    StringStartsWith { prefix: usize },
+    /// Replaces the newest value, a String that is at least this long, with what follows its
+    /// first `length` bytes.
+    StringAfterPrefix { length: usize },
     /// Prints the newest value, and leaves it where it is.
     Echo,
     /// Traps.
@@ -208,6 +215,16 @@ impl Display for WatFunction {
                 Pending::Op(WatOp::Call(name)) => writeln!(f, "(call $fn_{name})")?,
                 Pending::Op(WatOp::ReturnCall(name)) => writeln!(f, "(return_call $fn_{name})")?,
                 Pending::Op(WatOp::BinOp(kind)) => writeln!(f, "(call $rt.{})", kind.name())?,
+                Pending::Op(WatOp::StringStartsWith { prefix }) => {
+                    let module = &name.module;
+                    writeln!(
+                        f,
+                        "(call $rt.string_starts_with (global.get $string_{module}.{prefix}))"
+                    )?;
+                }
+                Pending::Op(WatOp::StringAfterPrefix { length }) => {
+                    writeln!(f, "(call $rt.string_after_prefix (i32.const {length}))")?;
+                }
                 Pending::Op(WatOp::Echo) => writeln!(f, "(call $rt.echo)")?,
                 Pending::Op(WatOp::Unreachable) => writeln!(f, "(unreachable)")?,
                 Pending::Open(line) => {

@@ -48,6 +48,11 @@ enum Step<'a> {
     Echo,
     /// Adds the code that replaces the two newest values with the result of the operator.
     BinOp(ABinOpKind),
+    /// Adds the code that replaces the newest value, a String, with whether it starts with
+    /// this prefix.
+    StringStartsWith(&'a String),
+    /// Adds the code that replaces the newest value, a String, with what follows this prefix.
+    StringAfterPrefix(&'a String),
     /// Adds the call, after the code of its arguments.
     Call {
         function: &'a WasmName,
@@ -159,6 +164,16 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 Step::BinOp(kind) => {
                     self.code.push(WatOp::BinOp(kind));
                     self.height -= 1;
+                }
+                Step::StringStartsWith(prefix) => {
+                    // Not in `lower_op`, so the module only gets the literal if the code of the
+                    // string returns.
+                    let (prefix, _) = self.strings.insert_full(prefix.clone());
+                    self.code.push(WatOp::StringStartsWith { prefix });
+                }
+                Step::StringAfterPrefix(prefix) => {
+                    // The runtime counts bytes, as `len` does.
+                    self.code.push(WatOp::StringAfterPrefix { length: prefix.len() });
                 }
                 Step::Call { function, arguments, is_tail: false } => {
                     self.code.push(WatOp::Call(function.clone()));
@@ -296,6 +311,17 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 | ABinOpKind::GtEqFloat => "floats",
             },
 
+            WasmOp::AStringStartsWith { string, prefix } => {
+                self.steps.push(Step::StringStartsWith(prefix));
+                self.steps.push(Step::Lower(string));
+                return;
+            }
+            WasmOp::AStringAfterPrefix { string, prefix } => {
+                self.steps.push(Step::StringAfterPrefix(prefix));
+                self.steps.push(Step::Lower(string));
+                return;
+            }
+
             WasmOp::LocalGet(local) => {
                 self.code.push(WatOp::PushCopy { offset: self.slot(local) });
                 return self.raise_height();
@@ -336,9 +362,6 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 return;
             }
             WasmOp::AFloat(_) => "floats",
-            WasmOp::AStringStartsWith { .. } | WasmOp::AStringAfterPrefix { .. } => {
-                "string prefixes"
-            }
             WasmOp::AList { .. }
             | WasmOp::AListIsEmpty(_)
             | WasmOp::AListFirst(_)

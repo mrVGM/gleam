@@ -1,0 +1,58 @@
+---
+source: compiler-core/src/webassembly/tests/lower.rs
+expression: "compile_wat(r#\"\npub fn main() {\n  \"a\" <> \"\\u{0}é\"\n}\n\nfn f(x: String) {\n  case x {\n    \"\\u{0}é\" <> rest -> rest <> x\n    \"a\" as letter <> _ -> letter\n    _ -> x\n  }\n}\n\"#)"
+---
+(data $string_my/mod.0 "a")
+(global $string_my/mod.0 (mut i32) (i32.const 0))
+
+(data $string_my/mod.1 "\00\c3\a9")
+(global $string_my/mod.1 (mut i32) (i32.const 0))
+
+(func $init_my/mod
+ (global.set $string_my/mod.0 (call $rt.create_string (i32.const 1)))
+ (memory.init $string_my/mod.0 (i32.add (global.get $string_my/mod.0) (i32.const 8)) (i32.const 0) (i32.const 1))
+ (global.set $string_my/mod.1 (call $rt.create_string (i32.const 3)))
+ (memory.init $string_my/mod.1 (i32.add (global.get $string_my/mod.1) (i32.const 8)) (i32.const 0) (i32.const 3))
+)
+
+(func $fn_my/mod.main
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 0) (i32.const 2)))
+ (call $rt.push_object (i32.const 4) (global.get $string_my/mod.0))
+ (call $rt.push_object (i32.const 4) (global.get $string_my/mod.1))
+ (call $rt.concatenate)
+)
+
+(func $fn_my/mod.f
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 1) (i32.const 4)))
+ (call $rt.push_copy (local.get $start) (i32.const 0))
+ (call $rt.string_starts_with (global.get $string_my/mod.1))
+ (if (call $rt.pop_bool)
+  (then
+   (call $rt.push_copy (local.get $start) (i32.const 0))
+   (call $rt.string_after_prefix (i32.const 3))
+   (call $rt.push_copy (local.get $start) (i32.const 1))
+   (call $rt.push_copy (local.get $start) (i32.const 2))
+   (call $rt.push_copy (local.get $start) (i32.const 0))
+   (call $rt.concatenate)
+   (call $rt.release_below (local.get $start) (i32.const 2) (i32.const 1))
+   (call $rt.release_below (local.get $start) (i32.const 1) (i32.const 1))
+  )
+  (else
+   (call $rt.push_copy (local.get $start) (i32.const 0))
+   (call $rt.string_starts_with (global.get $string_my/mod.0))
+   (if (call $rt.pop_bool)
+    (then
+     (call $rt.push_object (i32.const 4) (global.get $string_my/mod.0))
+     (call $rt.push_copy (local.get $start) (i32.const 1))
+     (call $rt.release_below (local.get $start) (i32.const 1) (i32.const 1))
+    )
+    (else
+     (call $rt.push_copy (local.get $start) (i32.const 0))
+    )
+   )
+  )
+ )
+ (call $rt.release_below (local.get $start) (i32.const 0) (i32.const 1))
+)

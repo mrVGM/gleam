@@ -39,6 +39,14 @@ fn bin_op(kind: ABinOpKind, left: WasmOp, right: WasmOp) -> WasmOp {
     WasmOp::ABinOp { kind, left: Box::new(left), right: Box::new(right) }
 }
 
+fn starts_with(string: WasmOp) -> WasmOp {
+    WasmOp::AStringStartsWith { string: Box::new(string), prefix: "a".into() }
+}
+
+fn after_prefix(string: WasmOp) -> WasmOp {
+    WasmOp::AStringAfterPrefix { string: Box::new(string), prefix: "a".into() }
+}
+
 fn variable(name: &str, shadowed: usize) -> WasmLocal {
     WasmLocal::Variable { name: name.into(), shadowed }
 }
@@ -153,10 +161,25 @@ fn float_operator() {
     let _ = compile_wat("pub fn main() { 1.0 +. 2.0 }");
 }
 
+/// The prefixes are literals of the module, shared with `main`. The length of the first one
+/// counts bytes. Nothing uses the rest in the second clause, so its code only checks the prefix.
 #[test]
-#[should_panic(expected = "doesn't support string prefixes yet, which my/mod.main needs")]
-fn string_prefix() {
-    let _ = compile_wat(r#"pub fn main(x) { case x { "a" <> _ -> 1 _ -> 2 } }"#);
+fn concatenation_and_prefixes() {
+    insta::assert_snapshot!(compile_wat(
+        r#"
+pub fn main() {
+  "a" <> "\u{0}é"
+}
+
+fn f(x: String) {
+  case x {
+    "\u{0}é" <> rest -> rest <> x
+    "a" as letter <> _ -> letter
+    _ -> x
+  }
+}
+"#
+    ));
 }
 
 /// Both functions use the same literal. The message of the panic and the code after it are
@@ -446,6 +469,8 @@ fn code_after_an_op_that_never_returns() {
         (WasmOp::Trap, 1),
         (bin_op(ABinOpKind::SubInt, WasmOp::AInt(1), WasmOp::Trap), 2),
         (bin_op(ABinOpKind::SubInt, WasmOp::Trap, unset()), 1),
+        (starts_with(WasmOp::Trap), 1),
+        (after_prefix(WasmOp::Trap), 1),
         (echo(WasmOp::Trap), 1),
         (block(vec![WasmOp::Trap, unset()]), 1),
         (set(variable("b", 0), WasmOp::Trap), 1),
