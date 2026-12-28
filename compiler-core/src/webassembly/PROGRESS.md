@@ -22,13 +22,13 @@ What works:
   `assert_run!` checks what it prints, that it releases everything, that it never uses a
   freed object, and that the heap is intact. `gleam build` still writes the pseudo code.
 - Programs of one module can use all types except Float and BitArray, and everything in the
-  list "Implemented" below except module constants and bit array expressions. These are still
-  missing or simpler than on the other targets:
+  list "Implemented" below except bit array expressions. These are still missing or simpler
+  than on the other targets:
   - `echo` prints only a fixed text for lists, tuples, records and functions, such as
     `Internal List`.
   - Panics only trap, without a message.
   - For everything else `lower.rs` panics with the name of the missing feature, also in
-    functions that nothing calls and branches that never run. Only code after an op that
+    constants and functions that nothing uses and branches that never run. Only code after an op that
     never returns is skipped.
 - The tour samples that need nothing else run in the tests too, with `assert_run!` next to
   `assert_wasm!`.
@@ -175,8 +175,8 @@ Not decided yet:
   built from its end, so generating WAT has to keep the order in which they run.
 - Constants are module-level values, as in JavaScript, and not copied to where
   they are used, as in Erlang. They come before the functions, each after the
-  constants it uses. WAT globals only allow simple initial values, so lists and
-  concatenations may have to be built when the module starts.
+  constants it uses. WAT globals only allow simple initial values, so all
+  constants are set when the module starts.
 - Functions and constants are named after the module that defines them, as in
   `$fn_app/math.add` (`WasmName`). The names are unique in the program, so an import
   needs no op of its own and modules are linked by putting their code together.
@@ -188,8 +188,10 @@ Not decided yet:
   exported.
 - `import app/math.{add} as _` isn't in the `imported_modules` of a module, so the
   linker also looks at the values it references.
-- An unqualified constant of another module in a guard is replaced by its value. The
-  type checker does that.
+- An unqualified constant in a guard is replaced by its value, also one of the same
+  module. The type checker does that. So the guard creates a list in it again each time,
+  and a constructor in it is a new function, which isn't equal to the constant. JavaScript
+  gives the same results.
 - `Call` names a function. Labels need nothing here, because the type
   checker already puts the arguments in the order of the parameters.
 - `CallValue` calls a function held in a value. It is separate from `Call` because
