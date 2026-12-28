@@ -563,7 +563,9 @@
 ;;
 ;;   Function        4        table index
 ;;                   8        number of captures
-;;                   12       unused
+;;                   12       address of a String with the name of a named function, which is
+;;                            unique in the program, or 0 for an anonymous one. This is not
+;;                            a counted reference.
 ;;                   16       slots of the captures
 
 (global $rt.tag_nil i32 (i32.const 0))
@@ -1490,6 +1492,10 @@
 ;; Creates a tuple or a record from the newest $count values, its fields. The last field is the
 ;; newest value. $name is the address of the variant's name, or 0. For a tuple, $variant and
 ;; $name are 0.
+;;
+;; It also creates functions, because their objects have the same layout. The values are then
+;; the captures, $variant is the table index, and $name is the address of the function's name,
+;; or 0.
 (func $rt.create_composite
   (param $tag i32) (param $variant i32) (param $count i32) (param $name i32)
   (local $length i32)

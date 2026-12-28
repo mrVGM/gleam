@@ -54,8 +54,12 @@ fn every_op() {
                         else_: vec![],
                     },
                     WatOp::Call(name("app", "other")),
+                    WatOp::ReturnCallValue { arguments: 0 },
                 ],
             },
+            WatOp::PushNamedFunction { index: 9 },
+            WatOp::CreateFunction { index: 10, captures: 2 },
+            WatOp::CallValue { arguments: 3 },
             WatOp::BinOp(ABinOpKind::SubInt),
             WatOp::StringStartsWith { prefix: 3 },
             WatOp::StringAfterPrefix { length: 7 },
@@ -77,11 +81,13 @@ fn every_op() {
     insta::assert_snapshot!(function);
 }
 
-/// The last string has a character that changes the direction of the text. The variant
-/// index of each fixed record is different from its position.
+/// The string before the names has a character that changes the direction of the text. The
+/// variant index of each fixed record is different from its position. The function values are
+/// an anonymous function between two named ones, and the last one is of another module.
 #[test]
 fn module_with_strings() {
-    let texts = ["", "a \"b\" ~", "\\n", "\n", "a\0b\u{7f}", "é", "\u{202e}"];
+    let texts =
+        ["", "a \"b\" ~", "\\n", "\n", "a\0b\u{7f}", "é", "\u{202e}", "a.f", "my/mod.main"];
     let main = WatFunction {
         name: name("my/mod", "main"),
         arguments: 0,
@@ -92,6 +98,13 @@ fn module_with_strings() {
         name: "my/mod".into(),
         strings: texts.map(String::from).into_iter().collect(),
         fixed_records: [4, 0].into_iter().collect(),
+        function_values: [
+            (name("my/mod", "main"), Some(8)),
+            (name("my/mod", "main$1"), None),
+            (name("a", "f"), Some(7)),
+        ]
+        .into_iter()
+        .collect(),
         functions: vec![main],
     };
     insta::assert_snapshot!(module);

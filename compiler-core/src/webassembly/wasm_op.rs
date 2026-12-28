@@ -145,7 +145,7 @@ impl<'a> Documentable<'a> for &WasmVariant {
 }
 
 /// The name of a function or a constant, which is unique in the whole program.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct WasmName {
     /// The module that defines it.
     pub module: String,

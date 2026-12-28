@@ -6,7 +6,7 @@
 
 use std::{collections::HashMap, mem};
 
-use indexmap::IndexSet;
+use indexmap::{IndexMap, IndexSet};
 
 use crate::webassembly::{
     wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp},
@@ -21,7 +21,13 @@ pub fn lower_module(name: &str, ops: &[WasmOp]) -> WatModule {
     let mut fixed_objects = FixedObjects::default();
     let functions = ops.iter().map(|op| lower_function(op, &mut fixed_objects)).collect();
     let FixedObjects { strings, records } = fixed_objects;
-    WatModule { name: name.into(), strings, fixed_records: records, functions }
+    WatModule {
+        name: name.into(),
+        strings,
+        fixed_records: records,
+        function_values: IndexMap::new(),
+        functions,
+    }
 }
 
 /// What the functions of a module need from its init, as in `WatModule`.

@@ -6,7 +6,7 @@
 
 use std::fmt::{Display, Formatter, Result, Write};
 
-use indexmap::IndexSet;
+use indexmap::{IndexMap, IndexSet};
 
 use crate::webassembly::{
     wasm_op::{ABinOpKind, WasmName},
@@ -24,6 +24,10 @@ pub struct WatModule {
     /// use. Each index is there once, also when variants of several types have it. Such a record
     /// holds nothing but its index, and the type checker keeps the types apart.
     pub fixed_records: IndexSet<usize>,
+    /// The functions that it uses as values, in the order of their entries in the table. A named
+    /// one has the index in `strings` of its name, and a fixed object. It can also be a function
+    /// of another module. An anonymous one has `None`, because each evaluation creates an object.
+    pub function_values: IndexMap<WasmName, Option<usize>>,
     pub functions: Vec<WatFunction>,
 }
 
@@ -32,7 +36,7 @@ pub struct WatModule {
 #[derive(Debug)]
 pub struct WatFunction {
     pub name: WasmName,
-    /// How many slots the caller fills for it.
+    /// How many slots are filled when it starts: its arguments, and then its captures.
     pub arguments: u32,
     /// The most slots it ever uses above the arguments.
     pub space: u32,
@@ -56,6 +60,20 @@ pub enum WatOp {
     Call(WasmName),
     /// A tail call. The arguments must be the only slots of the function that are left.
     ReturnCall(WasmName),
+    /// Pushes the fixed object of the named function with this index in
+    /// `WatModule::function_values`, and retains it. The module is that of the function that has
+    /// this op.
+    PushNamedFunction { index: usize },
+    /// Replaces the newest values, which are this many captures, with a function value that
+    /// holds them. Without captures, it needs a new slot. The index is that of the anonymous
+    /// function in `WatModule::function_values`.
+    CreateFunction { index: usize, captures: u32 },
+    /// Calls the function value that is right below the newest values, which are this many
+    /// arguments. The result replaces all of them.
+    CallValue { arguments: u32 },
+    /// A tail call of a function value. The function and its arguments must be the only slots of
+    /// the caller that are left.
+    ReturnCallValue { arguments: u32 },
     /// Takes a Bool off the program stack.
     If { then: Vec<WatOp>, else_: Vec<WatOp> },
     /// Replaces the two newest values, the left and then the right operand, with the result.
@@ -147,9 +165,20 @@ enum Pending<'a> {
 /// Each fixed record also has a global, and the init moves the only reference to the record there.
 /// It creates them on the program stack, one at a time. It reserves no space for that, because
 /// `$rt.init` runs first and makes a stack with 16 slots.
+///
+/// The function values are a passive element segment. The init adds them to the table of the
+/// runtime, and a global with the same name as the segment has the index of the first one. Each
+/// named function also has a fixed object, which works as that of a record.
 impl Display for WatModule {
     fn fmt(&self, f: &mut Formatter<'_>) -> Result {
-        let Self { name, strings, fixed_records, functions } = self;
+        let Self { name, strings, fixed_records, function_values, functions } = self;
+        // The indices of the named functions, with those of their names.
+        let named_functions: Vec<_> = function_values
+            .values()
+            .enumerate()
+            .filter_map(|(index, string)| Some((index, (*string)?)))
+            .collect();
+
         for (index, text) in strings.iter().enumerate() {
             write!(f, "(data $string_{name}.{index} \"")?;
             write_escaped(f, text)?;
@@ -158,6 +187,17 @@ impl Display for WatModule {
         }
         for index in 0..fixed_records.len() {
             writeln!(f, "(global $record_{name}.{index} (mut i32) (i32.const 0))\n")?;
+        }
+        if !function_values.is_empty() {
+            write!(f, "(elem $functions_{name} func")?;
+            for function in function_values.keys() {
+                write!(f, " $fn_{function}")?;
+            }
+            writeln!(f, ")")?;
+            writeln!(f, "(global $functions_{name} (mut i32) (i32.const 0))\n")?;
+        }
+        for (index, _) in &named_functions {
+            writeln!(f, "(global $function_{name}.{index} (mut i32) (i32.const 0))\n")?;
         }
 
         writeln!(f, "(func $init_{name}")?;
@@ -182,6 +222,29 @@ impl Display for WatModule {
                 " (global.set $record_{name}.{index} (call $rt.pop_object (i32.const {record_tag})))"
             )?;
         }
+        if !function_values.is_empty() {
+            let count = function_values.len();
+            let functions = format!("$functions_{name}");
+            // `table.grow` returns the old size, which is the index of the first new entry. If it
+            // fails it returns -1, and then `table.init` traps.
+            writeln!(
+                f,
+                " (global.set {functions} (table.grow $rt.functions (ref.null func) (i32.const {count})))"
+            )?;
+            writeln!(
+                f,
+                " (table.init $rt.functions {functions} (global.get {functions}) (i32.const 0) (i32.const {count}))"
+            )?;
+        }
+        let function_tag = tag(WasmValueType::Function);
+        for (index, string) in named_functions {
+            let function_name = format!("(global.get $string_{name}.{string})");
+            writeln!(f, " {}", create_function(name, index, 0, &function_name))?;
+            writeln!(
+                f,
+                " (global.set $function_{name}.{index} (call $rt.pop_object (i32.const {function_tag})))"
+            )?;
+        }
         f.write_char(')')?;
 
         for function in functions {
@@ -189,6 +252,19 @@ impl Display for WatModule {
         }
         Ok(())
     }
+}
+
+/// The call that replaces the newest values, which are this many captures, with a Function object.
+/// The index is that of the function in `WatModule::function_values`, and `name` is the WAT
+/// expression for the address of its name.
+///
+/// The object has the layout of a record, with the table index as the index of the variant.
+fn create_function(module: &str, index: usize, captures: u32, name: &str) -> String {
+    let tag = tag(WasmValueType::Function);
+    let table_index = format!("(i32.add (global.get $functions_{module}) (i32.const {index}))");
+    format!(
+        "(call $rt.create_composite (i32.const {tag}) {table_index} (i32.const {captures}) {name})"
+    )
 }
 
 /// Prints the content of a WAT string. Only printable ASCII is written as it is, and every
@@ -208,8 +284,9 @@ fn write_escaped(f: &mut Formatter<'_>, text: &str) -> Result {
 
 /// Prints the function as a WAT module field.
 ///
-/// Names need no escaping: Gleam names have only letters, digits and `_`, and module names
-/// also `/`. All of these can be in a WAT identifier, and so can the `.` between the two.
+/// Names need no escaping: Gleam names have only letters, digits and `_`, module names also
+/// `/`, and the names of anonymous functions `$`. All of these can be in a WAT identifier, and so
+/// can the `.` between the two.
 impl Display for WatFunction {
     fn fmt(&self, f: &mut Formatter<'_>) -> Result {
         let Self { name, arguments, space, body } = self;
@@ -264,6 +341,25 @@ impl Display for WatFunction {
                 )?,
                 Pending::Op(WatOp::Call(name)) => writeln!(f, "(call $fn_{name})")?,
                 Pending::Op(WatOp::ReturnCall(name)) => writeln!(f, "(return_call $fn_{name})")?,
+                Pending::Op(WatOp::PushNamedFunction { index }) => {
+                    let tag = tag(WasmValueType::Function);
+                    let module = &name.module;
+                    writeln!(
+                        f,
+                        "(call $rt.push_object (i32.const {tag}) (global.get $function_{module}.{index}))"
+                    )?;
+                }
+                Pending::Op(WatOp::CreateFunction { index, captures }) => {
+                    // An anonymous function has no name, so it is 0.
+                    let op = create_function(&name.module, *index, *captures, "(i32.const 0)");
+                    writeln!(f, "{op}")?;
+                }
+                Pending::Op(WatOp::CallValue { arguments }) => {
+                    writeln!(f, "(call $rt.call_value (i32.const {arguments}))")?;
+                }
+                Pending::Op(WatOp::ReturnCallValue { arguments }) => {
+                    writeln!(f, "(return_call $rt.call_value (i32.const {arguments}))")?;
+                }
                 Pending::Op(WatOp::BinOp(kind)) => writeln!(f, "(call $rt.{})", kind.name())?,
                 Pending::Op(WatOp::StringStartsWith { prefix }) => {
                     let module = &name.module;
