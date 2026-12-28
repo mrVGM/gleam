@@ -14,4 +14,4 @@ pub fn main() {
 
 
 ----- COMPILED WASM
-(func $fn_my/mod.main (result Bool) (block $bl_1 (@echo (@bin_op and (@a_const_bool true) (@a_const_bool false))) (@echo (@bin_op and (@a_const_bool true) (@a_const_bool true))) (@echo (@bin_op or (@a_const_bool false) (@a_const_bool false))) (@echo (@bin_op or (@a_const_bool false) (@a_const_bool true)))))
+(func $fn_my/mod.main (result Bool) (block $bl_1 (@echo (@if (@a_const_bool true) (then (@a_const_bool false)) (else (@a_const_bool false)))) (@echo (@if (@a_const_bool true) (then (@a_const_bool true)) (else (@a_const_bool false)))) (@echo (@if (@a_const_bool false) (then (@a_const_bool true)) (else (@a_const_bool false)))) (@echo (@if (@a_const_bool false) (then (@a_const_bool true)) (else (@a_const_bool true))))))

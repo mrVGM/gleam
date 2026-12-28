@@ -10,8 +10,6 @@ pub struct WasmFunctionArg {
 
 #[derive(Debug, Clone, Copy)]
 pub enum ABinOpKind {
-    And,
-    Or,
     Eq,
     NotEq,
     LtInt,
@@ -37,8 +35,6 @@ pub enum ABinOpKind {
 impl<'a> Documentable<'a> for ABinOpKind {
     fn to_doc(self) -> Document<'a> {
         match self {
-            ABinOpKind::And => "and",
-            ABinOpKind::Or => "or",
             ABinOpKind::Eq => "eq",
             ABinOpKind::NotEq => "not_eq",
             ABinOpKind::LtInt => "lt_int",
@@ -236,6 +232,7 @@ pub enum WasmOp {
     /// A bit array made of the segments, one after the other.
     ABitArray(Vec<WasmSegment>),
 
+    /// Runs both operands, the left one first.
     ABinOp {
         kind: ABinOpKind,
         left: Box<WasmOp>,

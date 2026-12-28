@@ -256,8 +256,21 @@ fn statement_to_op(statement: &Statement<Arc<Type>, TypedExpr>, scope: &mut Scop
 fn binop_to_op(operator: &BinOp, left: WasmOp, right: WasmOp) -> WasmOp {
     let (left, right) = (Box::new(left), Box::new(right));
     let kind = match operator {
-        BinOp::And => ABinOpKind::And,
-        BinOp::Or => ABinOpKind::Or,
+        // The right operand only runs if the left one doesn't decide the result.
+        BinOp::And => {
+            return WasmOp::AIf {
+                condition: left,
+                then: right,
+                else_: Box::new(WasmOp::ABool(false)),
+            };
+        }
+        BinOp::Or => {
+            return WasmOp::AIf {
+                condition: left,
+                then: Box::new(WasmOp::ABool(true)),
+                else_: right,
+            };
+        }
         BinOp::Eq => ABinOpKind::Eq,
         BinOp::NotEq => ABinOpKind::NotEq,
         BinOp::LtInt => ABinOpKind::LtInt,

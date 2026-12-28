@@ -10,8 +10,8 @@ pub fn neither(x: Bool) -> Bool { !{ x || neither(x) } }
 
 
 ----- COMPILED WASM
-(func $fn_my/mod.both (param $arg_x Bool) (result Bool) (block $bl_1 (@bin_op and (local.get $arg_x) (call $fn_my/mod.both (@bin_op eq (local.get $arg_x) (@a_const_bool false))))))
+(func $fn_my/mod.both (param $arg_x Bool) (result Bool) (block $bl_1 (@if (local.get $arg_x) (then (return_call $fn_my/mod.both (@bin_op eq (local.get $arg_x) (@a_const_bool false)))) (else (@a_const_bool false)))))
 
-(func $fn_my/mod.either (param $arg_x Bool) (result Bool) (block $bl_1 (@bin_op or (call $fn_my/mod.both (local.get $arg_x)) (call $fn_my/mod.either (local.get $arg_x)))))
+(func $fn_my/mod.either (param $arg_x Bool) (result Bool) (block $bl_1 (@if (call $fn_my/mod.both (local.get $arg_x)) (then (@a_const_bool true)) (else (return_call $fn_my/mod.either (local.get $arg_x))))))
 
-(func $fn_my/mod.neither (param $arg_x Bool) (result Bool) (block $bl_1 (@bin_op eq (block $bl_2 (@bin_op or (local.get $arg_x) (call $fn_my/mod.neither (local.get $arg_x)))) (@a_const_bool false))))
+(func $fn_my/mod.neither (param $arg_x Bool) (result Bool) (block $bl_1 (@bin_op eq (block $bl_2 (@if (local.get $arg_x) (then (@a_const_bool true)) (else (call $fn_my/mod.neither (local.get $arg_x))))) (@a_const_bool false))))

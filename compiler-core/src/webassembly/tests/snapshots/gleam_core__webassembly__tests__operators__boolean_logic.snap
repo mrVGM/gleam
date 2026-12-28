@@ -9,6 +9,6 @@ pub fn or() { 1 < 2 || 3 < 4 }
 
 
 ----- COMPILED WASM
-(func $fn_my/mod.and (result Bool) (block $bl_1 (@bin_op and (@bin_op lt_int (@a_const_int 1) (@a_const_int 2)) (@bin_op lt_int (@a_const_int 3) (@a_const_int 4)))))
+(func $fn_my/mod.and (result Bool) (block $bl_1 (@if (@bin_op lt_int (@a_const_int 1) (@a_const_int 2)) (then (@bin_op lt_int (@a_const_int 3) (@a_const_int 4))) (else (@a_const_bool false)))))
 
-(func $fn_my/mod.or (result Bool) (block $bl_1 (@bin_op or (@bin_op lt_int (@a_const_int 1) (@a_const_int 2)) (@bin_op lt_int (@a_const_int 3) (@a_const_int 4)))))
+(func $fn_my/mod.or (result Bool) (block $bl_1 (@if (@bin_op lt_int (@a_const_int 1) (@a_const_int 2)) (then (@a_const_bool true)) (else (@bin_op lt_int (@a_const_int 3) (@a_const_int 4))))))
