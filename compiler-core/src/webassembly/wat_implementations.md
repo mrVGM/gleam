@@ -99,7 +99,10 @@ creates them, so they are never freed and need no special check.
 ### Allocator
 
 TLSF, handwritten in `runtime.wat`. Allocating and freeing take constant time, and free
-neighbours are merged. It grows the wasm memory when no free block is large enough.
+neighbours are merged. It grows the wasm memory when no free block is large enough, to at
+least twice its size. If there is no memory left, the program traps without a message.
+
+New memory is already a valid empty heap, so the allocator needs no init function.
 
 ### Stack
 
@@ -210,6 +213,8 @@ may contain an absolute address or table index:
 - **Function values** are passive `elem` segments. At start, a module grows the shared
   table and remembers where its part begins.
 - **Constants** are pairs of mutable globals, for the tag and the data, set at start in the existing order.
+- **The runtime** has names that start with `$rt.`, which compiled names can't. It is the
+  first fragment of a program, because imports have to come before everything else.
 - All of this happens in one `$init_<module>` function. The linker adds the runtime once
   and exports a `main` that calls every init in link order, then the program's `main`,
   and releases its result.
@@ -277,10 +282,11 @@ the compiler stops with a clear message instead of writing broken WAT.
 - `cargo test -p gleam-core webassembly` after each commit, `cargo check --workspace`
   before it, and `cargo test -p gleam-core` at the end of each stage.
 - wasmtime validates every module that `assert_run!` compiles.
-- **Leaks:** the runtime counts live objects and exports the number. `assert_run!` checks
-  that it is the same after `main` as after the inits, except for programs that panic.
+- **Leaks:** the allocator counts live blocks and exports the number. `assert_run!` checks
+  that it is the same after `main` as after the inits, except for programs that panic. The
+  blocks of the runtime's own stacks count too, so these are created before the inits end.
 - **Double frees:** in tests, freed objects get a marker as their count and their memory
-  isn't reused. Retaining or releasing one traps.
+  isn't reused. Retaining or releasing one traps. They don't count as live blocks.
 - **Stack and memory:** a tail-recursive loop of a million steps that allocates, and
   freeing a list of a million elements.
 - Every tour sample already in `tests/` gets an `assert_run!`, as far as its features are
