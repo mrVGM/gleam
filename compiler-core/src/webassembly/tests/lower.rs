@@ -103,7 +103,8 @@ fn nested_subtractions(last: i64) -> WasmOp {
 }
 
 /// The WAT of a Gleam module, which exports its function `run`. The tests that use it only call
-/// `$rt.init` and not the init of the module, so there must be no string literals in it.
+/// `$rt.init` and not the init of the module, so there must be no string literals in it, and it
+/// can't create variants without fields.
 fn compile_run(src: &str) -> String {
     format!(r#"{}(export "run" (func $fn_my/mod.run))"#, compile_wat(src))
 }
@@ -721,6 +722,31 @@ fn deeply_nested_fields() {
     assert_eq!(function.space, 1);
 }
 
+/// `main` uses the fixed record for `Leaf` twice, and the pattern in `add` needs none.
+#[test]
+fn records() {
+    insta::assert_snapshot!(compile_wat(
+        "
+pub type Tree {
+  Leaf
+  Node(left: Tree, value: Int, right: Tree)
+}
+
+pub fn main() {
+  let tree = Node(Leaf, 1, Leaf)
+  add(Node(..tree, value: 2))
+}
+
+fn add(tree) {
+  case tree {
+    Leaf -> 0
+    Node(right:, ..) -> tree.value + add(right)
+  }
+}
+"
+    ));
+}
+
 #[test]
 fn deeply_nested_records() {
     let op = (0..10_000).fold(WasmOp::ANil, |field, _| record(vec![field]));
@@ -785,6 +811,38 @@ fn call_of_another_module() {
 #[should_panic(expected = "doesn't support function values yet, which my/mod.main needs")]
 fn call_of_a_function_value() {
     let _ = compile_wat("pub fn main(f) { f(1) }");
+}
+
+/// It only needs a slot. The code after the panic isn't compiled, so the module doesn't have
+/// its record, and a pattern needs none. `B` and `D` have the same index, so they share one.
+#[test]
+fn variants_without_fields() {
+    let function = lower_main(record(vec![]));
+    assert_eq!(function.body.len(), 1);
+    assert_eq!(function.space, 1);
+
+    let modules = compile_modules(&[(
+        "my/mod",
+        "
+pub type T { A B }
+pub type U { C D E F }
+
+pub fn main() {
+  #(E, B, D, B)
+  panic
+  F
+}
+
+pub fn is_a(x) {
+  case x {
+    A -> True
+    B -> False
+  }
+}
+",
+    )]);
+    let module = lower_module("my/mod", &module_to_ops(&modules[0]));
+    assert_eq!(module.fixed_records.into_iter().collect::<Vec<_>>(), [2, 1]);
 }
 
 /// Only a direct call of a constructor creates a record.

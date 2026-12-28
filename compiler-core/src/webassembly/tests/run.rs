@@ -1,7 +1,11 @@
 use wasmtime::Trap;
 
-use crate::webassembly::tests::{
-    Run, assert_run, call, host::Program, run_code, run_gleam, run_wat,
+use crate::webassembly::{
+    expr::module_to_ops,
+    lower::lower_module,
+    tests::{
+        Run, assert_run, call, compile_modules, host::Program, run_code, run_gleam, run_wat,
+    },
 };
 
 #[test]
@@ -119,6 +123,11 @@ pub fn main() {
 fn echo_without_content() {
     assert_run!(
         r#"
+pub type T {
+  A
+  B(Int)
+}
+
 pub fn main() {
   let list = echo ["a" <> "b", "c"]
   echo []
@@ -126,9 +135,20 @@ pub fn main() {
   echo #()
   let assert [first, ..] = tuple.0
   echo first
+  echo B(1)
+  echo A
+  echo Ok(list)
 }
 "#,
-        "Internal List\nInternal List\nInternal Tuple\nInternal Tuple\n\"ab\"\n"
+        r#"Internal List
+Internal List
+Internal Tuple
+Internal Tuple
+"ab"
+Internal Record
+Internal Record
+Internal Record
+"#
     );
 }
 
@@ -703,6 +723,8 @@ fn panics() {
         ("[echo 1, panic, echo 2]", "1\n"),
         ("[echo 1, ..panic]", "1\n"),
         ("#(echo 1, panic, echo 2)", "1\n"),
+        // In a record.
+        ("T(echo 1, panic, echo 2)", "1\n"),
         // In an argument and in a called function.
         ("add(echo 1, panic, echo 2)", "1\n"),
         ("print_and_panic() echo 2", "1\n"),
@@ -713,9 +735,14 @@ fn panics() {
         ("let assert [a] = [echo 1, echo 2] echo a", "1\n2\n"),
         ("let assert [_, ..] = [] echo 1", ""),
         ("let assert #(1, [b]) = #(1, [2, 3]) echo b", ""),
+        ("let assert E = T(1, 2, 3) echo 1", ""),
+        ("let assert T(1, b, _) = T(echo 2, 2, 3) echo b", "2\n"),
+        ("let assert Error(e) = Ok(echo 10) echo e", "10\n"),
+        ("let assert Ok(T(..)) = Ok(E) echo 1", ""),
     ] {
         let run = run_gleam(&format!(
             "
+pub type T {{ E T(Int, Int, Int) }}
 pub fn main() {{ {body} }}
 fn add(a, b, c) {{ echo 3 a + b + c }}
 fn print_and_panic() {{ let x = echo 1 panic x }}
@@ -1078,6 +1105,213 @@ fn check(list, next) {{
     );
 }
 
+/// The fields are read from variables, by patterns, and from a record that nothing else uses.
+/// `Point` is a fixed record that is also a field of others.
+#[test]
+fn records() {
+    assert_run!(
+        r#"
+pub type Shape {
+  Point
+  Circle(name: String, radius: Int)
+  Rect(name: String, width: Int, height: Int)
+  Group(first: Shape, rest: Shape)
+}
+
+pub type Box {
+  Box(name: String, shape: Shape)
+}
+
+pub fn main() {
+  let name = "a" <> "b"
+  let circle = Circle(name, 2)
+  let rect = Rect(height: 4, name: "rect", width: 3)
+  echo describe(Point)
+  echo describe(circle)
+  echo describe(rect)
+  echo describe(Group(Point, Group(circle, rect)))
+  echo describe(Group(Point, Point))
+  let box = Box(name <> "!", circle)
+  echo box.name
+  echo describe(box.shape)
+  echo describe(Box("temporary", rect).shape)
+  let Box(shape: shape, ..) as same = box
+  echo describe(shape) <> same.name
+  let assert Circle(radius:, ..) = shape
+  echo radius
+  echo circle.radius + rect.width
+  let assert Point = Point
+  Box("dropped", circle)
+  Point
+  Box(name, Point)
+}
+
+fn describe(shape: Shape) -> String {
+  case shape {
+    Point -> "point"
+    Circle(name, radius: 2) -> name <> " 2"
+    Circle(..) -> "circle"
+    Group(Point, Point) -> "points"
+    Group(first, rest) -> describe(first) <> ", " <> describe(rest)
+    Rect(name: "r" <> rest, ..) -> rest
+    Rect(..) -> "rect"
+  }
+}
+"#,
+        r#""point"
+"ab 2"
+"ect"
+"point, ab 2, ect"
+"points"
+"ab!"
+"ab 2"
+"ect"
+"ab 2ab!"
+2
+5
+"#
+    );
+}
+
+/// The updated records are variables and the result of a call. The last update runs its
+/// arguments in the order of the fields.
+#[test]
+fn updates() {
+    assert_run!(
+        r#"
+pub type Person {
+  Person(name: String, age: Int, pet: Pet)
+}
+
+pub type Pet {
+  NoPet
+  Pet(name: String)
+}
+
+pub fn main() {
+  let a = Person("a" <> "b", 1, NoPet)
+  let b = Person(..a, age: a.age + 1)
+  let c = Person(..b, pet: Pet("cat"), name: b.name <> "c")
+  let d = Person(..older(c), name: "d")
+  show(a)
+  show(b)
+  show(c)
+  show(d)
+  show(Person(..c, name: echo "name", pet: { echo "pet" NoPet }))
+}
+
+fn older(person: Person) -> Person {
+  Person(..person, age: person.age + 10)
+}
+
+fn show(person: Person) {
+  echo person.name
+  echo person.age
+  echo case person {
+    Person(pet: Pet(name), ..) -> name
+    Person(pet: NoPet, ..) -> "none"
+  }
+}
+"#,
+        r#""ab"
+1
+"none"
+"ab"
+2
+"none"
+"abc"
+2
+"cat"
+"d"
+12
+"cat"
+"name"
+"pet"
+"name"
+2
+"none"
+"#
+    );
+}
+
+/// `Ok` and `Error` are records too. `None` and `DivisionByZero` are fields of other records.
+#[test]
+fn results_and_generics() {
+    assert_run!(
+        r#"
+pub type Option(a) {
+  Some(a)
+  None
+}
+
+pub type Failure {
+  DivisionByZero
+  Negative(Int)
+}
+
+pub fn main() {
+  show(divide(7, 2))
+  show(divide(7, 0))
+  show(divide(-7, 2))
+  echo unwrap(Some("text"), "default")
+  echo unwrap(None, "default")
+  echo unwrap(unwrap(Some(Some(1)), None), 2)
+  echo unwrap(first([]), 3)
+  echo unwrap(first([4, 5]), 3)
+  let assert Ok(None) = Ok(None)
+  let assert Ok(x) = divide(9, 3)
+  echo x
+  echo case Some(1), None {
+    Some(_), Some(_) -> "both"
+    None, _ | _, None -> "one is missing"
+  }
+  Ok(Nil)
+}
+
+fn divide(a: Int, b: Int) -> Result(Int, Failure) {
+  case a, b {
+    _, 0 -> Error(DivisionByZero)
+    _, _ if a < 0 -> Error(Negative(a))
+    _, _ -> Ok(a / b)
+  }
+}
+
+fn show(result: Result(Int, Failure)) {
+  case result {
+    Ok(number) -> echo number
+    Error(DivisionByZero) -> echo 0
+    Error(Negative(number)) -> echo number
+  }
+}
+
+fn unwrap(option: Option(a), default: a) -> a {
+  case option {
+    Some(value) -> value
+    None -> default
+  }
+}
+
+fn first(list: List(a)) -> Option(a) {
+  case list {
+    [first, ..] -> Some(first)
+    [] -> None
+  }
+}
+"#,
+        r#"3
+0
+-7
+"text"
+"default"
+1
+3
+4
+3
+"one is missing"
+"#
+    );
+}
+
 /// The type has one variant, so no pattern checks it. A field is read from a variable and from
 /// another field.
 #[test]
@@ -1108,6 +1342,130 @@ fn f(line: Line) {
 "#,
         "\"vertical\"\n\"horizontal\"\n\"other\"\n"
     );
+}
+
+/// The fields print, so the output shows their order. The type checker sorts them by position, so
+/// 7 comes before 6.
+#[test]
+fn fields_run_in_order() {
+    assert_run!(
+        "
+pub type T { T(a: Int, b: T, c: Int) E }
+pub fn main() {
+  let t = T(echo 1, { echo 2 T(echo 3, E, echo 4) }, c: echo 5)
+  let t = T(c: echo 6, a: echo 7, b: t)
+  t.c
+  echo t.a
+}
+",
+        "1\n2\n3\n4\n5\n7\n6\n7\n"
+    );
+}
+
+/// The tree is at most 25 levels deep. Every insertion copies the nodes on its way, and the new
+/// tree shares all others with the old one.
+#[test]
+fn tree() {
+    assert_run!(
+        "
+pub type Tree {
+  Leaf
+  Node(left: Tree, value: Int, right: Tree)
+}
+
+pub fn main() {
+  let tree = build(1000, 7, Leaf)
+  echo size(tree)
+  echo sum(tree)
+  echo contains(tree, 500)
+  echo contains(tree, 1001)
+  echo is_sorted(to_list(tree, []))
+}
+
+// The numbers from 0 to 1008 in a mixed order.
+fn build(steps, value, tree) {
+  case steps {
+    0 -> tree
+    _ -> build(steps - 1, { value * 11 + 3 } % 1009, insert(tree, value))
+  }
+}
+
+fn insert(tree, new) {
+  case tree {
+    Leaf -> Node(Leaf, new, Leaf)
+    Node(left, value, right) if new < value -> Node(insert(left, new), value, right)
+    Node(left, value, right) if new > value -> Node(left, value, insert(right, new))
+    _ -> tree
+  }
+}
+
+fn size(tree) {
+  case tree {
+    Leaf -> 0
+    Node(left, _, right) -> size(left) + 1 + size(right)
+  }
+}
+
+fn sum(tree) {
+  case tree {
+    Leaf -> 0
+    Node(left, value, right) -> sum(left) + value + sum(right)
+  }
+}
+
+fn contains(tree, wanted) {
+  case tree {
+    Leaf -> False
+    Node(value:, ..) if value == wanted -> True
+    Node(left, value, _) if wanted < value -> contains(left, wanted)
+    Node(right:, ..) -> contains(right, wanted)
+  }
+}
+
+fn to_list(tree, rest) {
+  case tree {
+    Leaf -> rest
+    Node(left, value, right) -> to_list(left, [value, ..to_list(right, rest)])
+  }
+}
+
+fn is_sorted(list) {
+  case list {
+    [a, b, ..] if a >= b -> False
+    [_, ..rest] -> is_sorted(rest)
+    [] -> True
+  }
+}
+",
+        "1000\n504318\nTrue\nTrue\nTrue\n"
+    );
+}
+
+/// `None` of `a` and of `b` have the same index, so they share a fixed record of `my/mod`. The
+/// other two modules have only types, so `my/mod` can run without them.
+#[test]
+fn variants_of_other_modules() {
+    let modules = compile_modules(&[
+        ("a", "pub type Option(a) { Some(a) None }"),
+        ("b", "pub type T { Some(Int) None }"),
+        (
+            "my/mod",
+            "
+import a.{Some}
+import b
+pub fn main() {
+  echo f(Some(2))
+  echo f(a.None)
+  echo g(b.None)
+  echo g(b.Some(4))
+}
+fn f(x) { case x { Some(n) -> n a.None -> 1 } }
+fn g(x) { case x { b.Some(n) -> n b.None -> 3 } }
+",
+        ),
+    ]);
+    let code = lower_module("my/mod", &module_to_ops(&modules[2])).to_string();
+    assert_eq!(run_code(&code), Run { output: "2\n1\n3\n4\n".into(), trap: None });
 }
 
 /// Each step frees the tuple and the list of the step before. The run that keeps freed objects

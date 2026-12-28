@@ -20,6 +20,10 @@ pub struct WatModule {
     /// The content of its string literals, including the prefixes in patterns. Each one is there
     /// once, in the order of first use.
     pub strings: IndexSet<String>,
+    /// The variant indices of the records without fields that it creates, in the order of first
+    /// use. Each index is there once, also when variants of several types have it. Such a record
+    /// holds nothing but its index, and the type checker keeps the types apart.
+    pub fixed_records: IndexSet<usize>,
     pub functions: Vec<WatFunction>,
 }
 
@@ -77,6 +81,9 @@ pub enum WatOp {
     CreateTuple { fields: u32 },
     /// Replaces the newest value, a tuple, with its field at this index.
     TupleGet { index: u64 },
+    /// Pushes the record without fields that has this index in `WatModule::fixed_records`, and
+    /// retains it. The module is that of the function.
+    PushFixedRecord { index: usize },
     /// Replaces the newest values, which are this many fields, with a record of them. There is
     /// at least one. `variant` is the position of its variant in the custom type.
     CreateRecord { variant: usize, fields: u32 },
@@ -136,14 +143,21 @@ enum Pending<'a> {
 /// Each string literal is a passive data segment and a global with the same name. The init
 /// creates a String object, fills it from the segment, and keeps its address in the global.
 /// This is the module's own reference to the object, so the literal is never freed.
+///
+/// Each fixed record also has a global, and the init moves the only reference to the record there.
+/// It creates them on the program stack, one at a time. It reserves no space for that, because
+/// `$rt.init` runs first and makes a stack with 16 slots.
 impl Display for WatModule {
     fn fmt(&self, f: &mut Formatter<'_>) -> Result {
-        let Self { name, strings, functions } = self;
+        let Self { name, strings, fixed_records, functions } = self;
         for (index, text) in strings.iter().enumerate() {
             write!(f, "(data $string_{name}.{index} \"")?;
             write_escaped(f, text)?;
             writeln!(f, "\")")?;
             writeln!(f, "(global $string_{name}.{index} (mut i32) (i32.const 0))\n")?;
+        }
+        for index in 0..fixed_records.len() {
+            writeln!(f, "(global $record_{name}.{index} (mut i32) (i32.const 0))\n")?;
         }
 
         writeln!(f, "(func $init_{name}")?;
@@ -155,6 +169,17 @@ impl Display for WatModule {
             writeln!(
                 f,
                 " (memory.init {string} (i32.add (global.get {string}) (i32.const 8)) (i32.const 0) (i32.const {length}))"
+            )?;
+        }
+        let record_tag = tag(WasmValueType::Record);
+        for (index, variant) in fixed_records.iter().enumerate() {
+            writeln!(
+                f,
+                " (call $rt.create_composite (i32.const {record_tag}) (i32.const {variant}) (i32.const 0) (i32.const 0))"
+            )?;
+            writeln!(
+                f,
+                " (global.set $record_{name}.{index} (call $rt.pop_object (i32.const {record_tag})))"
             )?;
         }
         f.write_char(')')?;
@@ -267,6 +292,14 @@ impl Display for WatFunction {
                 Pending::Op(WatOp::TupleGet { index }) => {
                     let tag = tag(WasmValueType::Tuple);
                     writeln!(f, "(call $rt.get_field (i32.const {tag}) (i32.const {index}))")?;
+                }
+                Pending::Op(WatOp::PushFixedRecord { index }) => {
+                    let tag = tag(WasmValueType::Record);
+                    let module = &name.module;
+                    writeln!(
+                        f,
+                        "(call $rt.push_object (i32.const {tag}) (global.get $record_{module}.{index}))"
+                    )?;
                 }
                 Pending::Op(WatOp::CreateRecord { variant, fields }) => {
                     let tag = tag(WasmValueType::Record);

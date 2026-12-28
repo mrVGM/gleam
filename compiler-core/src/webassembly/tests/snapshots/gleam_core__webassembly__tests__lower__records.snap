@@ -1,0 +1,52 @@
+---
+source: compiler-core/src/webassembly/tests/lower.rs
+expression: "compile_wat(\"\npub type Tree {\n  Leaf\n  Node(left: Tree, value: Int, right: Tree)\n}\n\npub fn main() {\n  let tree = Node(Leaf, 1, Leaf)\n  add(Node(..tree, value: 2))\n}\n\nfn add(tree) {\n  case tree {\n    Leaf -> 0\n    Node(right:, ..) -> tree.value + add(right)\n  }\n}\n\")"
+---
+(global $record_my/mod.0 (mut i32) (i32.const 0))
+
+(func $init_my/mod
+ (call $rt.create_composite (i32.const 8) (i32.const 0) (i32.const 0) (i32.const 0))
+ (global.set $record_my/mod.0 (call $rt.pop_object (i32.const 8)))
+)
+
+(func $fn_my/mod.add
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 1) (i32.const 4)))
+ (call $rt.push_copy (local.get $start) (i32.const 0))
+ (call $rt.is_variant (i32.const 0))
+ (if (call $rt.pop_bool)
+  (then
+   (call $rt.push (i32.const 1) (i64.const 0))
+  )
+  (else
+   (call $rt.push_copy (local.get $start) (i32.const 0))
+   (call $rt.get_field (i32.const 8) (i32.const 2))
+   (call $rt.push_copy (local.get $start) (i32.const 1))
+   (call $rt.push_copy (local.get $start) (i32.const 0))
+   (call $rt.get_field (i32.const 8) (i32.const 1))
+   (call $rt.push_copy (local.get $start) (i32.const 2))
+   (call $fn_my/mod.add)
+   (call $rt.add_int)
+   (call $rt.release_below (local.get $start) (i32.const 2) (i32.const 1))
+   (call $rt.release_below (local.get $start) (i32.const 1) (i32.const 1))
+  )
+ )
+ (call $rt.release_below (local.get $start) (i32.const 0) (i32.const 1))
+)
+
+(func $fn_my/mod.main
+ (local $start i32)
+ (local.set $start (call $rt.enter (i32.const 0) (i32.const 4)))
+ (call $rt.push_object (i32.const 8) (global.get $record_my/mod.0))
+ (call $rt.push (i32.const 1) (i64.const 1))
+ (call $rt.push_object (i32.const 8) (global.get $record_my/mod.0))
+ (call $rt.create_composite (i32.const 8) (i32.const 1) (i32.const 3) (i32.const 0))
+ (call $rt.push_copy (local.get $start) (i32.const 0))
+ (call $rt.get_field (i32.const 8) (i32.const 0))
+ (call $rt.push (i32.const 1) (i64.const 2))
+ (call $rt.push_copy (local.get $start) (i32.const 0))
+ (call $rt.get_field (i32.const 8) (i32.const 2))
+ (call $rt.create_composite (i32.const 8) (i32.const 1) (i32.const 3) (i32.const 0))
+ (call $rt.release_below (local.get $start) (i32.const 0) (i32.const 1))
+ (return_call $fn_my/mod.add)
+)

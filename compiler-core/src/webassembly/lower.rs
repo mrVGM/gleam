@@ -20,14 +20,15 @@ use crate::webassembly::{
 pub fn lower_module(name: &str, ops: &[WasmOp]) -> WatModule {
     let mut fixed_objects = FixedObjects::default();
     let functions = ops.iter().map(|op| lower_function(op, &mut fixed_objects)).collect();
-    let FixedObjects { strings } = fixed_objects;
-    WatModule { name: name.into(), strings, functions }
+    let FixedObjects { strings, records } = fixed_objects;
+    WatModule { name: name.into(), strings, fixed_records: records, functions }
 }
 
 /// What the functions of a module need from its init, as in `WatModule`.
 #[derive(Default)]
 struct FixedObjects {
     strings: IndexSet<String>,
+    records: IndexSet<usize>,
 }
 
 impl FixedObjects {
@@ -35,6 +36,13 @@ impl FixedObjects {
     /// it yet.
     fn string(&mut self, text: &str) -> usize {
         let (index, _) = self.strings.insert_full(text.into());
+        index
+    }
+
+    /// The index of the record without fields for the variant with this index, which is added if
+    /// the module doesn't have it yet.
+    fn record(&mut self, variant: usize) -> usize {
+        let (index, _) = self.records.insert_full(variant);
         index
     }
 }
@@ -395,7 +403,11 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 return self.add_read_steps(tuple, WatOp::TupleGet { index: *index });
             }
 
-            WasmOp::ARecord { fields, .. } if fields.is_empty() => "variants without fields",
+            WasmOp::ARecord { variant, fields } if fields.is_empty() => {
+                let index = self.fixed_objects.record(variant.index);
+                self.code.push(WatOp::PushFixedRecord { index });
+                return self.raise_height();
+            }
             WasmOp::ARecord { variant, fields } => {
                 self.steps.push(Step::CreateRecord {
                     variant: variant.index,

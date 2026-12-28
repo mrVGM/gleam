@@ -66,6 +66,7 @@ fn every_op() {
             WatOp::ListRest,
             WatOp::CreateTuple { fields: 2 },
             WatOp::TupleGet { index: 1 },
+            WatOp::PushFixedRecord { index: 11 },
             WatOp::CreateRecord { variant: 5, fields: 2 },
             WatOp::RecordIsVariant { variant: 5 },
             WatOp::RecordGet { index: 1 },
@@ -76,7 +77,8 @@ fn every_op() {
     insta::assert_snapshot!(function);
 }
 
-/// The last string has a character that changes the direction of the text.
+/// The last string has a character that changes the direction of the text. The variant
+/// index of each fixed record is different from its position.
 #[test]
 fn module_with_strings() {
     let texts = ["", "a \"b\" ~", "\\n", "\n", "a\0b\u{7f}", "é", "\u{202e}"];
@@ -89,6 +91,7 @@ fn module_with_strings() {
     let module = WatModule {
         name: "my/mod".into(),
         strings: texts.map(String::from).into_iter().collect(),
+        fixed_records: [4, 0].into_iter().collect(),
         functions: vec![main],
     };
     insta::assert_snapshot!(module);
