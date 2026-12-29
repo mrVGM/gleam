@@ -38,6 +38,9 @@ Also decided:
   wasmtime's `Linker`. It writes to stderr, as `echo` does on the other targets.
   No WASI needed. The host reads the text from the memory of the program, which
   `runtime.wat` exports as `memory`.
+- **External functions** use `@external(webassembly, "<module>", "<function>")`. A module
+  that ends with `.wat` is a file that is linked into the program, and anything else is an
+  import from the host. See "External functions" below.
 - **Int** is a wrapping `i64`. `x / 0` and `x % 0` give 0, as in Gleam elsewhere.
 - **Where wasmtime goes:** `compiler-core` is also built for the browser, so there it
   can only be a dev-dependency, for tests. `compiler-cli` gets it as a normal
@@ -373,8 +376,9 @@ may contain an absolute address or table index:
   the globals. The init calls these functions as its last step, in the order of `WasmOp`,
   which has every constant after those that it uses. The module keeps its reference to the
   value forever. Constants that nothing uses are set too.
-- **The runtime** has names that start with `$rt.`, which compiled names can't. It is the
-  first fragment of a program, because imports have to come before everything else.
+- **The runtime** has names that start with `$rt.`, which compiled names can't. It comes
+  first in a program, because it has an import, and those have to come before everything else.
+  Only the imports of external functions are before it.
 - All of this happens in one `$init_<module>` function. Every module has one, also when it
   is empty, so the linker can call it without looking at the code.
 - The linker adds the runtime once and writes two functions. `$init` calls `$rt.init`,
@@ -383,7 +387,49 @@ may contain an absolute address or table index:
   if the main module has no public `main` without arguments.
 - The linked file is one `(module $<package> ...)`. The files of the modules have no such
   wrapper and aren't valid on their own, because they use the runtime. A program exports only
-  `main` and `memory`.
+  `main` and `memory`, and `create_string` if an import results in a String.
+
+### External functions
+
+```gleam
+@external(webassembly, "./my_ffi.wat", "add")  // relative to this .gleam file
+pub fn add(a: Int, b: Int) -> Int
+
+@external(webassembly, "gleam", "print")       // the import of `gleam run`
+pub fn print(text: String) -> Nil
+```
+
+The other code gets plain wasm types. It sees nothing of the program stack.
+
+| Gleam | Parameters | Result |
+|---|---|---|
+| Int, Float | `i64`, `f64` | the same |
+| Bool | `i32`, 1 or 0 | `i32`, anything but 0 is True |
+| Nil | none | none |
+| String | two `i32`: the address of the UTF-8 bytes, and how many there are | `i32`: a new String object |
+
+The type checker rejects all other types for now, and external types.
+
+- **Strings:** arguments are borrowed, so they are only valid during the call. A result must be
+  a new object from `$rt.create_string(length)`, with valid UTF-8 from offset 8 on. The caller
+  takes over the only reference to it. A host uses the export `create_string` for this.
+- **Lowering:** an external becomes a normal `$fn_<module>.<name>`. It reads its arguments from
+  their slots, pushes the result and releases the arguments. So calls, tail calls and function
+  values need nothing special. The external is used even if there is a Gleam body too.
+- **Imports** are named `$import_<module>.<name>`, after the Gleam function. A program needs the
+  imports of all modules it contains, also of functions that it never calls. `gleam run` has only
+  `gleam.print`, and wasmtime names the one that is missing.
+- **`.wat` files** are lists of module fields without a `(module ...)`, like `runtime.wat`. They
+  can use `$rt.` names. They can't have imports, must refer to things by name and not by number,
+  and must not use fixed memory addresses, because the memory belongs to the allocator.
+- **Linking:** each file is in the program once, so modules that use the same one share its
+  globals. `ffi.rs` puts `ffi_<package>/<file>.` in front of every name in it, except those of the
+  runtime. It also finds what would break the rest of the program, such as a missing
+  parenthesis. Other mistakes in the file are reported by wasmtime when the program starts.
+- **Cached modules** have no syntax tree, so each module also gets a `<module>.externals.json`
+  for the linker. The build copies `.wat` files like the native files of the other targets.
+- Functions and constants that can't run on this target are left out, because they need a function
+  with only Erlang or JavaScript externals. The type checker makes sure that nothing uses them.
 
 ## Files
 
@@ -393,6 +439,7 @@ In `compiler-core/src/webassembly/`:
 - `wasm_value.rs`: renumbered type ids
 - `lower.rs`, `wat_op.rs`, `runtime.wat`: new
 - `link.rs`: runtime, inits, start function
+- `external.rs`, `ffi.rs`: external functions, and the `.wat` files with them
 - `tests/`: `assert_wasm!` keeps its `WasmOp` snapshots, through a new
   `module_to_op_string`. A new `assert_run!` runs a program and checks what it prints.
 
@@ -443,7 +490,7 @@ Each stage is a few small commits, and all tests pass after each commit.
 
 ## Not included
 
-Externals (so `gleam_stdlib` too), `case` on bit arrays, UTF codepoints in
+`gleam_stdlib`, externals with other types than those above, `case` on bit arrays, UTF codepoints in
 bit arrays, which no program can get without it, `echo ... as`, source locations
 in messages, and Ints beyond 64 bits. Where the lowering meets something not implemented,
 the compiler stops with a clear message instead of writing broken WAT.

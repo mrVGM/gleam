@@ -28,6 +28,8 @@ What works:
   freed object, and that the heap is intact.
 - `gleam build --target wasm` writes the WAT of each module, and one linked file that
   wasmtime can run. It imports `gleam.print`, and exports `main` and `memory`.
+- `@external(webassembly, ...)` calls functions from `.wat` files and from the host, with Int,
+  Float, Bool, Nil and String.
 - `gleam run --target wasm` runs the linked file in wasmtime, inside the `gleam` process
   (`compiler-cli/src/run_wasm.rs`). All output goes to stderr. The exit code is 1 after a
   panic or another trap, and 130 after Ctrl+C.
@@ -132,6 +134,7 @@ Not decided yet:
   other constants
 - Imports of modules, with qualified, aliased and unqualified functions, constants
   and constructors
+- External functions, from `.wat` files and from the host
 - One file for the whole program, `build/dev/webassembly/<package>.wat`
 
 ## Tour lessons used
@@ -284,8 +287,14 @@ Not decided yet:
   error.
 - `echo` with a message (`echo x as "..."`) is not implemented. `AEcho` also lacks
   the source location that the other targets print.
-- Functions without a body, which only have externals, make the compiler panic. So
-  projects that depend on `gleam_stdlib` can't be built.
+- Projects that depend on `gleam_stdlib` can't be built. Functions with only Erlang and
+  JavaScript externals are left out, but modules such as `gleam/string` also have code
+  with `@target` that has no variant for this target.
+- Externals can't have lists, tuples, records, functions, bit arrays or generic types as
+  arguments or results, and types can't be external.
+- Mistakes in a `.wat` file that only wasmtime finds, such as a wrong type, are reported when the
+  program runs. The message names the function but not the line.
+- A program needs the host imports of every module in it, also of functions it never calls.
 - Packages without a module named after them get no linked file, and the linked file
   includes functions that nothing calls.
 - `gleam run -m` with another module, `gleam test` and `gleam dev` show an error, because only
