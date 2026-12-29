@@ -13,7 +13,7 @@ You coordinate. One agent writes the task and another implements it. They work i
 working tree, so run only one at a time and don't edit files while one is running.
 
 Before starting, read the design and `compiler-core/src/webassembly/PROGRESS.md`, and
-check that the branch is `wat_generation`. Then run `card.ts list`:
+check that the branch is `wasm_target_gen`. Then run `card.ts list`:
 
 - **No pass in progress:** the working tree must be clean. If it isn't, stop and ask.
 - **A pass in progress** was left by an earlier session. Continue it from its task file,
@@ -115,7 +115,7 @@ has been checked.
   `cargo check --workspace` and `cargo test -p gleam-core webassembly`.
 - Commit everything in the working tree, so that what was checked is what is committed.
   Don't write the next change before the current one is committed.
-- Commit only to `wat_generation`. Never push or merge.
+- Commit only to `wasm_target_gen`. Never push or merge.
 
 ## Stop and ask when
 

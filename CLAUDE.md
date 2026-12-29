@@ -45,9 +45,8 @@ with each session, or by hand with `bun .claude/dashboard/server.ts`.
   directory, the `compiler-core/src/webassembly.rs` file and the
   `.claude/dashboard/` directory. If a task needs a change anywhere else, stop
   and tell the user what change is needed and why, instead of making it.
-- `/wat-loop` works on the `wat_generation` branch, and `/wasm-loop` on
-  `wasm_target_gen`. Claude may commit to them, but must not merge them into
-  other branches and must not push to GitHub.
+- Both loops work on the `wasm_target_gen` branch. Claude may commit to it, but
+  must not merge it into other branches and must not push to GitHub.
 - Agents that write code should use the LSP tool (rust-analyzer) to understand
   the repository better: go to definition, find references, hover for types,
   and diagnostics after edits. It can return empty results while it is still
