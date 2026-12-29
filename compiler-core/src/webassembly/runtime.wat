@@ -84,7 +84,7 @@
 ;; The rest of the first page is not used by the allocator, except for the word at 65532.
 
 ;; How many blocks are allocated and not yet freed.
-(global $rt.live_blocks (export "live_blocks") (mut i32) (i32.const 0))
+(global $rt.live_blocks (mut i32) (i32.const 0))
 
 (global $rt.first_level (mut i32) (i32.const 0))
 

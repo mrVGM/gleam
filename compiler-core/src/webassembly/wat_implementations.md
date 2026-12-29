@@ -443,7 +443,7 @@ the compiler stops with a clear message instead of writing broken WAT.
 - `cargo test -p gleam-core webassembly` after each commit, `cargo check --workspace`
   before it, and `cargo test -p gleam-core` at the end of each stage.
 - wasmtime validates every module that `assert_run!` compiles.
-- **Leaks:** the allocator counts live blocks and exports the number. `assert_run!` checks
+- **Leaks:** the allocator counts live blocks, and tests export the number. `assert_run!` checks
   that it is the same after `main` as after the inits, except for programs that panic. The
   blocks of the runtime's own stacks count too, so these are created before the inits end.
   The program stack must be empty after `main`.

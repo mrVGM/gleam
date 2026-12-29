@@ -16,6 +16,7 @@ use crate::webassembly::link::RUNTIME;
 pub const HEAP_EXPORTS: &str = r#"
 (export "alloc" (func $rt.alloc))
 (export "free" (func $rt.free))
+(export "live_blocks" (global $rt.live_blocks))
 (export "first_level" (global $rt.first_level))
 "#;
 
