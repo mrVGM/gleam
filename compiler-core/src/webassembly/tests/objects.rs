@@ -146,6 +146,17 @@ impl Objects {
         (tag, u64::from(high) << 32 | u64::from(low))
     }
 
+    /// The length in bits and the bytes of a BitArray that the runtime created. It must have a
+    /// count of 1. From now on, it is one of the objects that must exist.
+    pub fn add_created_bit_array(&mut self, bit_array: Value) -> (u32, Vec<u8>) {
+        assert_eq!(bit_array.0, tag(WasmValueType::BitArray));
+        let address = bit_array.1 as u32;
+        let bits = self.heap.word(address + 4);
+        let length = bits.div_ceil(8);
+        self.add_created(bit_array, 8 + length);
+        (bits, self.bytes(address + 8, length).to_vec())
+    }
+
     pub fn bit_array(&mut self, bytes: &[u8]) -> Value {
         let bits = bytes.len() as u32 * 8;
         self.object(WasmValueType::BitArray, &[1, bits], bytes)

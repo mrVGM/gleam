@@ -1674,6 +1674,420 @@
   (call $rt.push (local.get $tag) (local.get $data)))
 
 ;; ---------------------------------------------------------------------------------------
+;; Bit arrays
+;; ---------------------------------------------------------------------------------------
+;;
+;; A bit array expression turns each of its segments into a bit array of its own, and then
+;; joins them. Each $rt.*_segment helper takes the value of a segment off the program stack,
+;; after its size in bits if it has one, and pushes the bit array. So the caller doesn't have to
+;; reserve room for it.
+
+;; Returns a new BitArray object with this many bits, which are all 0, and a count of 1. Traps
+;; when the length doesn't fit into 32 bits. As an unsigned number, a negative one doesn't
+;; either.
+(func $rt.create_bit_array (param $bits i64) (result i32)
+  (local $object i32)
+  (local $bytes i32)
+  (if (i64.gt_u (local.get $bits) (i64.const 0xffffffff))
+    (then (unreachable)))
+  (local.set $bytes (call $rt.byte_count (local.get $bits)))
+  (local.set $object
+    (call $rt.alloc (i32.add (local.get $bytes) (i32.const 8))))
+  (i32.store (local.get $object) (i32.const 1))
+  (i64.store32 offset=4 (local.get $object) (local.get $bits))
+  (memory.fill
+    (i32.add (local.get $object) (i32.const 8))
+    (i32.const 0)
+    (local.get $bytes))
+  (local.get $object))
+
+;; The number of bytes for this many bits, at most 0xffffffff.
+(func $rt.byte_count (param $bits i64) (result i32)
+  (i32.wrap_i64
+    (i64.shr_u (i64.add (local.get $bits) (i64.const 7)) (i64.const 3))))
+
+;; Pushes a BitArray object without retaining it. It doesn't check that there is room.
+(func $rt.push_bit_array (param $object i32)
+  (call $rt.push
+    (global.get $rt.tag_bit_array)
+    (i64.extend_i32_u (local.get $object))))
+
+;; Writes the lowest $size bits of a number to an address, with the highest byte first, or the
+;; lowest one if $is_little is 1. A size above 64 repeats the sign.
+;;
+;; When the size isn't a multiple of 8, the last byte in memory has the lowest bits of what it
+;; stands for, moved up so that its unused bits are 0. With the lowest byte first, that is the
+;; highest part of the number.
+(func $rt.write_int
+  (param $address i32) (param $number i64) (param $size i64) (param $is_little i32)
+  (local $last i32)
+  (local $end i32)
+  (local $step i32)
+  (local $shift i64)
+  (if (i64.eqz (local.get $size))
+    (then (return)))
+  (local.set $last
+    (i32.add
+      (local.get $address)
+      (i32.sub (call $rt.byte_count (local.get $size)) (i32.const 1))))
+  ;; Always from the lowest to the highest byte of the number.
+  (if (local.get $is_little)
+    (then
+      (local.set $end (local.get $last))
+      (local.set $step (i32.const 1)))
+    (else
+      (local.set $end (local.get $address))
+      (local.set $address (local.get $last))
+      (local.set $step (i32.const -1))))
+  (loop $next
+    ;; The number of unused bits in this byte.
+    (local.set $shift
+      (select
+        (i64.and (i64.sub (i64.const 0) (local.get $size)) (i64.const 7))
+        (i64.const 0)
+        (i32.eq (local.get $address) (local.get $last))))
+    (i64.store8
+      (local.get $address)
+      (i64.shl (local.get $number) (local.get $shift)))
+    (if (i32.ne (local.get $address) (local.get $end))
+      (then
+        (local.set $number
+          (i64.shr_s
+            (local.get $number)
+            (i64.sub (i64.const 8) (local.get $shift))))
+        (local.set $address (i32.add (local.get $address) (local.get $step)))
+        (br $next)))))
+
+;; An Int. A size below 0 gives no bits, as on the other targets.
+(func $rt.int_segment (param $is_little i32)
+  (local $size i64)
+  (local $number i64)
+  (local $object i32)
+  (local.set $size (call $rt.pop_int))
+  (local.set $number (call $rt.pop_int))
+  (if (i64.lt_s (local.get $size) (i64.const 0))
+    (then (local.set $size (i64.const 0))))
+  (local.set $object (call $rt.create_bit_array (local.get $size)))
+  (call $rt.write_int
+    (i32.add (local.get $object) (i32.const 8))
+    (local.get $number)
+    (local.get $size)
+    (local.get $is_little))
+  (call $rt.push_bit_array (local.get $object)))
+
+;; A Float. Traps when the size isn't 16, 32 or 64. Its bits are written as those of an Int.
+(func $rt.float_segment (param $is_little i32)
+  (local $size i64)
+  (local $number f64)
+  (local $bits i64)
+  (local.set $size (call $rt.pop_int))
+  (local.set $number (call $rt.pop_float))
+  (if (i64.eq (local.get $size) (i64.const 64))
+    (then (local.set $bits (i64.reinterpret_f64 (local.get $number))))
+    (else
+      (if (i64.eq (local.get $size) (i64.const 32))
+        (then
+          (local.set $bits
+            (i64.extend_i32_u
+              (i32.reinterpret_f32 (f32.demote_f64 (local.get $number))))))
+        (else
+          (if (i64.ne (local.get $size) (i64.const 16))
+            (then (unreachable)))
+          (local.set $bits (call $rt.half_float (local.get $number)))))))
+  ;; The sign of a NaN can differ between machines, so it is always written as 0.
+  (if (f64.ne (local.get $number) (local.get $number))
+    (then
+      (local.set $bits
+        (i64.and
+          (local.get $bits)
+          (i64.shr_u (i64.const -1) (i64.sub (i64.const 65) (local.get $size)))))))
+  (call $rt.push_int (local.get $bits))
+  (call $rt.push_int (local.get $size))
+  (call $rt.int_segment (local.get $is_little)))
+
+;; Returns the bits of the nearest 16-bit float: 1 bit for the sign, 5 for the exponent and 10
+;; for the fraction. Of two that are equally near, it is the one with an even fraction, as for 32
+;; bits.
+(func $rt.half_float (param $number f64) (result i64)
+  (local $sign i64)
+  (local $exponent i64)
+  (local.set $sign
+    (i64.and
+      (i64.shr_u (i64.reinterpret_f64 (local.get $number)) (i64.const 48))
+      (i64.const 0x8000)))
+  (local.set $number (f64.abs (local.get $number)))
+  (if (f64.ne (local.get $number) (local.get $number))
+    (then (return (i64.or (local.get $sign) (i64.const 0x7e00)))))
+  ;; The largest number is 65504, and the next one would be 65536. From the middle on, it is
+  ;; infinity.
+  (if (f64.ge (local.get $number) (f64.const 65520))
+    (then (return (i64.or (local.get $sign) (i64.const 0x7c00)))))
+  ;; The number is at least 2 ^ exponent, or below 2 ^ -14, which all have the exponent -14.
+  (local.set $exponent
+    (i64.sub
+      (i64.shr_u (i64.reinterpret_f64 (local.get $number)) (i64.const 52))
+      (i64.const 1023)))
+  (if (i64.lt_s (local.get $exponent) (i64.const -14))
+    (then (local.set $exponent (i64.const -14))))
+  ;; number * 2 ^ (10 - exponent), rounded, is the fraction, and 1024 more from 2 ^ -14 on. These
+  ;; 1024 raise the exponent by 1, and so does a fraction that was rounded up to 1024.
+  (i64.or
+    (local.get $sign)
+    (i64.add
+      (i64.shl
+        (i64.add (local.get $exponent) (i64.const 14))
+        (i64.const 10))
+      (i64.trunc_f64_u
+        (f64.nearest
+          (f64.mul
+            (local.get $number)
+            (f64.reinterpret_i64
+              (i64.shl
+                (i64.sub (i64.const 1033) (local.get $exponent))
+                (i64.const 52)))))))))
+
+;; The first bits of a bit array. Traps when it has fewer bits than the size, or when that is
+;; negative. Without a size, the bit array itself is the segment, and this isn't called.
+(func $rt.bits_segment
+  (local $size i64)
+  (local.set $size (call $rt.pop_int))
+  (call $rt.push_first_bits
+    (call $rt.pop_object (global.get $rt.tag_bit_array))
+    (local.get $size)))
+
+;; Pushes a new bit array with the first $size bits of a BitArray object, and releases that.
+(func $rt.push_first_bits (param $source i32) (param $size i64)
+  (local $object i32)
+  (local $bytes i32)
+  (local $last i32)
+  (if (i64.gt_u
+        (local.get $size)
+        (i64.load32_u offset=4 (local.get $source)))
+    (then (unreachable)))
+  (local.set $object (call $rt.create_bit_array (local.get $size)))
+  (local.set $bytes (call $rt.byte_count (local.get $size)))
+  (memory.copy
+    (i32.add (local.get $object) (i32.const 8))
+    (i32.add (local.get $source) (i32.const 8))
+    (local.get $bytes))
+  ;; The unused bits of the last byte must be 0.
+  (if (i64.ne (i64.and (local.get $size) (i64.const 7)) (i64.const 0))
+    (then
+      (local.set $last
+        (i32.add (local.get $object) (i32.add (local.get $bytes) (i32.const 7))))
+      (i32.store8
+        (local.get $last)
+        (i32.and
+          (i32.load8_u (local.get $last))
+          (i32.shl
+            (i32.const 0xff)
+            (i32.and
+              (i32.sub (i32.const 0) (i32.wrap_i64 (local.get $size)))
+              (i32.const 7)))))))
+  ;; Only after copying, because this can free it.
+  (call $rt.release
+    (global.get $rt.tag_bit_array)
+    (i64.extend_i32_u (local.get $source)))
+  (call $rt.push_bit_array (local.get $object)))
+
+;; A String in UTF-8, which are its bytes as they are.
+(func $rt.utf8_segment
+  (local $string i32)
+  (local $length i32)
+  (local $object i32)
+  (local.set $string (call $rt.pop_string))
+  (local.set $length (i32.load offset=4 (local.get $string)))
+  (local.set $object
+    (call $rt.create_bit_array
+      (i64.shl (i64.extend_i32_u (local.get $length)) (i64.const 3))))
+  (memory.copy
+    (i32.add (local.get $object) (i32.const 8))
+    (i32.add (local.get $string) (i32.const 8))
+    (local.get $length))
+  (call $rt.release_string (local.get $string))
+  (call $rt.push_bit_array (local.get $object)))
+
+;; A String in UTF-16 or UTF-32, as $unit says, which is the size of a unit in bits.
+(func $rt.utf_segment (param $unit i64) (param $is_little i32)
+  (local $string i32)
+  (local $source i32)
+  (local $end i32)
+  (local $object i32)
+  (local $size i64)
+  (local $byte i32)
+  (local $character i32)
+  (local.set $string (call $rt.pop_string))
+  (local.set $source (i32.add (local.get $string) (i32.const 8)))
+  (local.set $end
+    (i32.add (local.get $source) (i32.load offset=4 (local.get $string))))
+  ;; No character has more units than bytes. What is left over is cut off at the end.
+  (local.set $object
+    (call $rt.create_bit_array
+      (i64.mul (i64.load32_u offset=4 (local.get $string)) (local.get $unit))))
+  (loop $next
+    (if (i32.lt_u (local.get $source) (local.get $end))
+      (then
+        (local.set $byte (i32.load8_u (local.get $source)))
+        (local.set $source (i32.add (local.get $source) (i32.const 1)))
+        ;; The first byte of a character starts with as many ones as the character has bytes,
+        ;; or with a 0 if it is the only one. All others start with 10, and have 6 more bits.
+        (local.set $character
+          (if (result i32)
+            (i32.eq (i32.and (local.get $byte) (i32.const 0xc0)) (i32.const 0x80))
+            (then
+              (i32.or
+                (i32.shl (local.get $character) (i32.const 6))
+                (i32.and (local.get $byte) (i32.const 0x3f))))
+            (else
+              (i32.and
+                (local.get $byte)
+                (i32.shr_u
+                  (i32.const 0x7f)
+                  (i32.clz
+                    (i32.shl
+                      (i32.xor (local.get $byte) (i32.const 0xff))
+                      (i32.const 24))))))))
+        ;; Go on while the next byte belongs to the same character.
+        (if (i32.lt_u (local.get $source) (local.get $end))
+          (then
+            (br_if $next
+              (i32.eq
+                (i32.and (i32.load8_u (local.get $source)) (i32.const 0xc0))
+                (i32.const 0x80)))))
+        ;; UTF-16 has two units for a character from 0x10000 on: 0xd800 and the upper 10 bits
+        ;; of what is above 0x10000, then 0xdc00 and the lower 10 bits.
+        (if (i32.and
+              (i64.eq (local.get $unit) (i64.const 16))
+              (i32.ge_u (local.get $character) (i32.const 0x10000)))
+          (then
+            (call $rt.write_unit
+              (local.get $object)
+              (local.get $size)
+              (i32.add
+                (i32.shr_u (local.get $character) (i32.const 10))
+                (i32.const 0xd7c0))
+              (local.get $unit)
+              (local.get $is_little))
+            (local.set $size (i64.add (local.get $size) (local.get $unit)))
+            (local.set $character
+              (i32.or
+                (i32.and (local.get $character) (i32.const 0x3ff))
+                (i32.const 0xdc00)))))
+        (call $rt.write_unit
+          (local.get $object)
+          (local.get $size)
+          (local.get $character)
+          (local.get $unit)
+          (local.get $is_little))
+        (local.set $size (i64.add (local.get $size) (local.get $unit)))
+        (br $next))))
+  (call $rt.release_string (local.get $string))
+  (call $rt.push_first_bits (local.get $object) (local.get $size)))
+
+;; Writes a unit of $rt.utf_segment into a BitArray object, after the first $offset bits.
+(func $rt.write_unit
+  (param $object i32) (param $offset i64) (param $number i32) (param $unit i64)
+  (param $is_little i32)
+  (call $rt.write_int
+    (i32.add
+      (i32.add (local.get $object) (i32.const 8))
+      (call $rt.byte_count (local.get $offset)))
+    (i64.extend_i32_u (local.get $number))
+    (local.get $unit)
+    (local.get $is_little)))
+
+;; Replaces the newest $count values, which are bit arrays, with one that has the bits of all of
+;; them in order. With a $count of 0 it is empty, and the function has to reserve the slot for
+;; it.
+(func $rt.join_bit_arrays (param $count i32)
+  (local $length i32)
+  (local $first i32)
+  (local $slot i32)
+  (local $end i32)
+  (local $size i64)
+  (local $object i32)
+  (local $offset i32)
+  (local.set $length (i32.load offset=4 (global.get $rt.program_stack)))
+  (if (i32.gt_u (local.get $count) (local.get $length))
+    (then (unreachable)))
+  (local.set $length (i32.sub (local.get $length) (local.get $count)))
+  ;; The slots stay where they are, because nothing here makes the program stack grow.
+  (local.set $first
+    (i32.add
+      (i32.load (global.get $rt.program_stack))
+      (i32.shl (local.get $length) (i32.const 4))))
+  (local.set $end
+    (i32.add (local.get $first) (i32.shl (local.get $count) (i32.const 4))))
+
+  ;; As 64 bits, the sum of the lengths can't wrap.
+  (local.set $slot (local.get $first))
+  (loop $next
+    (if (i32.ne (local.get $slot) (local.get $end))
+      (then
+        (local.set $size
+          (i64.add
+            (local.get $size)
+            (i64.load32_u offset=4 (i32.load offset=8 (local.get $slot)))))
+        (local.set $slot (i32.add (local.get $slot) (i32.const 16)))
+        (br $next))))
+  (local.set $object (call $rt.create_bit_array (local.get $size)))
+
+  (local.set $slot (local.get $first))
+  (loop $next
+    (if (i32.ne (local.get $slot) (local.get $end))
+      (then
+        (call $rt.write_bits
+          (local.get $object)
+          (local.get $offset)
+          (i32.load offset=8 (local.get $slot)))
+        (local.set $offset
+          (i32.add
+            (local.get $offset)
+            (i32.load offset=4 (i32.load offset=8 (local.get $slot)))))
+        (call $rt.release
+          (i32.load (local.get $slot))
+          (i64.load offset=8 (local.get $slot)))
+        (local.set $slot (i32.add (local.get $slot) (i32.const 16)))
+        (br $next))))
+  (i32.store offset=4 (global.get $rt.program_stack) (local.get $length))
+  (call $rt.push_bit_array (local.get $object)))
+
+;; Writes all bits of the BitArray object $source into $target, after its first $offset bits. All
+;; bits of the target from there on must be 0.
+(func $rt.write_bits (param $target i32) (param $offset i32) (param $source i32)
+  (local $end i32)
+  (local $shift i32)
+  (local $byte i32)
+  (local.set $end
+    (i32.add
+      (local.get $source)
+      (call $rt.byte_count (i64.load32_u offset=4 (local.get $source)))))
+  (local.set $target
+    (i32.add (local.get $target) (i32.shr_u (local.get $offset) (i32.const 3))))
+  (local.set $shift (i32.and (local.get $offset) (i32.const 7)))
+  ;; The bytes start at offset 8, which is added when loading and storing.
+  (loop $next
+    (if (i32.ne (local.get $source) (local.get $end))
+      (then
+        ;; Each byte of the source is written to 2 bytes of the target, as 16 bits.
+        (local.set $byte
+          (i32.shr_u
+            (i32.shl (i32.load8_u offset=8 (local.get $source)) (i32.const 8))
+            (local.get $shift)))
+        (i32.store8 offset=8
+          (local.get $target)
+          (i32.or
+            (i32.load8_u offset=8 (local.get $target))
+            (i32.shr_u (local.get $byte) (i32.const 8))))
+        ;; The target can end before the second one, but then there is nothing to write, because
+        ;; the unused bits of the source are 0.
+        (if (i32.and (local.get $byte) (i32.const 0xff))
+          (then (i32.store8 offset=9 (local.get $target) (local.get $byte))))
+        (local.set $source (i32.add (local.get $source) (i32.const 1)))
+        (local.set $target (i32.add (local.get $target) (i32.const 1)))
+        (br $next)))))
+
+;; ---------------------------------------------------------------------------------------
 ;; Echo
 ;; ---------------------------------------------------------------------------------------
 ;;

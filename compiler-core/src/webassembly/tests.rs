@@ -24,6 +24,7 @@ use objects::{OBJECT_EXPORTS, Objects};
 
 mod allocator;
 mod assert;
+mod bit_array_values;
 mod bit_arrays;
 mod blocks;
 mod calls;
