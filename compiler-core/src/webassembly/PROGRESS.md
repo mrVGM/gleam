@@ -21,11 +21,12 @@ What works:
 - Tests compile a Gleam module to real WAT and run its `main` in wasmtime.
   `assert_run!` checks what it prints, that it releases everything, that it never uses a
   freed object, and that the heap is intact. `gleam build` still writes the pseudo code.
-- Programs of one module can use all types except Float and BitArray, and everything in the
+- Programs of one module can use all types except BitArray, and everything in the
   list "Implemented" below except bit array expressions. These are still missing or simpler
   than on the other targets:
   - `echo` prints only a fixed text for lists, tuples, records and functions, such as
     `Internal List`.
+  - `echo` of a Float traps.
   - Panics only trap, without a message.
   - For everything else `lower.rs` panics with the name of the missing feature, also in
     constants and functions that nothing uses and branches that never run. Only code after an op that
@@ -40,8 +41,7 @@ What works:
   - reference counting for all objects: `$rt.retain` and `$rt.release`
   - the helpers that compiled code uses for the program stack, such as `$rt.push` and
     `$rt.release_below`
-  - the operators on Int, such as `$rt.add_int`, and equality of all types except Float, which
-    traps
+  - the operators on Int and Float, such as `$rt.add_int`, and equality of all types
   - calling function values: `$rt.call_value`, and the table of these functions
   - creating and reading lists, tuples and records, such as `$rt.create_list` and
     `$rt.get_field`
