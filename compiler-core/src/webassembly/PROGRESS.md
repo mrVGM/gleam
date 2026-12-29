@@ -63,6 +63,8 @@ What works:
   it from `WasmOp`, and `link_program` in `link.rs` joins the runtime and all modules of a
   program. `link` makes the linked file from it. The pseudo code of `WasmOp` is only in the
   snapshots of `assert_wasm!`, from `module_to_op_string`.
+- `$rt.echo` calls `gleam.print` several times for one `echo`, so `gleam run` collects the text
+  and writes whole lines.
 
 Decisions that are not in the design:
 
@@ -92,9 +94,6 @@ Not decided yet:
   and whether a bit array with valid UTF-8 is a string. The other targets differ for the last
   two. Printing the names of variants needs them as fixed strings. In a prototype, that made
   the init of a module with 4,000 variants take 8 s more to compile, so measure it.
-- `$rt.echo` calls `gleam.print` several times for one `echo`, and twice for each escaped
-  character of a string. In stage 6 each call would
-  be a write to stderr, unless the host or the runtime collects the text first.
 
 ## Implemented
 
@@ -169,7 +168,7 @@ Not decided yet:
   A counter shared by the whole process made the output depend on what else was
   compiled before, so snapshots could change between test runs.
 - A `Block` lists the ops of its statements and results in the value of the last one.
-  The values of the others are unused, so generating WAT will have to drop them.
+  The values of the others are unused, so `lower.rs` drops them.
   Every block and branch leaves one value or never returns, and the variables of a block
   aren't read after it.
 - `AEcho` results in the value it prints, because `echo` can be used inside
@@ -183,7 +182,7 @@ Not decided yet:
   all variables of a function share one set of locals.
 - `AList` holds all elements and an optional tail, instead of one op per prepended
   element. The elements run left to right and then the tail, but a linked list is
-  built from its end, so generating WAT has to keep the order in which they run.
+  built from its end. So all of them are on the program stack before the list is made.
 - Constants are module-level values, as in JavaScript, and not copied to where
   they are used, as in Erlang. They come before the functions, each after the
   constants it uses. WAT globals only allow simple initial values, so all
@@ -208,13 +207,13 @@ Not decided yet:
   checker already puts the arguments in the order of the parameters.
 - `CallValue` calls a function held in a value. It is separate from `Call` because
   a direct call is cheaper, and a value may hold a closure with captured
-  variables. How a function value is stored is left open.
+  variables. The design describes how it is stored.
 - Calls in tail position are marked with `is_tail` once the body of a function is
   complete, and printed as `return_call`. WebAssembly has instructions for them, so
   recursion doesn't have to become a loop, as it does in JavaScript, and calls of
   other functions benefit too.
 - `Closure` stays in the tree where the function is written and lists the locals it
-  captures. Generating WAT has to move the body to a function of its own. A
+  captures. `lower.rs` moves the body to a function of its own. A
   function between a variable and its use captures it too, to pass it on.
 - Blocks and variables of anonymous functions are numbered together with those of
   the function around them, so a captured variable keeps its name in the body.
