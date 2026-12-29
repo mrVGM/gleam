@@ -5,6 +5,7 @@ use std::fmt::Display;
 
 use ecow::EcoString;
 use pretty_arena::{Document, DocumentArena, Documentable, docvec};
+use serde::{Deserialize, Serialize};
 
 use crate::webassembly::wasm_value::WasmValueType;
 
@@ -151,7 +152,7 @@ impl<'string, 'doc> Documentable<'string, 'doc> for &WasmVariant {
 }
 
 /// The name of a function or a constant, which is unique in the whole program.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct WasmName {
     /// The module that defines it.
     pub module: String,
@@ -298,6 +299,15 @@ pub enum WasmOp {
         arguments: Vec<WasmFunctionArg>,
         return_type: WasmValueType,
         body: Box<WasmOp>,
+    },
+    /// A function that is implemented outside of Gleam. It is called like any other.
+    ExternalFunction {
+        name: WasmName,
+        arguments: Vec<WasmFunctionArg>,
+        return_type: WasmValueType,
+        /// The two strings of the attribute.
+        module: String,
+        function: String,
     },
 
     /// Calls a function by name. The arguments run in order.
@@ -523,6 +533,25 @@ impl<'string, 'doc> Documentable<'string, 'doc> for WasmOp {
                         WasmOp::Call { arguments, .. } => {
                             stack.push(Item::ToAssemble(wasm_op));
                             stack.extend(arguments.iter().map(Item::ToProcess));
+                        }
+                        WasmOp::ExternalFunction { name, arguments, return_type, module, function } => {
+                            let signature: Vec<_> = signature_to_docs(arena, arguments, *return_type)
+                                .into_iter()
+                                .flat_map(|doc| [arena.break_("", " "), doc])
+                                .collect();
+                            let doc = docvec![
+                                arena,
+                                text(arena, format!["(func $fn_{name}"]),
+                                docvec![
+                                    arena,
+                                    arena.break_("", " "),
+                                    text(arena, format!["(@external \"{module}\" \"{function}\")"]),
+                                    arena.concat(signature),
+                                ].nest(arena, 1),
+                                arena.break_("", ""),
+                                ")",
+                            ];
+                            computed.push(doc.group(arena));
                         }
                         WasmOp::FunctionRef(name) => {
                             computed.push(text(arena, format![

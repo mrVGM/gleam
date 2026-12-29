@@ -5,17 +5,21 @@
 mod tests;
 
 use crate::{
-    Result,
+    Error, Result,
     build::{
         ErlangAppCodegenConfiguration, ErlangOutput, Module, module_erlang_name,
         package_compiler::StdlibPackage,
     },
     config::PackageConfig,
     erlang,
+    error::{FileIoAction, FileIoCause, FileKind},
     io::{FileSystemReader, FileSystemWriter},
     javascript::{self, ModuleConfig},
     type_::ModuleInterface,
-    webassembly::{expr::module_to_string, link::link},
+    webassembly::{
+        expr::module_to_fragment,
+        link::{Fragment, link},
+    },
 };
 use ecow::EcoString;
 use erlang::escape_atom_string;
@@ -24,7 +28,7 @@ use itertools::Itertools;
 use src_span::LineNumbers;
 use std::fmt::Debug;
 
-use camino::Utf8Path;
+use camino::{Utf8Path, Utf8PathBuf};
 
 /// A code generator that creates a .erl Erlang module and record header files
 /// for each Gleam module in the package.
@@ -340,12 +344,22 @@ impl<'a> WebAssembly<'a> {
     ) -> Result<()> {
 
         for module in modules {
+            let fragment = module_to_fragment(&module.ast);
             let wat_path = self.output_directory.join(format!("{}.wat", module.name));
-            writer.write(&wat_path, &module_to_string(&module.ast))?;
+            writer.write(&wat_path, &fragment.code)?;
+            // The linker needs these too, also for modules that are cached by then.
+            let externals = serde_json::to_string(&fragment.externals)
+                .expect("externals can be written as JSON");
+            writer.write(&externals_path(self.output_directory, &module.name), &externals)?;
         }
 
         Ok(())
     }
+}
+
+/// The file with the external functions of a module. No module can have this name.
+fn externals_path(package_directory: &Utf8Path, module: &EcoString) -> Utf8PathBuf {
+    package_directory.join(format!("{module}.externals.json"))
 }
 
 /// Joins the files that `WebAssembly` wrote for each module into a single one for
@@ -369,8 +383,17 @@ impl<'a> WebAssemblyLinker<'a> {
     ) -> Result<()> {
         let path = self.build_directory.join(format!("{root_package}.wat"));
         let linked = link(root_package, modules, |module| {
-            let fragment = format!("{}.wat", module.name);
-            io.read(&self.build_directory.join(module.package.as_str()).join(fragment))
+            let directory = self.build_directory.join(module.package.as_str());
+            let code = io.read(&directory.join(format!("{}.wat", module.name)))?;
+            let path = externals_path(&directory, &module.name);
+            let externals =
+                serde_json::from_str(&io.read(&path)?).map_err(|error| Error::FileIo {
+                    kind: FileKind::File,
+                    action: FileIoAction::Parse,
+                    path,
+                    cause: FileIoCause::Other(error.to_string()),
+                })?;
+            Ok(Fragment { module: module.name.clone(), code, externals })
         })?;
         match linked {
             Some(output) => io.write(&path, &output),

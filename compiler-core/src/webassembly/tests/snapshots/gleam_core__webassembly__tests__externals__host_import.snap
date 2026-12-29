@@ -1,0 +1,27 @@
+---
+source: compiler-core/src/webassembly/tests/externals.rs
+expression: "\n@external(webassembly, \"test\", \"describe\")\nfn describe(a: Int, b: Float, c: Bool, d: Nil, e: String) -> String\n\npub fn main() {\n  echo describe(-7, 1.5, True, Nil, \"text\")\n  echo describe(1, -0.0, False, Nil, \"\")\n}\n"
+---
+----- SOURCE CODE
+
+@external(webassembly, "test", "describe")
+fn describe(a: Int, b: Float, c: Bool, d: Nil, e: String) -> String
+
+pub fn main() {
+  echo describe(-7, 1.5, True, Nil, "text")
+  echo describe(1, -0.0, False, Nil, "")
+}
+
+
+----- COMPILED WASM
+(func $fn_my/mod.describe
+ (@external "test" "describe")
+ (param $arg_a Int)
+ (param $arg_b Float)
+ (param $arg_c Bool)
+ (param $arg_d Nil)
+ (param $arg_e String)
+ (result String)
+)
+
+(func $fn_my/mod.main (result String) (block $bl_1 (@echo (call $fn_my/mod.describe (@a_const_int -7) (@a_const_float 1.5) (@a_const_bool true) (@a_const_nil) (@a_const_string "text"))) (@echo (call $fn_my/mod.describe (@a_const_int 1) (@a_const_float -0) (@a_const_bool false) (@a_const_nil) (@a_const_string "")))))

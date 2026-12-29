@@ -8,7 +8,7 @@ use num_bigint::BigInt;
 
 use pretty_arena::{DocumentArena, Documentable};
 
-use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, BitArrayOption, BitArraySegment, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, build::Target, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, strings::convert_string_escape_chars, type_::{ModuleValueConstructor, Type, TypedCallArg, ValueConstructorVariant}, webassembly::{lower::lower_module, wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp, WasmPanicKind, WasmSegment, WasmSegmentKind, WasmVariant}, wasm_value::WasmValueType}};
+use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, BitArrayOption, BitArraySegment, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, build::Target, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, strings::convert_string_escape_chars, type_::{ModuleValueConstructor, Type, TypedCallArg, ValueConstructorVariant}, webassembly::{link::Fragment, lower::lower_module, wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp, WasmPanicKind, WasmSegment, WasmSegmentKind, WasmVariant}, wasm_value::WasmValueType}};
 
 /// Numbers the blocks of one function, starting from 1, so that the output for a
 /// function does not depend on what was compiled before it.
@@ -1073,6 +1073,17 @@ fn closure_to_op(
 fn function_to_op(module: &EcoString, func: &Function<Arc<Type>, TypedExpr>) -> WasmOp {
     let (_, name) = func.name.as_ref().expect("A module's function must be named");
 
+    // It is used even if there is a Gleam body too.
+    if let Some((external_module, external_function, _)) = &func.external_webassembly {
+        return WasmOp::ExternalFunction {
+            name: wasm_name(module, name),
+            arguments: arguments_to_wasm(&func.arguments),
+            return_type: wasm_value_type_of(&func.return_type),
+            module: external_module.to_string(),
+            function: external_function.to_string(),
+        };
+    }
+
     let mut scope = Scope::new();
     scope.define_arguments(&func.arguments);
     let mut body = block_to_op(&func.body, &mut scope, &mut BlockIds::new());
@@ -1155,11 +1166,12 @@ pub fn module_to_ops(module: &TypedModule) -> Vec<WasmOp> {
     constants.chain(functions).collect()
 }
 
-/// The WAT of the module, which is one fragment of a program. `link` in `link.rs` joins them.
+/// The module as a fragment of a program. `link` in `link.rs` joins them.
 ///
 /// Panics when something in the module isn't implemented yet.
-pub fn module_to_string(module: &TypedModule) -> String {
-    lower_module(&module.name, &module_to_ops(module)).to_string()
+pub fn module_to_fragment(module: &TypedModule) -> Fragment {
+    let wat = lower_module(&module.name, &module_to_ops(module));
+    Fragment { module: module.name.clone(), code: wat.to_string(), externals: wat.externals() }
 }
 
 /// The text of the `WasmOp` trees of the module, separated by blank lines. It is pseudo code,

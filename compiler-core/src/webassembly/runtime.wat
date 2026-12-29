@@ -4,8 +4,9 @@
 ;; be joined with the compiled modules. WAT allows leaving out the wrapper, so the file is
 ;; also a valid module by itself.
 ;;
-;; - It must be the first fragment of a program. Imports have to come before every
-;;   function, memory, table and global, and only this file may have them.
+;; - It must be the first code of a program. Imports have to come before every
+;;   function, memory, table and global. The linker puts those of external functions before
+;;   this file.
 ;; - Everything defined here is called $rt.<name>. Compiled names start with letters and
 ;;   then _, so the two can't clash, whatever a module is called.
 ;; - It may use fixed memory addresses, because it is in a program only once. Compiled
@@ -841,6 +842,20 @@
   (call $rt.push
     (i32.load (local.get $slot))
     (i64.load offset=8 (local.get $slot))))
+
+;; Returns the data of the value in a slot, which stays there and keeps its reference. So an
+;; object is only borrowed, and valid as long as the slot has the value.
+(func $rt.slot_data (param $start i32) (param $offset i32) (result i64)
+  (local $index i32)
+  (local.set $index (i32.add (local.get $start) (local.get $offset)))
+  (if (i32.ge_u
+        (local.get $index)
+        (i32.load offset=4 (global.get $rt.program_stack)))
+    (then (unreachable)))
+  (i64.load offset=8
+    (i32.add
+      (i32.load (global.get $rt.program_stack))
+      (i32.shl (local.get $index) (i32.const 4)))))
 
 ;; Removes the newest value and releases it.
 (func $rt.drop

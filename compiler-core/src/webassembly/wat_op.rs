@@ -12,6 +12,7 @@ use std::fmt::{Display, Formatter, Result, Write};
 use indexmap::{IndexMap, IndexSet};
 
 use crate::webassembly::{
+    external::External,
     wasm_op::{ABinOpKind, WasmName, WasmSegmentKind},
     wasm_value::WasmValueType,
 };
@@ -35,6 +36,19 @@ pub struct WatModule {
     /// it uses. Its code is the function with the same name in `functions`.
     pub constants: Vec<WasmName>,
     pub functions: Vec<WatFunction>,
+}
+
+impl WatModule {
+    /// The external functions that it needs. The linker has to provide them.
+    pub fn externals(&self) -> Vec<External> {
+        // Only the functions made for externals have this op, and never inside of another op.
+        let ops = self.functions.iter().flat_map(|function| &function.body);
+        ops.filter_map(|op| match op {
+            WatOp::CallExternal(external) => Some(external.clone()),
+            _ => None,
+        })
+        .collect()
+    }
 }
 
 /// A compiled function. Its start index is the slot of its first argument, and all offsets
@@ -69,6 +83,9 @@ pub enum WatOp {
     Call(WasmName),
     /// A tail call. The arguments must be the only slots of the function that are left.
     ReturnCall(WasmName),
+    /// Calls a function outside of Gleam and pushes its result. The arguments are the first slots of
+    /// the function that has this op, and they stay there.
+    CallExternal(External),
     /// Pushes the fixed object of the named function with this index in
     /// `WatModule::function_values`, and retains it. The module is that of the function that has
     /// this op.
@@ -382,6 +399,7 @@ impl Display for WatFunction {
                 )?,
                 Pending::Op(WatOp::Call(name)) => writeln!(f, "(call $fn_{name})")?,
                 Pending::Op(WatOp::ReturnCall(name)) => writeln!(f, "(return_call $fn_{name})")?,
+                Pending::Op(WatOp::CallExternal(external)) => writeln!(f, "{external}")?,
                 Pending::Op(WatOp::PushNamedFunction { index }) => {
                     let tag = tag(WasmValueType::Function);
                     let module = &name.module;

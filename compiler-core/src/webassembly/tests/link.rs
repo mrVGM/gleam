@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
 use crate::webassembly::{
-    expr::module_to_string,
+    expr::module_to_fragment,
     link::link,
     tests::{Run, compile_modules, host::Program, run_wat},
 };
@@ -15,7 +15,7 @@ fn link_app(sources: &[(&str, &str)]) -> Option<String> {
         .collect();
     link(&"app".into(), &interfaces, |interface| {
         let module = modules.iter().find(|module| module.name == interface.name);
-        Ok(module_to_string(module.expect("only compiled modules are read")))
+        Ok(module_to_fragment(module.expect("only compiled modules are read")))
     })
     .expect("reading a fragment can't fail here")
 }
@@ -48,6 +48,24 @@ fn whole_program() {
     assert_eq!(linked_modules(&output), ["app/base", "app/a", "app/types", "app/b", "app"]);
     assert_eq!(exports(&output), ["memory", "main"]);
     assert_eq!(run_wat(&output), Run { output: "23\n".into(), trap: None });
+}
+
+/// Only a program that needs it exports `create_string`.
+#[test]
+fn exports_for_externals() {
+    for (type_, function, expected) in [
+        ("Int", "add", &["memory", "main"][..]),
+        ("String", "repeat", &["memory", "create_string", "main"]),
+    ] {
+        let source = format!(
+            "@external(webassembly, \"test\", \"{function}\")
+fn external(a: {type_}, b: Int) -> {type_}
+
+pub fn main() {{ external }}"
+        );
+        let output = link_app(&[("app", &source)]).expect("there is a main module");
+        assert_eq!(exports(&output), expected);
+    }
 }
 
 #[test]

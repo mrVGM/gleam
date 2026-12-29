@@ -9,7 +9,7 @@ use super::{
     heap::Heap,
     objects::int,
     program_stack::{ProgramStack, bool},
-    run_program,
+    fragment, run_program,
 };
 use crate::webassembly::{
     wasm_op::{ABinOpKind, WasmName, WasmSegmentKind},
@@ -342,7 +342,7 @@ fn run_two_modules_with_the_same_function_value() {
         vec![function(name("my/mod", "main"), 2, main)],
     );
 
-    let fragments = [("a".into(), a.to_string()), ("my/mod".into(), my_mod.to_string())];
+    let fragments = [fragment("a", &a.to_string()), fragment("my/mod", &my_mod.to_string())];
     let run = run_program("my/mod", &fragments);
     assert_eq!(run, Run { output: "True\nFalse\n1\n2\n".into(), trap: None });
 }

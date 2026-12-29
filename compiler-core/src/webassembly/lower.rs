@@ -15,6 +15,7 @@ use std::{
 use indexmap::{IndexMap, IndexSet};
 
 use crate::webassembly::{
+    external::{External, ExternalType},
     wasm_op::{
         ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp, WasmSegment, WasmSegmentKind,
     },
@@ -147,6 +148,28 @@ fn lower_function<'a>(op: &'a WasmOp, module: &mut ModuleLowering<'a>) -> WatFun
                 unreachable!("the body of a function is a block")
             };
             FunctionLowering::new(name, arguments, &[], module).lower(ops)
+        }
+        WasmOp::ExternalFunction { name, arguments, return_type, module: external_module, function } => {
+            if external_module.ends_with(".wat") {
+                not_implemented("external functions from .wat files", name);
+            }
+            let external = External {
+                gleam_function: name.clone(),
+                module: external_module.clone(),
+                function: function.clone(),
+                arguments: arguments.iter().map(|argument| ExternalType::new(argument.type_)).collect(),
+                result: ExternalType::new(*return_type),
+            };
+            WatFunction {
+                name: name.clone(),
+                arguments: arguments.len() as u32,
+                // For the result.
+                space: 1,
+                body: vec![
+                    WatOp::CallExternal(external),
+                    WatOp::ReleaseBelow { offset: 0, count: 1 },
+                ],
+            }
         }
         WasmOp::Constant { name, type_: _, value } => {
             let value = slice::from_ref(value.as_ref());
@@ -289,10 +312,6 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
     }
 
     fn lower(mut self, body: &'a [WasmOp]) -> WatFunction {
-        if body.is_empty() {
-            // It has only externals.
-            not_implemented("functions without a Gleam body", self.name);
-        }
         self.add_block_steps(body);
         while let Some(step) = self.steps.pop() {
             // Code that is never reached isn't compiled. It can even read variables that are
@@ -641,7 +660,9 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
             // It doesn't say what was missing.
             WasmOp::NotImplemented => "some of the code",
 
-            WasmOp::Function { .. } | WasmOp::Constant { .. } => {
+            WasmOp::Function { .. }
+            | WasmOp::ExternalFunction { .. }
+            | WasmOp::Constant { .. } => {
                 unreachable!("only a module has functions and constants")
             }
         };

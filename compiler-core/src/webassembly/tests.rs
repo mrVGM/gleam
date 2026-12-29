@@ -4,7 +4,6 @@
 use std::collections::{HashMap, HashSet};
 
 use camino::Utf8PathBuf;
-use ecow::EcoString;
 use src_span::LineNumbers;
 use wasmtime::{Instance, Store, Trap};
 
@@ -17,8 +16,8 @@ use crate::{
     uid::UniqueIdGenerator,
     warning::{TypeWarningEmitter, WarningEmitter},
     webassembly::{
-        expr::{module_to_op_string, module_to_string},
-        link::{link_program, read_fragments},
+        expr::{module_to_fragment, module_to_op_string},
+        link::{Fragment, link_program, read_fragments},
     },
 };
 use heap::{HEAP_EXPORTS, Heap};
@@ -169,7 +168,7 @@ pub fn compile_wasm(dependencies: &[(&str, &str)], src: &str) -> String {
 /// The real WAT of the module `my/mod`, without the runtime.
 pub fn compile_wat(src: &str) -> String {
     let modules = compile_modules(&[("my/mod", src)]);
-    module_to_string(modules.last().expect("there is one module"))
+    module_to_fragment(modules.last().expect("there is one module")).code
 }
 
 /// What a program did when it ran.
@@ -206,7 +205,7 @@ pub fn run_modules(sources: &[(&str, &str)]) -> Run {
         .collect();
     let fragments = read_fragments(main, &interfaces, |interface| {
         let module = modules.iter().find(|module| module.name == interface.name);
-        Ok(module_to_string(module.expect("only compiled modules are read")))
+        Ok(module_to_fragment(module.expect("only compiled modules are read")))
     })
     .expect("reading a fragment can't fail here");
     run_program(&main.name, &fragments)
@@ -214,7 +213,12 @@ pub fn run_modules(sources: &[(&str, &str)]) -> Run {
 
 /// Runs `main` of the module `my/mod`, from its WAT, with the checks of `run_program`.
 pub fn run_code(code: &str) -> Run {
-    run_program("my/mod", &[("my/mod".into(), code.into())])
+    run_program("my/mod", &[fragment("my/mod", code)])
+}
+
+/// A module without external functions.
+pub fn fragment(module: &str, code: &str) -> Fragment {
+    Fragment { module: module.into(), code: code.into(), externals: vec![] }
 }
 
 /// Runs the function `main` of the module `main`, from the WAT of all modules, which is what
@@ -224,7 +228,7 @@ pub fn run_code(code: &str) -> Run {
 /// finds every use of a freed object. Both runs must do the same, release all values, and leave
 /// the fixed objects of the modules as they were. Only a program that traps can leave some
 /// values, because panics release nothing.
-pub fn run_program(main: &str, fragments: &[(EcoString, String)]) -> Run {
+pub fn run_program(main: &str, fragments: &[Fragment]) -> Run {
     let code = link_program(Some(main), fragments);
     // Programs don't export the last three, because only the tests use them from outside.
     let program = Program::new(&format!(

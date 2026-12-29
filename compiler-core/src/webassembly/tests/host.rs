@@ -7,7 +7,7 @@
 use std::{sync::LazyLock, thread, time::Duration};
 
 use wasmtime::{
-    Caller, Config, Engine, Extern, Instance, Linker, Module, Store, StoreLimits,
+    AsContextMut, Caller, Config, Engine, Extern, Instance, Linker, Memory, Module, Store, StoreLimits,
     StoreLimitsBuilder,
 };
 
@@ -59,6 +59,7 @@ impl Program {
         let _ = linker
             .func_wrap("gleam", "print", print)
             .expect("the import is defined once");
+        define_test_imports(&mut linker).expect("the imports are defined once");
         Self { module, linker }
     }
 
@@ -85,11 +86,67 @@ impl Program {
 
 /// The import `gleam.print(pointer, length)`, which here collects the text.
 fn print(mut caller: Caller<'_, Host>, pointer: u32, length: u32) -> wasmtime::Result<()> {
-    let Some(Extern::Memory(memory)) = caller.get_export("memory") else {
-        return Err(wasmtime::Error::msg("the module doesn't export its memory"));
-    };
-    let mut bytes = vec![0; length as usize];
-    memory.read(&caller, pointer as usize, &mut bytes)?;
-    caller.data_mut().output.push_str(&String::from_utf8(bytes)?);
+    let text = read_text(&mut caller, pointer, length)?;
+    caller.data_mut().output.push_str(&text);
     Ok(())
+}
+
+fn memory(caller: &mut Caller<'_, Host>) -> wasmtime::Result<Memory> {
+    match caller.get_export("memory") {
+        Some(Extern::Memory(memory)) => Ok(memory),
+        _ => Err(wasmtime::Error::msg("the module doesn't export its memory")),
+    }
+}
+
+/// The imports of the module `test`, for the tests of external functions.
+fn define_test_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
+    let _ = linker
+        .func_wrap("test", "add", |a: i64, b: i64| a.wrapping_add(b))?
+        .func_wrap("test", "half", |number: f64| number / 2.0)?
+        .func_wrap("test", "not", |value: i32| i32::from(value == 0))?
+        // Not 1, but it is True all the same.
+        .func_wrap("test", "two", || 2)?
+        .func_wrap("test", "nothing", || {})?
+        .func_wrap("test", "length", |_pointer: u32, length: u32| i64::from(length))?
+        .func_wrap("test", "repeat", repeat)?
+        .func_wrap("test", "describe", describe)?;
+    Ok(())
+}
+
+fn repeat(mut caller: Caller<'_, Host>, pointer: u32, length: u32, times: i64) -> wasmtime::Result<u32> {
+    let text = read_text(&mut caller, pointer, length)?;
+    create_string(caller, &text.repeat(times as usize))
+}
+
+/// Its Gleam function has a Nil between the Bool and the String.
+fn describe(
+    mut caller: Caller<'_, Host>,
+    int: i64,
+    float: f64,
+    bool: i32,
+    pointer: u32,
+    length: u32,
+) -> wasmtime::Result<u32> {
+    let text = read_text(&mut caller, pointer, length)?;
+    create_string(caller, &format!("{int} {float:?} {bool} {text}"))
+}
+
+fn read_text(caller: &mut Caller<'_, Host>, pointer: u32, length: u32) -> wasmtime::Result<String> {
+    let memory = memory(caller)?;
+    let mut bytes = vec![0; length as usize];
+    memory.read(&*caller, pointer as usize, &mut bytes)?;
+    Ok(String::from_utf8(bytes)?)
+}
+
+/// A new String object, as a host has to create it.
+fn create_string(mut caller: Caller<'_, Host>, text: &str) -> wasmtime::Result<u32> {
+    let Some(Extern::Func(create)) = caller.get_export("create_string") else {
+        return Err(wasmtime::Error::msg("the module doesn't export create_string"));
+    };
+    let string = create
+        .typed::<u32, u32>(&caller)?
+        .call(caller.as_context_mut(), text.len() as u32)?;
+    // Only now, because creating it can make the memory grow.
+    memory(&mut caller)?.write(&mut caller, string as usize + 8, text.as_bytes())?;
+    Ok(string)
 }

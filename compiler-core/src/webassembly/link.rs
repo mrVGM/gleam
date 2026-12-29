@@ -15,30 +15,52 @@ use crate::{
     build::Target,
     dep_tree::toposort_deps,
     type_::{ModuleInterface, PRELUDE_MODULE_NAME},
+    webassembly::external::{External, ExternalType},
 };
 
 /// The allocator, the stack, reference counting, the helpers for the program stack and
 /// printing, and later everything else that compiled code needs at run time.
 ///
 /// It is a list of module fields without a `(module ...)` around it, like the code of a
-/// module. It has to be the first fragment of a program, because in WAT imports must come
-/// before everything else.
+/// module. It has to come before the modules, because in WAT imports must come before everything
+/// else, and it has one.
 pub const RUNTIME: &str = include_str!("runtime.wat");
 
-/// A program that consists of the runtime and these modules, which are pairs of a name and its
-/// WAT, a list of module fields like the runtime. They must be in the order of
-/// `read_fragments`, because their inits run in the same order. Each one must have an init
-/// function, as every `WatModule` does.
+/// What a compiled module adds to a program.
+#[derive(Debug, Clone)]
+pub struct Fragment {
+    /// The name of the module.
+    pub module: EcoString,
+    /// Its WAT, a list of module fields like the runtime. It must have an init function, as every
+    /// `WatModule` does.
+    pub code: String,
+    /// The functions that the code calls but doesn't define.
+    pub externals: Vec<External>,
+}
+
+/// A program that consists of the runtime and these modules. They must be in the order of
+/// `read_fragments`, because their inits run in the same order.
 ///
 /// `main` is the module with the function `main` to run, which must have no arguments. The
 /// program exports its own `main`, which prepares everything before it calls that one. Without
 /// such a module it exports only the memory.
 ///
+/// The external functions are imports, which the host has to provide. If one of them results in a
+/// String, the program also exports `create_string`, because the host needs it to create one.
+///
 /// The result has no `(module ...)` around it either, so that tests can add more exports.
-pub fn link_program(main: Option<&str>, fragments: &[(EcoString, String)]) -> String {
-    let code: String = fragments.iter().map(|(_, code)| format!("{code}\n\n")).collect();
+pub fn link_program(main: Option<&str>, fragments: &[Fragment]) -> String {
+    let imported = || fragments.iter().flat_map(|fragment| &fragment.externals);
+    let imports: String = imported().map(|external| format!("{}\n", external.import())).collect();
+    let creates_strings = imported().any(|external| external.result == ExternalType::String);
+    let create_string = if creates_strings {
+        "\n(export \"create_string\" (func $rt.create_string))\n"
+    } else {
+        ""
+    };
+    let code: String = fragments.iter().map(|fragment| format!("{}\n\n", fragment.code)).collect();
     let inits: String =
-        fragments.iter().map(|(module, _)| format!("\n (call $init_{module})")).collect();
+        fragments.iter().map(|fragment| format!("\n (call $init_{})", fragment.module)).collect();
     let main = main.map_or_else(String::new, |main| {
         format!(
             r#"
@@ -50,11 +72,11 @@ pub fn link_program(main: Option<&str>, fragments: &[(EcoString, String)]) -> St
         )
     });
     format!(
-        r#"{RUNTIME}
+        r#"{imports}{RUNTIME}
 {code};; Everything that has to run once, before the main function of the program.
 (func $init
  (call $rt.init){inits})
-{main}"#
+{create_string}{main}"#
     )
 }
 
@@ -67,7 +89,7 @@ pub fn link_program(main: Option<&str>, fragments: &[(EcoString, String)]) -> St
 pub fn link(
     main: &EcoString,
     modules: &imbl::HashMap<EcoString, ModuleInterface>,
-    read_fragment: impl Fn(&ModuleInterface) -> Result<String>,
+    read_fragment: impl Fn(&ModuleInterface) -> Result<Fragment>,
 ) -> Result<Option<String>> {
     let Some(main_module) = modules.get(main) else {
         return Ok(None);
@@ -80,16 +102,16 @@ pub fn link(
     Ok(Some(format!("(module ${main}\n{program})\n")))
 }
 
-/// The name and the code of the main module and of every module it imports, directly or not.
+/// The fragments of the main module and of every module it imports, directly or not.
 /// Each one is there once, after those that it imports itself.
 pub fn read_fragments(
     main: &ModuleInterface,
     modules: &imbl::HashMap<EcoString, ModuleInterface>,
-    read_fragment: impl Fn(&ModuleInterface) -> Result<String>,
-) -> Result<Vec<(EcoString, String)>> {
+    read_fragment: impl Fn(&ModuleInterface) -> Result<Fragment>,
+) -> Result<Vec<Fragment>> {
     in_link_order(main, modules)
         .into_iter()
-        .map(|module| Ok((module.name.clone(), read_fragment(module)?)))
+        .map(read_fragment)
         .collect()
 }
 
