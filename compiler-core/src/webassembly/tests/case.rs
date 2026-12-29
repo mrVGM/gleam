@@ -175,8 +175,7 @@ fn get_first_non_empty(lists: List(List(t))) -> List(t) {
 // The random numbers are replaced with arguments.
 #[test]
 fn tour_multiple_subjects() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main(x: Int, y: Int) {
   let result = case x, y {
     0, 0 -> "Both are zero"
@@ -186,6 +185,15 @@ pub fn main(x: Int, y: Int) {
   }
   echo result
 }
+"#;
+    assert_wasm!(src);
+    let src = src.replace("pub fn main", "fn run");
+    assert_run!(
+        &format!("{src}\npub fn main() {{ run(0, 0) run(0, 1) run(1, 0) run(1, 1) }}"),
+        r#""Both are zero"
+"First is zero"
+"Second is zero"
+"Neither are zero"
 "#
     );
 }
@@ -194,8 +202,7 @@ pub fn main(x: Int, y: Int) {
 // The random number is replaced with an argument.
 #[test]
 fn tour_alternative_patterns() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main(number: Int) {
   let result = case number {
     2 | 4 | 6 | 8 -> "This is an even number"
@@ -204,6 +211,14 @@ pub fn main(number: Int) {
   }
   echo result
 }
+"#;
+    assert_wasm!(src);
+    let src = src.replace("pub fn main", "fn run");
+    assert_run!(
+        &format!("{src}\npub fn main() {{ run(4) run(7) run(9) }}"),
+        r#""This is an even number"
+"This is an odd number"
+"I'm not sure"
 "#
     );
 }

@@ -865,6 +865,35 @@ fn count(steps, total) {
     );
 }
 
+/// Each step creates a cell and a tuple, and reads them again later. Then the whole list is freed
+/// at once, because `main` still has it at its end.
+#[test]
+fn million_elements() {
+    assert_run!(
+        "
+pub fn main() {
+  let list = build(1_000_000, [])
+  echo sum(list, 0)
+}
+
+fn build(n, list) {
+  case n {
+    0 -> list
+    _ -> build(n - 1, [#(n, Nil), ..list])
+  }
+}
+
+fn sum(list, total) {
+  case list {
+    [] -> total
+    [#(n, _), ..rest] -> sum(rest, total + n)
+  }
+}
+",
+        "500000500000\n"
+    );
+}
+
 /// Recursion that is too deep stops the program cleanly.
 #[test]
 fn endless_recursion() {

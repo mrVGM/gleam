@@ -24,8 +24,7 @@ fn sum_list(list: List(Int), total: Int) -> Int {
 // The random list is replaced with an argument.
 #[test]
 fn tour_list_patterns() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main(x: List(Int)) {
   let result = case x {
     [] -> "Empty list"
@@ -36,6 +35,16 @@ pub fn main(x: List(Int)) {
   }
   echo result
 }
+"#;
+    assert_wasm!(src);
+    let src = src.replace("pub fn main", "fn run");
+    assert_run!(
+        &format!("{src}\npub fn main() {{ run([]) run([1]) run([4, 1]) run([1, 4]) run([1, 2, 3]) }}"),
+        r#""Empty list"
+"List of just 1"
+"List starting with 4"
+"List of 2 elements"
+"Some other list"
 "#
     );
 }
