@@ -1052,6 +1052,54 @@
   (local.set $right (call $rt.pop_int))
   (call $rt.push_bool (i64.ge_s (call $rt.pop_int) (local.get $right))))
 
+;; Float operators follow IEEE 754, except for a division by 0. The bits of a NaN can differ
+;; between machines, so nothing may depend on them. As for Int, the order of the operands
+;; doesn't matter for an addition and a multiplication.
+(func $rt.add_float
+  (call $rt.push_float (f64.add (call $rt.pop_float) (call $rt.pop_float))))
+
+(func $rt.sub_float
+  (local $right f64)
+  (local.set $right (call $rt.pop_float))
+  (call $rt.push_float (f64.sub (call $rt.pop_float) (local.get $right))))
+
+(func $rt.mult_float
+  (call $rt.push_float (f64.mul (call $rt.pop_float) (call $rt.pop_float))))
+
+;; Dividing by 0.0 or -0.0 gives 0.0, also for infinity and NaN.
+(func $rt.div_float
+  (local $left f64)
+  (local $right f64)
+  (local.set $right (call $rt.pop_float))
+  (local.set $left (call $rt.pop_float))
+  ;; This is also true for -0.0.
+  (if (f64.eq (local.get $right) (f64.const 0))
+    (then
+      (call $rt.push_float (f64.const 0))
+      (return)))
+  (call $rt.push_float (f64.div (local.get $left) (local.get $right))))
+
+;; Comparing with NaN gives False.
+(func $rt.lt_float
+  (local $right f64)
+  (local.set $right (call $rt.pop_float))
+  (call $rt.push_bool (f64.lt (call $rt.pop_float) (local.get $right))))
+
+(func $rt.lt_eq_float
+  (local $right f64)
+  (local.set $right (call $rt.pop_float))
+  (call $rt.push_bool (f64.le (call $rt.pop_float) (local.get $right))))
+
+(func $rt.gt_float
+  (local $right f64)
+  (local.set $right (call $rt.pop_float))
+  (call $rt.push_bool (f64.gt (call $rt.pop_float) (local.get $right))))
+
+(func $rt.gt_eq_float
+  (local $right f64)
+  (local.set $right (call $rt.pop_float))
+  (call $rt.push_bool (f64.ge (call $rt.pop_float) (local.get $right))))
+
 (func $rt.eq
   (call $rt.push_bool (call $rt.pop_equal)))
 
@@ -1345,6 +1393,17 @@
 ;; Pushes an Int. Like $rt.push, it doesn't check that there is room.
 (func $rt.push_int (param $number i64)
   (call $rt.push (global.get $rt.tag_int) (local.get $number)))
+
+;; Removes the newest value, which must be a Float, and returns its number. The tag isn't
+;; checked.
+(func $rt.pop_float (result f64)
+  (f64.reinterpret_i64 (call $rt.pop_int)))
+
+;; Pushes a Float. Like $rt.push, it doesn't check that there is room.
+(func $rt.push_float (param $number f64)
+  (call $rt.push
+    (global.get $rt.tag_float)
+    (i64.reinterpret_f64 (local.get $number))))
 
 ;; Removes the newest value, which must be a String, and returns the address of its object.
 ;; The tag isn't checked. The reference moves to the caller, who has to release it.

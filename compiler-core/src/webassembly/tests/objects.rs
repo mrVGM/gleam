@@ -285,6 +285,10 @@ pub fn int(number: i64) -> Value {
     (tag(WasmValueType::Int), number as u64)
 }
 
+pub fn float(number: f64) -> Value {
+    (tag(WasmValueType::Float), number.to_bits())
+}
+
 pub fn empty_list() -> Value {
     (tag(WasmValueType::List), 0)
 }

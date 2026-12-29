@@ -5,7 +5,7 @@ use wasmtime::Trap;
 
 use super::{
     heap::Random,
-    objects::{Value, int, nil, tag},
+    objects::{Value, float, int, nil, tag},
     program_stack::{ProgramStack, bool},
 };
 use crate::webassembly::wasm_value::WasmValueType;
@@ -25,12 +25,28 @@ const OPERATORS: [(&str, fn(i64, i64) -> Value); 11] = [
     ("not_eq", |left, right| bool(left != right)),
 ];
 
+/// Like `OPERATORS`, for Floats.
+const FLOAT_OPERATORS: [(&str, fn(f64, f64) -> Value); 8] = [
+    ("add_float", |left, right| float(left + right)),
+    ("sub_float", |left, right| float(left - right)),
+    ("mult_float", |left, right| float(left * right)),
+    ("div_float", |left, right| float(if right == 0.0 { 0.0 } else { left / right })),
+    ("lt_float", |left, right| bool(left < right)),
+    ("lt_eq_float", |left, right| bool(left <= right)),
+    ("gt_float", |left, right| bool(left > right)),
+    ("gt_eq_float", |left, right| bool(left >= right)),
+];
+
 /// The values below the operands in the tests with numbers. Together with two operands they
 /// fill the 16 slots of a new stack, so this also tests that operators need no room.
 const OLDER_VALUES: [Value; 14] = [(1, 9); 14];
 
 fn new_stack() -> ProgramStack {
-    let exports = OPERATORS.map(|(name, _)| format!("(export \"{name}\" (func $rt.{name}))\n"));
+    stack_with(OPERATORS.map(|(name, _)| name))
+}
+
+fn stack_with<const N: usize>(operators: [&str; N]) -> ProgramStack {
+    let exports = operators.map(|name| format!("(export \"{name}\" (func $rt.{name}))\n"));
     ProgramStack::with_exports(&exports.concat(), false)
 }
 
@@ -82,6 +98,57 @@ fn random_numbers() {
     };
     let pairs: Vec<_> = (0..2_000).map(|_| (number(), number())).collect();
     check_numbers(pairs);
+}
+
+/// Every operator on each pair of these numbers. The bits of the results have to be right too,
+/// which finds a wrong sign of zero. Only those of a NaN can be anything.
+#[test]
+fn floats() {
+    let mut numbers = vec![f64::NAN];
+    for number in [
+        0.0,
+        // The smallest number above 0.
+        5e-324,
+        f64::MIN_POSITIVE,
+        0.1,
+        0.2,
+        1.0,
+        3.0,
+        10.0,
+        // From here on, not every whole number is a Float.
+        9_007_199_254_740_992.0,
+        f64::MAX,
+        f64::INFINITY,
+    ] {
+        numbers.extend([number, -number]);
+    }
+
+    let mut stack = stack_with(FLOAT_OPERATORS.map(|(name, _)| name));
+    stack.push(&OLDER_VALUES);
+    for left in &numbers {
+        for right in &numbers {
+            for (operator, expected) in FLOAT_OPERATORS {
+                stack.push(&[float(*left), float(*right)]);
+                run(&mut stack, operator)
+                    .unwrap_or_else(|trap| panic!("{operator} of {left:?} and {right:?}: {trap}"));
+
+                let mut values = stack.values();
+                let result = values.pop().expect("there is a result");
+                let expected = expected(*left, *right);
+                assert!(
+                    result == expected || (is_nan(result) && is_nan(expected)),
+                    "{operator} of {left:?} and {right:?}: {result:?} instead of {expected:?}"
+                );
+                assert_eq!(values, OLDER_VALUES);
+                stack.call::<(), ()>("drop", ()).expect("the stack isn't empty");
+            }
+        }
+    }
+    stack.check_freed(&[], 0);
+}
+
+fn is_nan((value_tag, data): Value) -> bool {
+    value_tag == tag(WasmValueType::Float) && f64::from_bits(data).is_nan()
 }
 
 /// Equality of Ints is tested with the other operators on them.
