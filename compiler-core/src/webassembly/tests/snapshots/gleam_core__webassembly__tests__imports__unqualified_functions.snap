@@ -4,7 +4,7 @@ expression: "\nimport app/math.{add, add as plus}\n\nfn sub(a, b) { a - b }\n\np
 ---
 ----- SOURCE CODE
 -- app/math.gleam
-pub fn add(a: Int, b: Int) { a + b }
+pub fn add(a: Int, b: Int) { echo a + b }
 
 -- my/mod.gleam
 

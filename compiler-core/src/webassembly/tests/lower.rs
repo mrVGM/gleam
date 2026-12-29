@@ -804,30 +804,6 @@ pub fn run(a, b) {
     stack.check_freed(&[], 0);
 }
 
-#[test]
-#[should_panic(
-    expected = "doesn't support calls of functions in other modules yet, which my/mod.main needs"
-)]
-fn call_of_another_module() {
-    let modules = compile_modules(&[
-        ("a", "pub fn f() { 1 }"),
-        ("my/mod", "import a\npub fn main() { a.f() }"),
-    ]);
-    let _ = lower_module("my/mod", &module_to_ops(&modules[1]));
-}
-
-#[test]
-#[should_panic(
-    expected = "doesn't support functions of other modules yet, which my/mod.main needs"
-)]
-fn function_of_another_module() {
-    let modules = compile_modules(&[
-        ("a", "pub fn f() { 1 }"),
-        ("my/mod", "import a\npub fn main() { a.f }"),
-    ]);
-    let _ = lower_module("my/mod", &module_to_ops(&modules[1]));
-}
-
 /// `one` is used as a value twice, but the module has it only once. The tail call of a value in
 /// `apply` has other slots to release first, and the one in `three` has nothing below the function.
 #[test]
@@ -919,30 +895,6 @@ fn f() {
 }
 "
     ));
-}
-
-/// The message has the name of the constant that uses the other module, and not of the one before
-/// it.
-#[test]
-#[should_panic(expected = "doesn't support constants of other modules yet, which my/mod.y needs")]
-fn part_of_a_constant_that_is_not_implemented() {
-    let modules = compile_modules(&[
-        ("a", "pub const z = 1"),
-        ("my/mod", "import a\nconst x = [1]\nconst y = #(x, [a.z])"),
-    ]);
-    let _ = lower_module("my/mod", &module_to_ops(&modules[1]));
-}
-
-#[test]
-#[should_panic(
-    expected = "doesn't support constants of other modules yet, which my/mod.main needs"
-)]
-fn constant_of_another_module() {
-    let modules = compile_modules(&[
-        ("a", "pub const x = 1"),
-        ("my/mod", "import a\npub fn main() { a.x }"),
-    ]);
-    let _ = lower_module("my/mod", &module_to_ops(&modules[1]));
 }
 
 /// The code after the panic isn't compiled, so the module has no function for it.

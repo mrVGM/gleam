@@ -4,8 +4,8 @@ use crate::webassembly::tests::{assert_run, assert_wasm};
 #[test]
 fn qualified_and_aliased_functions() {
     assert_wasm!(
-        ("app/math", "pub fn add(a: Int, b: Int) { a + b }"),
-        ("app/text", "pub fn shout(text: String) { text <> \"!\" }"),
+        ("app/math", "pub fn add(a: Int, b: Int) { echo a + b }"),
+        ("app/text", "pub fn shout(text: String) { echo text <> \"!\" }"),
         r#"
 import app/math
 import app/text as words
@@ -14,7 +14,8 @@ pub fn main() {
   let _ = words.shout("hi")
   math.add(1, 2)
 }
-"#
+"#,
+        "\"hi!\"\n3\n"
     );
 }
 
@@ -22,7 +23,7 @@ pub fn main() {
 #[test]
 fn unqualified_functions() {
     assert_wasm!(
-        ("app/math", "pub fn add(a: Int, b: Int) { a + b }"),
+        ("app/math", "pub fn add(a: Int, b: Int) { echo a + b }"),
         r#"
 import app/math.{add, add as plus}
 
@@ -31,14 +32,18 @@ fn sub(a, b) { a - b }
 pub fn main() {
   sub(add(1, 2), plus(3, 4))
 }
-"#
+"#,
+        "3\n7\n"
     );
 }
 
 #[test]
 fn functions_as_values_and_in_pipelines() {
     assert_wasm!(
-        ("app/math", "pub fn add(a: Int, b: Int) { a + b }\npub fn double(a: Int) { a * 2 }"),
+        (
+            "app/math",
+            "pub fn add(a: Int, b: Int) { echo a + b }\npub fn double(a: Int) { echo a * 2 }"
+        ),
         r#"
 import app/math
 
@@ -46,7 +51,8 @@ pub fn main() {
   let f = math.double
   1 |> math.add(2) |> math.double |> f
 }
-"#
+"#,
+        "3\n6\n12\n"
     );
 }
 

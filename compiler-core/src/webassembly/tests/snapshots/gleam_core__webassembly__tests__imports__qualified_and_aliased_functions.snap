@@ -4,10 +4,10 @@ expression: "\nimport app/math\nimport app/text as words\n\npub fn main() {\n  l
 ---
 ----- SOURCE CODE
 -- app/math.gleam
-pub fn add(a: Int, b: Int) { a + b }
+pub fn add(a: Int, b: Int) { echo a + b }
 
 -- app/text.gleam
-pub fn shout(text: String) { text <> "!" }
+pub fn shout(text: String) { echo text <> "!" }
 
 -- my/mod.gleam
 

@@ -1,7 +1,7 @@
 use crate::webassembly::{
     expr::module_to_string,
     link::link,
-    tests::compile_modules,
+    tests::{Run, compile_modules, run_modules},
 };
 
 /// Links the module `app`, or `None` if there isn't one.
@@ -24,14 +24,17 @@ fn linked_modules(output: &str) -> Vec<&str> {
 
 #[test]
 fn whole_program() {
-    insta::assert_snapshot!(link_app(&[
+    let sources = [
         ("app/types", "pub type Unit { Unit }"),
         ("app/base", "pub const limit = 10\npub fn run(x: Int) { x + limit }"),
         ("app/a", "import app/base\npub const limit = [base.limit]\npub fn run(x) { base.run(x) }"),
         ("app/b", "import app/base\nimport app/types\npub fn run(x, _: types.Unit) { base.run(x) }"),
         ("app/unused", "pub fn run() { 1 }"),
-        ("app", "import app/types\nimport app/b\nimport app/a\npub fn main() { a.run(1) + b.run(2, types.Unit) }"),
-    ]).expect("there is a main module"));
+        ("app", "import app/types\nimport app/b\nimport app/a\npub fn main() { echo a.run(1) + b.run(2, types.Unit) }"),
+    ];
+    insta::assert_snapshot!(link_app(&sources).expect("there is a main module"));
+    // The snapshot has the pseudo code, but the order is the same in the real program.
+    assert_eq!(run_modules(&sources), Run { output: "23\n".into(), trap: None });
 }
 
 #[test]

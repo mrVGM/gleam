@@ -4,8 +4,8 @@ expression: "\nimport app/math\n\npub fn main() {\n  let f = math.double\n  1 |>
 ---
 ----- SOURCE CODE
 -- app/math.gleam
-pub fn add(a: Int, b: Int) { a + b }
-pub fn double(a: Int) { a * 2 }
+pub fn add(a: Int, b: Int) { echo a + b }
+pub fn double(a: Int) { echo a * 2 }
 
 -- my/mod.gleam
 

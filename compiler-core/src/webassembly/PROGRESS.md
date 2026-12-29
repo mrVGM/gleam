@@ -13,15 +13,15 @@ The design and the content of each stage are in `wat_implementations.md`.
 | 2. Complete `WasmOp` | done |
 | 3. First running programs | done |
 | 4. The rest of the values | done |
-| 5. Whole programs | not started |
+| 5. Whole programs | in progress |
 | 6. `gleam run --target wasm` | not started |
 
 What works:
 
-- Tests compile a Gleam module to real WAT and run its `main` in wasmtime.
+- Tests compile one or more Gleam modules to real WAT and run `main` of the last one in wasmtime.
   `assert_run!` checks what it prints, that it releases everything, that it never uses a
   freed object, and that the heap is intact. `gleam build` still writes the pseudo code.
-- Programs of one module can use all types, and everything in the list "Implemented"
+- Programs can use all types, and everything in the list "Implemented"
   below except UTF codepoints in bit arrays. These are still missing or simpler
   than on the other targets:
   - `echo` prints only a fixed text for lists, tuples, records and functions, such as
@@ -54,7 +54,8 @@ What works:
 
   Their tests drive them from Rust and check the whole heap (`tests/heap.rs`).
 - `WatOp`, the tree of real instructions, and its printer in `wat_op.rs`. `lower.rs` makes
-  it from `WasmOp`, and `link_program` in `link.rs` adds the runtime to one module.
+  it from `WasmOp`, and `link_program` in `link.rs` joins the runtime and all modules of a
+  program. The real linked file still holds the pseudo code, which `link` joins.
 
 Decisions that are not in the design:
 

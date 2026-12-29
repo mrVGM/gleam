@@ -1,6 +1,6 @@
 ---
 source: compiler-core/src/webassembly/tests/link.rs
-expression: "link_app(&[(\"app/types\", \"pub type Unit { Unit }\"),\n(\"app/base\", \"pub const limit = 10\\npub fn run(x: Int) { x + limit }\"),\n(\"app/a\",\n\"import app/base\\npub const limit = [base.limit]\\npub fn run(x) { base.run(x) }\"),\n(\"app/b\",\n\"import app/base\\nimport app/types\\npub fn run(x, _: types.Unit) { base.run(x) }\"),\n(\"app/unused\", \"pub fn run() { 1 }\"),\n(\"app\",\n\"import app/types\\nimport app/b\\nimport app/a\\npub fn main() { a.run(1) + b.run(2, types.Unit) }\"),]).expect(\"there is a main module\")"
+expression: "link_app(&sources).expect(\"there is a main module\")"
 ---
 (module $app
  ;; app/base
@@ -17,7 +17,7 @@ expression: "link_app(&[(\"app/types\", \"pub type Unit { Unit }\"),\n(\"app/bas
  (func $fn_app/b.run (param $arg_x Int) (param $arg__ Record) (result Int) (block $bl_1 (return_call $fn_app/base.run (local.get $arg_x))))
 
  ;; app
- (func $fn_app.main (result Int) (block $bl_1 (@bin_op add_int (call $fn_app/a.run (@a_const_int 1)) (call $fn_app/b.run (@a_const_int 2) (@record Unit 0)))))
+ (func $fn_app.main (result Int) (block $bl_1 (@echo (@bin_op add_int (call $fn_app/a.run (@a_const_int 1)) (call $fn_app/b.run (@a_const_int 2) (@record Unit 0))))))
 
  (export "main" (func $fn_app.main))
 )

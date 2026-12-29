@@ -51,6 +51,7 @@ mod list_values;
 mod link;
 mod lists;
 mod lower;
+mod module_programs;
 mod generics;
 mod literals;
 mod nil;
@@ -75,8 +76,14 @@ mod variables;
 mod wat_op;
 
 /// Compiles a module and snapshots the `WasmOp` tree of each of its functions. The
-/// modules it can import come first, as pairs of a name and a source.
+/// modules it can import come first, as pairs of a name and a source. With an output, it also
+/// runs the program, as `assert_run!` does.
 macro_rules! assert_wasm {
+    ($(($name:literal, $module_src:literal)),+, $src:literal, $output:literal $(,)?) => {{
+        $crate::webassembly::tests::assert_wasm!($(($name, $module_src)),+, $src);
+        $crate::webassembly::tests::assert_run!($(($name, $module_src)),+, $src, $output);
+    }};
+
     ($(($name:literal, $module_src:literal)),+, $src:literal $(,)?) => {{
         let dependencies = [$(($name, $module_src)),+];
         let compiled = $crate::webassembly::tests::compile_wasm(&dependencies, $src);

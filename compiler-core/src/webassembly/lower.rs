@@ -566,9 +566,6 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 self.steps.push(Step::Lower(condition));
                 return;
             }
-            WasmOp::Call { function, .. } if function.module != self.name.module => {
-                "calls of functions in other modules"
-            }
             WasmOp::Call { function, arguments, is_tail } => {
                 self.steps.push(Step::Call {
                     function,
@@ -578,9 +575,6 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 // In reverse, so the first argument runs first.
                 self.steps.extend(arguments.iter().rev().map(Step::Lower));
                 return;
-            }
-            WasmOp::FunctionRef(function) if function.module != self.name.module => {
-                "functions of other modules"
             }
             WasmOp::FunctionRef(function) => {
                 let index = self.module.named_function(function);
@@ -608,9 +602,6 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 self.steps.extend(arguments.iter().rev().map(Step::Lower));
                 self.steps.push(Step::Lower(function));
                 return;
-            }
-            WasmOp::ConstantGet(constant) if constant.module != self.name.module => {
-                "constants of other modules"
             }
             WasmOp::ConstantGet(constant) => {
                 self.code.push(WatOp::PushConstant(constant.clone()));
