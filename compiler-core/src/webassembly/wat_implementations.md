@@ -256,6 +256,7 @@ greatest height minus the number of arguments.
 | `FunctionRef` | `(call $rt.push_object <tag> <function>)` with the fixed object of the module for it, retained |
 | `Closure` | `PushCopy` for each capture, then `$rt.create_composite`, as for a record, with the table index as the variant index |
 | `CallValue` | the function, the arguments in order, then `(call $rt.call_value <arguments>)`. With `is_tail`, `ReleaseBelow { offset: 0, count: arguments + 1 }` if there is anything below them, then `return_call` |
+| `ABitArray` | for each segment in order the value, the size if it has one, then a helper that replaces them with a bit array, such as `(call $rt.int_segment <is little>)`. Then `(call $rt.join_bit_arrays <count>)`, unless there is exactly one segment |
 | `LocalGet` of a capture | `PushCopy` with its position after the arguments |
 | `Constant` | a function without arguments: the value, then `SetConstant`, which moves it from the stack into the globals. It is the only function that leaves no result |
 | `ConstantGet` | `(call $rt.push_retained <tag> <data>)` with the globals of the constant |
@@ -299,6 +300,12 @@ this. They replace the string, which they release, with the result.
 All elements of a list literal are on the program stack before the list is made, because it
 is built from its end, and the elements have to run in order. So a literal with n elements
 needs n + 1 slots.
+
+Bit array segments work as in JavaScript. An Int with a size of 0 or less gives no bits. A
+Float size other than 16, 32 and 64, a bit array with fewer bits than its size, and more than
+0xffffffff bits trap. Only 16-bit Floats are different, because JavaScript's conversion gives
+wrong numbers for some: they are rounded as IEEE 754 says. A NaN is always written without a
+sign.
 
 Reading a part of a list, tuple or record consumes the object, which is usually the copy that
 `LocalGet` pushed. The helper retains the part, then releases the object, then pushes the
@@ -421,7 +428,8 @@ Each stage is a few small commits, and all tests pass after each commit.
 
 ## Not included
 
-Externals (so `gleam_stdlib` too), `case` on bit arrays, `echo ... as`, source locations
+Externals (so `gleam_stdlib` too), `case` on bit arrays, UTF codepoints in
+bit arrays, which no program can get without it, `echo ... as`, source locations
 in messages, and Ints beyond 64 bits. Where the lowering meets something not implemented,
 the compiler stops with a clear message instead of writing broken WAT.
 

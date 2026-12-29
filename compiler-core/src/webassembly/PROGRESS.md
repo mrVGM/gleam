@@ -21,8 +21,8 @@ What works:
 - Tests compile a Gleam module to real WAT and run its `main` in wasmtime.
   `assert_run!` checks what it prints, that it releases everything, that it never uses a
   freed object, and that the heap is intact. `gleam build` still writes the pseudo code.
-- Programs of one module can use all types except BitArray, and everything in the
-  list "Implemented" below except bit array expressions. These are still missing or simpler
+- Programs of one module can use all types, and everything in the list "Implemented"
+  below except UTF codepoints in bit arrays. These are still missing or simpler
   than on the other targets:
   - `echo` prints only a fixed text for lists, tuples, records and functions, such as
     `Internal List`.
@@ -43,6 +43,7 @@ What works:
     `$rt.release_below`
   - the operators on Int and Float, such as `$rt.add_int`, and equality of all types
   - calling function values: `$rt.call_value`, and the table of these functions
+  - bit array expressions: `$rt.join_bit_arrays`, and a helper for each kind of segment
   - creating and reading lists, tuples and records, such as `$rt.create_list` and
     `$rt.get_field`
   - printing Nil, Bool, Int, Float and String, and a fixed text for all other types:
@@ -259,6 +260,8 @@ Not decided yet:
 - A program that runs out of memory traps without a message. Releasing a value can need
   memory too, if it is nested very deeply other than through its last field or next cell.
 - Int literals must fit in 64 bits. Larger ones make the compiler panic.
+- The size of a bit array segment times its unit is computed with 64 bits and wraps, or makes
+  the compiler panic for literals. Only sizes above 2^55 can do this.
 - Records don't hold the labels of their fields, which `echo` may want to print.
 - `case` with patterns of bit arrays is not implemented. A `let assert` with one, such as
   `let assert <<a>> = x`, makes the compiler panic when its variables are used later.

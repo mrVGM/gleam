@@ -12,7 +12,9 @@ use std::{
 use indexmap::{IndexMap, IndexSet};
 
 use crate::webassembly::{
-    wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp},
+    wasm_op::{
+        ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp, WasmSegment, WasmSegmentKind,
+    },
     wat_op::{WatConstant, WatFunction, WatModule, WatOp},
 };
 
@@ -179,6 +181,11 @@ enum Step<'a> {
     /// Adds the code that creates a record of the variant with this index, after the code of its
     /// fields. There is at least one.
     CreateRecord { variant: usize, fields: u32 },
+    /// Adds the code that turns the value of this segment into a bit array, after the code of the
+    /// value and then of its size, if it has one.
+    CreateSegment(&'a WasmSegment),
+    /// Adds the code that joins this many bit arrays, which are the segments of a new one.
+    JoinBitArrays { segments: u32 },
     /// Adds this op, which replaces the newest value with something that it reads from it.
     Read(WatOp),
     /// Adds the call, after the code of its arguments.
@@ -328,6 +335,24 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                     self.code.push(WatOp::CreateRecord { variant, fields });
                     // One slot is left of those of the fields.
                     self.height -= fields - 1;
+                }
+                Step::CreateSegment(WasmSegment { kind, is_little_endian, value: _, size }) => {
+                    // All bits of a bit array are the bit array itself.
+                    if *kind != WasmSegmentKind::Bits || size.is_some() {
+                        self.code.push(WatOp::CreateSegment {
+                            kind: *kind,
+                            is_little_endian: *is_little_endian,
+                        });
+                    }
+                    if size.is_some() {
+                        self.height -= 1;
+                    }
+                }
+                Step::JoinBitArrays { segments } => {
+                    self.code.push(WatOp::JoinBitArrays { segments });
+                    // The result replaces the segments. Without segments it needs a new slot.
+                    self.height -= segments;
+                    self.raise_height();
                 }
                 Step::Read(op) => self.code.push(op),
                 Step::Call { function, arguments, is_tail: false } => {
@@ -592,7 +617,23 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 self.is_reachable = false;
                 return;
             }
-            WasmOp::ABitArray(_) => "bit arrays",
+            // Without patterns of bit arrays, no program can have such a value.
+            WasmOp::ABitArray(segments) if segments.iter().any(is_codepoint) => {
+                "UTF codepoints in bit arrays"
+            }
+            WasmOp::ABitArray(segments) => {
+                // A single segment is already the result.
+                if segments.len() != 1 {
+                    self.steps.push(Step::JoinBitArrays { segments: segments.len() as u32 });
+                }
+                // In reverse, so the first segment runs first, and its value before its size.
+                for segment in segments.iter().rev() {
+                    self.steps.push(Step::CreateSegment(segment));
+                    self.steps.extend(segment.size.as_ref().map(Step::Lower));
+                    self.steps.push(Step::Lower(&segment.value));
+                }
+                return;
+            }
             // It doesn't say what was missing.
             WasmOp::NotImplemented => "some of the code",
 
@@ -642,6 +683,15 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
         self.height += 1;
         self.max_height = self.max_height.max(self.height);
     }
+}
+
+fn is_codepoint(segment: &WasmSegment) -> bool {
+    matches!(
+        segment.kind,
+        WasmSegmentKind::Utf8Codepoint
+            | WasmSegmentKind::Utf16Codepoint
+            | WasmSegmentKind::Utf32Codepoint
+    )
 }
 
 /// Stops the compiler, because the function or constant with this name needs a feature

@@ -9,7 +9,7 @@ use super::{
     run_code,
 };
 use crate::webassembly::{
-    wasm_op::{ABinOpKind, WasmName},
+    wasm_op::{ABinOpKind, WasmName, WasmSegmentKind},
     wat_op::{WatConstant, WatFunction, WatModule, WatOp},
 };
 
@@ -79,6 +79,13 @@ fn every_op() {
             WatOp::CreateRecord { variant: 5, fields: 2 },
             WatOp::RecordIsVariant { variant: 5 },
             WatOp::RecordGet { index: 1 },
+            WatOp::CreateSegment { kind: WasmSegmentKind::Int, is_little_endian: false },
+            WatOp::CreateSegment { kind: WasmSegmentKind::Float, is_little_endian: true },
+            WatOp::CreateSegment { kind: WasmSegmentKind::Bits, is_little_endian: false },
+            WatOp::CreateSegment { kind: WasmSegmentKind::Utf8, is_little_endian: false },
+            WatOp::CreateSegment { kind: WasmSegmentKind::Utf16, is_little_endian: false },
+            WatOp::CreateSegment { kind: WasmSegmentKind::Utf32, is_little_endian: true },
+            WatOp::JoinBitArrays { segments: 6 },
             WatOp::Echo,
             WatOp::Unreachable,
         ],

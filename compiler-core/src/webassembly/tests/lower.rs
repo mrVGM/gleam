@@ -155,10 +155,10 @@ pub fn ignore_arguments(_, _name: Int) {
 
 #[test]
 #[should_panic(
-    expected = "the WebAssembly target doesn't support bit arrays yet, which my/mod.main needs"
+    expected = "the WebAssembly target doesn't support UTF codepoints in bit arrays yet, which my/mod.f needs"
 )]
 fn feature_that_is_not_implemented() {
-    let _ = compile_wat("pub fn main() { echo <<1>> }");
+    let _ = compile_wat("pub fn f(x: UtfCodepoint) { echo <<x:utf8_codepoint>> }");
 }
 
 #[test]
@@ -921,11 +921,16 @@ fn f() {
     ));
 }
 
-/// The message has the name of the constant with the bit array, and not of the one before it.
+/// The message has the name of the constant that uses the other module, and not of the one before
+/// it.
 #[test]
-#[should_panic(expected = "doesn't support bit arrays yet, which my/mod.y needs")]
+#[should_panic(expected = "doesn't support constants of other modules yet, which my/mod.y needs")]
 fn part_of_a_constant_that_is_not_implemented() {
-    let _ = compile_wat("const x = [1]\nconst y = #(x, [<<1>>])");
+    let modules = compile_modules(&[
+        ("a", "pub const z = 1"),
+        ("my/mod", "import a\nconst x = [1]\nconst y = #(x, [a.z])"),
+    ]);
+    let _ = lower_module("my/mod", &module_to_ops(&modules[1]));
 }
 
 #[test]

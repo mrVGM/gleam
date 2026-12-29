@@ -9,7 +9,7 @@ use std::fmt::{Display, Formatter, Result, Write};
 use indexmap::{IndexMap, IndexSet};
 
 use crate::webassembly::{
-    wasm_op::{ABinOpKind, WasmName},
+    wasm_op::{ABinOpKind, WasmName, WasmSegmentKind},
     wasm_value::WasmValueType,
 };
 
@@ -120,6 +120,12 @@ pub enum WatOp {
     RecordIsVariant { variant: usize },
     /// Replaces the newest value, a record, with its field at this index.
     RecordGet { index: u64 },
+    /// Replaces the newest value with a bit array of its bits. The size in bits is above it, except
+    /// for text, which has none.
+    CreateSegment { kind: WasmSegmentKind, is_little_endian: bool },
+    /// Replaces the newest values, which are this many bit arrays, with one that has the bits of
+    /// all of them. Without segments, it pushes `<<>>`.
+    JoinBitArrays { segments: u32 },
     /// Prints the newest value, and leaves it where it is.
     Echo,
     /// Traps.
@@ -451,6 +457,35 @@ impl Display for WatFunction {
                 Pending::Op(WatOp::RecordGet { index }) => {
                     let tag = tag(WasmValueType::Record);
                     writeln!(f, "(call $rt.get_field (i32.const {tag}) (i32.const {index}))")?;
+                }
+                Pending::Op(WatOp::CreateSegment { kind, is_little_endian }) => {
+                    let is_little = u8::from(*is_little_endian);
+                    match kind {
+                        WasmSegmentKind::Int => {
+                            writeln!(f, "(call $rt.int_segment (i32.const {is_little}))")?;
+                        }
+                        WasmSegmentKind::Float => {
+                            writeln!(f, "(call $rt.float_segment (i32.const {is_little}))")?;
+                        }
+                        WasmSegmentKind::Bits => writeln!(f, "(call $rt.bits_segment)")?,
+                        WasmSegmentKind::Utf8 => writeln!(f, "(call $rt.utf8_segment)")?,
+                        WasmSegmentKind::Utf16 => writeln!(
+                            f,
+                            "(call $rt.utf_segment (i64.const 16) (i32.const {is_little}))"
+                        )?,
+                        WasmSegmentKind::Utf32 => writeln!(
+                            f,
+                            "(call $rt.utf_segment (i64.const 32) (i32.const {is_little}))"
+                        )?,
+                        WasmSegmentKind::Utf8Codepoint
+                        | WasmSegmentKind::Utf16Codepoint
+                        | WasmSegmentKind::Utf32Codepoint => {
+                            unreachable!("codepoints aren't lowered yet")
+                        }
+                    }
+                }
+                Pending::Op(WatOp::JoinBitArrays { segments }) => {
+                    writeln!(f, "(call $rt.join_bit_arrays (i32.const {segments}))")?;
                 }
                 Pending::Op(WatOp::Echo) => writeln!(f, "(call $rt.echo)")?,
                 Pending::Op(WatOp::Unreachable) => writeln!(f, "(unreachable)")?,
