@@ -1,0 +1,26 @@
+---
+source: compiler-core/src/javascript/tests/function_capture.rs
+expression: "\npub fn main() {\n  let tmp = fn() {\n    fn(x) { x }\n  }\n  let f = tmp()(_)\n\n  f(0)\n}"
+---
+----- SOURCE CODE
+
+pub fn main() {
+  let tmp = fn() {
+    fn(x) { x }
+  }
+  let f = tmp()(_)
+
+  f(0)
+}
+
+----- COMPILED JAVASCRIPT
+export function main() {
+  let tmp = () => { return (x) => { return x; }; };
+  let _block;
+  {
+    let _captured = tmp();
+    _block = (_argument) => { return _captured(_argument); };
+  }
+  let f = _block;
+  return f(0);
+}

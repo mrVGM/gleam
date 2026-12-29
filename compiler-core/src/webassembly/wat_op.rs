@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 //! The tree of real WebAssembly instructions, and its printer. It comes after `WasmOp`,
 //! which says nothing about memory or reference counting.
 //!

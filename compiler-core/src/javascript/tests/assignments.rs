@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2021 The Gleam contributors
+
 use crate::{assert_js, assert_ts_def};
 
 #[test]
@@ -363,6 +366,18 @@ fn fun(f) { f(#(2, 4)) }
 pub fn go() {
   use #(_, n) <- fun
   n
+}
+"#,
+    );
+}
+
+// https://github.com/gleam-lang/gleam/issues/6603
+#[test]
+fn assert_nested_non_empty_list_without_bindings() {
+    assert_js!(
+        r#"
+pub fn go(x) {
+  let assert Ok([_, ..]) = x
 }
 "#,
     );

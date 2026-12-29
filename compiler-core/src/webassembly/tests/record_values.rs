@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 //! Tests of the runtime helper that checks the variant of a record. Those that create records and
 //! read their fields are the same as for tuples, and are tested in `list_values.rs`.
 

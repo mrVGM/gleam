@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 //! Tests of the runtime helpers that create lists, tuples and records, and that read parts of
 //! them.
 

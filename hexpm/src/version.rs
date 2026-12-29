@@ -1,8 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 //! Functions for parsing and matching versions against requirements, based off
 //! and compatible with the Elixir Version module, which is used by Hex
 //! internally as well as be the Elixir build tool Hex client.
 
-use std::{cmp::Ordering, convert::TryFrom, fmt};
+use std::{cmp::Ordering, fmt, str::FromStr};
 
 use self::parser::Parser;
 use serde::{
@@ -90,7 +93,7 @@ impl Version {
                 parser
                     .tail()?
                     .into_iter()
-                    .map(|t| t.to_string())
+                    .map(|token| token.to_string())
                     .collect::<Vec<_>>()
                     .join(""),
             ));
@@ -107,7 +110,7 @@ impl Version {
                 parser
                     .tail()?
                     .into_iter()
-                    .map(|t| t.to_string())
+                    .map(|token| token.to_string())
                     .collect::<Vec<_>>()
                     .join(""),
             ));
@@ -140,7 +143,7 @@ impl LowestVersion for pubgrub::Range<Version> {
     fn lowest_version(&self) -> Option<Version> {
         self.iter()
             .flat_map(|(lower, _higher)| match lower {
-                std::ops::Bound::Included(v) => Some(v.clone()),
+                std::ops::Bound::Included(version) => Some(version.clone()),
                 std::ops::Bound::Excluded(_) => None,
                 std::ops::Bound::Unbounded => Some(Version::lowest()),
             })
@@ -170,7 +173,7 @@ impl<'de> Visitor<'de> for VersionVisitor {
     where
         E: de::Error,
     {
-        Version::try_from(value).map_err(de::Error::custom)
+        Version::parse(value).map_err(de::Error::custom)
     }
 }
 
@@ -195,10 +198,10 @@ impl std::cmp::Ord for Version {
     }
 }
 
-impl<'a> TryFrom<&'a str> for Version {
-    type Error = parser::Error;
+impl FromStr for Version {
+    type Err = parser::Error;
 
-    fn try_from(value: &'a str) -> Result<Self, Self::Error> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         Self::parse(value)
     }
 }
@@ -208,8 +211,8 @@ impl fmt::Display for Version {
         write!(f, "{}.{}.{}", self.major, self.minor, self.patch)?;
         if !self.pre.is_empty() {
             write!(f, "-")?;
-            for (i, identifier) in self.pre.iter().enumerate() {
-                if i != 0 {
+            for (index, identifier) in self.pre.iter().enumerate() {
+                if index != 0 {
                     write!(f, ".")?;
                 }
                 identifier.fmt(f)?;
@@ -238,12 +241,14 @@ impl fmt::Display for Identifier {
 }
 
 impl Identifier {
-    pub fn concat(self, add_str: &str) -> Identifier {
+    pub fn concat(self, add_string: &str) -> Identifier {
         match self {
-            Identifier::Numeric(n) => Identifier::AlphaNumeric(format!("{n}{add_str}")),
-            Identifier::AlphaNumeric(mut s) => {
-                s.push_str(add_str);
-                Identifier::AlphaNumeric(s)
+            Identifier::Numeric(number) => {
+                Identifier::AlphaNumeric(format!("{number}{add_string}"))
+            }
+            Identifier::AlphaNumeric(mut string) => {
+                string.push_str(add_string);
+                Identifier::AlphaNumeric(string)
             }
         }
     }

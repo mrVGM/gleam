@@ -1,6 +1,8 @@
-use strum::EnumIter;
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
 
-use crate::pretty::{Document, Documentable};
+use pretty_arena::{Document, DocumentArena, Documentable};
+use strum::EnumIter;
 
 #[derive(Debug, Clone, Copy, EnumIter)]
 pub enum WasmValueType {
@@ -44,8 +46,8 @@ impl WasmValueType {
     }
 }
 
-impl<'a> Documentable<'a> for WasmValueType {
-    fn to_doc(self) -> Document<'a> {
+impl<'string, 'doc> Documentable<'string, 'doc> for WasmValueType {
+    fn to_doc(self, arena: &'doc DocumentArena<'string, 'doc>) -> Document<'string, 'doc> {
         match self {
             WasmValueType::Nil => "Nil",
             WasmValueType::Int => "Int",
@@ -59,7 +61,7 @@ impl<'a> Documentable<'a> for WasmValueType {
             WasmValueType::BitArray => "BitArray",
             WasmValueType::Generic => "Generic",
         }
-        .to_doc()
+        .to_doc(arena)
     }
 }
 

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 //! Runs programs that compare lists, tuples, records and functions with `==` and `!=`.
 
 use crate::webassembly::tests::assert_run;

@@ -1,6 +1,12 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 use std::fmt::Display;
 
-use crate::{docvec, pretty::{Document, Documentable, break_}, webassembly::wasm_value::WasmValueType};
+use ecow::EcoString;
+use pretty_arena::{Document, DocumentArena, Documentable, docvec};
+
+use crate::webassembly::wasm_value::WasmValueType;
 
 #[derive(Debug)]
 pub struct WasmFunctionArg {
@@ -60,9 +66,9 @@ impl ABinOpKind {
     }
 }
 
-impl<'a> Documentable<'a> for ABinOpKind {
-    fn to_doc(self) -> Document<'a> {
-        self.name().to_doc()
+impl<'string, 'doc> Documentable<'string, 'doc> for ABinOpKind {
+    fn to_doc(self, arena: &'doc DocumentArena<'string, 'doc>) -> Document<'string, 'doc> {
+        self.name().to_doc(arena)
     }
 }
 
@@ -75,15 +81,15 @@ pub enum WasmPanicKind {
     Assert,
 }
 
-impl<'a> Documentable<'a> for WasmPanicKind {
-    fn to_doc(self) -> Document<'a> {
+impl<'string, 'doc> Documentable<'string, 'doc> for WasmPanicKind {
+    fn to_doc(self, arena: &'doc DocumentArena<'string, 'doc>) -> Document<'string, 'doc> {
         match self {
             WasmPanicKind::Todo => "todo",
             WasmPanicKind::Panic => "panic",
             WasmPanicKind::LetAssert => "let_assert",
             WasmPanicKind::Assert => "assert",
         }
-        .to_doc()
+        .to_doc(arena)
     }
 }
 
@@ -102,8 +108,8 @@ pub enum WasmSegmentKind {
     Utf32Codepoint,
 }
 
-impl<'a> Documentable<'a> for WasmSegmentKind {
-    fn to_doc(self) -> Document<'a> {
+impl<'string, 'doc> Documentable<'string, 'doc> for WasmSegmentKind {
+    fn to_doc(self, arena: &'doc DocumentArena<'string, 'doc>) -> Document<'string, 'doc> {
         match self {
             WasmSegmentKind::Int => "int",
             WasmSegmentKind::Float => "float",
@@ -115,7 +121,7 @@ impl<'a> Documentable<'a> for WasmSegmentKind {
             WasmSegmentKind::Utf16Codepoint => "utf16_codepoint",
             WasmSegmentKind::Utf32Codepoint => "utf32_codepoint",
         }
-        .to_doc()
+        .to_doc(arena)
     }
 }
 
@@ -138,9 +144,9 @@ pub struct WasmVariant {
     pub index: usize,
 }
 
-impl<'a> Documentable<'a> for &WasmVariant {
-    fn to_doc(self) -> Document<'a> {
-        Document::eco_string(format!["{} {}", self.name, self.index].into())
+impl<'string, 'doc> Documentable<'string, 'doc> for &WasmVariant {
+    fn to_doc(self, arena: &'doc DocumentArena<'string, 'doc>) -> Document<'string, 'doc> {
+        text(arena, format!["{} {}", self.name, self.index])
     }
 }
 
@@ -182,9 +188,9 @@ impl Display for WasmLocal {
     }
 }
 
-impl<'a> Documentable<'a> for WasmLocal {
-    fn to_doc(self) -> Document<'a> {
-        Document::eco_string(self.to_string().into())
+impl<'string, 'doc> Documentable<'string, 'doc> for WasmLocal {
+    fn to_doc(self, arena: &'doc DocumentArena<'string, 'doc>) -> Document<'string, 'doc> {
+        text(arena, self.to_string())
     }
 }
 
@@ -371,21 +377,33 @@ fn quoted(string: &str) -> String {
     quoted
 }
 
+fn text<'string, 'doc>(
+    arena: &'doc DocumentArena<'string, 'doc>,
+    text: impl Into<EcoString>,
+) -> Document<'string, 'doc> {
+    text.into().to_doc(arena)
+}
+
 /// The parameters and the result of a function.
-fn signature_to_docs<'a>(arguments: &[WasmFunctionArg], return_type: WasmValueType) -> Vec<Document<'a>> {
-    let mut docs: Vec<Document<'a>> = arguments.iter().map(|arg| {
+fn signature_to_docs<'string, 'doc>(
+    arena: &'doc DocumentArena<'string, 'doc>,
+    arguments: &[WasmFunctionArg],
+    return_type: WasmValueType,
+) -> Vec<Document<'string, 'doc>> {
+    let mut docs: Vec<Document<'string, 'doc>> = arguments.iter().map(|arg| {
         docvec![
-            Document::eco_string(format!["(param $arg_{} ", arg.name].into()),
-            arg.type_.to_doc(),
-            Document::eco_string(")".into()),
+            arena,
+            text(arena, format!["(param $arg_{} ", arg.name]),
+            arg.type_.to_doc(arena),
+            text(arena, ")"),
         ]
     }).collect();
-    docs.push(docvec!["(result ", return_type.to_doc(), ")"]);
+    docs.push(docvec![arena, "(result ", return_type.to_doc(arena), ")"]);
     docs
 }
 
-impl<'a> Documentable<'a> for WasmOp {
-    fn to_doc(self) -> Document<'a> {
+impl<'string, 'doc> Documentable<'string, 'doc> for WasmOp {
+    fn to_doc(self, arena: &'doc DocumentArena<'string, 'doc>) -> Document<'string, 'doc> {
         enum Item<'b> {
             ToProcess(&'b WasmOp),
             ToAssemble(&'b WasmOp),
@@ -404,33 +422,34 @@ impl<'a> Documentable<'a> for WasmOp {
                         }
                         WasmOp::LocalGet(local) => {
                             computed.push(docvec![
-                                Document::eco_string("(local.get ".into()),
-                                local.clone().to_doc(),
-                                Document::eco_string(")".into()),
+                                arena,
+                                text(arena, "(local.get "),
+                                local.clone().to_doc(arena),
+                                text(arena, ")"),
                             ]);
                         }
                         WasmOp::AConstString(s) => {
-                            computed.push(Document::eco_string(format![
+                            computed.push(text(arena, format![
                                 "(@a_const_string {})", quoted(s)
-                            ].into()));
+                            ]));
                         }
                         WasmOp::AInt(x) => {
-                            computed.push(Document::eco_string(format![
+                            computed.push(text(arena, format![
                                 "(@a_const_int {x})"
-                            ].into()));
+                            ]));
                         }
                         WasmOp::AFloat(x) => {
-                            computed.push(Document::eco_string(format![
+                            computed.push(text(arena, format![
                                 "(@a_const_float {x})"
-                            ].into()));
+                            ]));
                         }
                         WasmOp::ABool(x) => {
-                            computed.push(Document::eco_string(format![
+                            computed.push(text(arena, format![
                                 "(@a_const_bool {x})"
-                            ].into()));
+                            ]));
                         }
                         WasmOp::ANil => {
-                            computed.push("(@a_const_nil)".to_doc());
+                            computed.push("(@a_const_nil)".to_doc(arena));
                         }
                         WasmOp::AList { elements, tail } => {
                             stack.push(Item::ToAssemble(wasm_op));
@@ -483,7 +502,7 @@ impl<'a> Documentable<'a> for WasmOp {
                             stack.push(Item::ToProcess(message));
                         }
                         WasmOp::Trap => {
-                            computed.push(Document::eco_string("unreachable".into()));
+                            computed.push(text(arena, "unreachable"));
                         }
                         WasmOp::Block { id: _, ops } => {
                             stack.push(Item::ToAssemble(wasm_op));
@@ -506,9 +525,9 @@ impl<'a> Documentable<'a> for WasmOp {
                             stack.extend(arguments.iter().map(Item::ToProcess));
                         }
                         WasmOp::FunctionRef(name) => {
-                            computed.push(Document::eco_string(format![
+                            computed.push(text(arena, format![
                                 "(ref.func $fn_{name})"
-                            ].into()));
+                            ]));
                         }
                         WasmOp::Closure { body, .. } => {
                             stack.push(Item::ToAssemble(wasm_op));
@@ -524,14 +543,14 @@ impl<'a> Documentable<'a> for WasmOp {
                             stack.push(Item::ToProcess(value));
                         }
                         WasmOp::ConstantGet(name) => {
-                            computed.push(Document::eco_string(format![
+                            computed.push(text(arena, format![
                                 "(global.get $c_{name})"
-                            ].into()));
+                            ]));
                         }
                         WasmOp::NotImplemented => {
-                            computed.push(Document::eco_string(format![
+                            computed.push(text(arena, format![
                                 "(NOT IMPLEMENTED)"
-                            ].into()));
+                            ]));
                         }
                     }
                 }
@@ -551,7 +570,7 @@ impl<'a> Documentable<'a> for WasmOp {
                                 for (i, d) in comp.into_iter().enumerate() {
                                     tmp.push(d);
                                     if i < last {
-                                        let br = break_("", " ");
+                                        let br = arena.break_("", " ");
                                         tmp.push(br);
                                     }
                                 }
@@ -559,15 +578,17 @@ impl<'a> Documentable<'a> for WasmOp {
                             };
 
                             let doc = docvec![
-                                break_("", " "),
-                                comp,
+                                arena,
+                                arena.break_("", " "),
+                                arena.concat(comp),
                             ];
-                            let doc = doc.nest(1);
-                            let doc = docvec![doc, break_("", "")];
+                            let doc = doc.nest(arena, 1);
+                            let doc = docvec![arena, doc, arena.break_("", "")];
 
                             let doc = doc.surround(
-                                Document::eco_string(format!["(block $bl_{id}"].into()),
-                                Document::eco_string(format![")"].into()),
+                                arena,
+                                text(arena, format!["(block $bl_{id}"]),
+                                text(arena, format![")"]),
                             );
                             computed.push(doc);
                         }
@@ -575,14 +596,14 @@ impl<'a> Documentable<'a> for WasmOp {
                             let left = computed.pop().expect("@@@ Should be able to unwrap it!");
                             let right = computed.pop().expect("@@@ Should be able to unwrap it!");
 
-                            let comp = vec![(*kind).to_doc(), left, right];
+                            let comp = vec![(*kind).to_doc(arena), left, right];
                             let comp = {
                                 let mut tmp = vec![];
                                 let last = comp.len() - 1;
                                 for (i, d) in comp.into_iter().enumerate() {
                                     tmp.push(d);
                                     if i < last {
-                                        let br = break_("", " ");
+                                        let br = arena.break_("", " ");
                                         tmp.push(br);
                                     }
                                 }
@@ -590,15 +611,17 @@ impl<'a> Documentable<'a> for WasmOp {
                             };
 
                             let doc = docvec![
-                                break_("", " "),
-                                comp,
+                                arena,
+                                arena.break_("", " "),
+                                arena.concat(comp),
                             ];
-                            let doc = doc.nest(1);
-                            let doc = docvec![doc, break_("", "")];
+                            let doc = doc.nest(arena, 1);
+                            let doc = docvec![arena, doc, arena.break_("", "")];
 
                             let doc = doc.surround(
-                                Document::eco_string(format!["(@bin_op"].into()),
-                                Document::eco_string(format![")"].into()),
+                                arena,
+                                text(arena, format!["(@bin_op"]),
+                                text(arena, format![")"]),
                             );
                             computed.push(doc);
                         }
@@ -606,95 +629,100 @@ impl<'a> Documentable<'a> for WasmOp {
                             let value = computed.pop().expect("@@@ Should be able to unwrap it!");
 
                             let doc = docvec![
-                                break_("", " "),
-                                local.clone().to_doc(),
-                                break_("", " "),
+                                arena,
+                                arena.break_("", " "),
+                                local.clone().to_doc(arena),
+                                arena.break_("", " "),
                                 value,
                             ];
-                            let doc = doc.nest(1);
-                            let doc = docvec![doc, break_("", "")];
+                            let doc = doc.nest(arena, 1);
+                            let doc = docvec![arena, doc, arena.break_("", "")];
 
                             let doc = doc.surround(
-                                Document::eco_string("(@local_set".into()),
-                                Document::eco_string(")".into()),
+                                arena,
+                                text(arena, "(@local_set"),
+                                text(arena, ")"),
                             );
                             computed.push(doc);
                         }
                         WasmOp::AList { elements, tail } => {
                             let mut items = vec![];
                             for _ in elements {
-                                items.push(break_("", " "));
+                                items.push(arena.break_("", " "));
                                 items.push(computed.pop().expect("list element should already be printed"));
                             }
                             if tail.is_some() {
                                 let tail = computed.pop().expect("list tail should already be printed");
-                                items.push(break_("", " "));
-                                items.push(tail.surround("(@tail ", ")"));
+                                items.push(arena.break_("", " "));
+                                items.push(tail.surround(arena, "(@tail ", ")"));
                             }
 
-                            let doc = docvec![items].nest(1);
-                            let doc = docvec![doc, break_("", "")];
-                            computed.push(doc.surround("(@list", ")"));
+                            let doc = arena.concat(items).nest(arena, 1);
+                            let doc = docvec![arena, doc, arena.break_("", "")];
+                            computed.push(doc.surround(arena, "(@list", ")"));
                         }
                         WasmOp::Call { function, arguments, is_tail } => {
                             let mut items = vec![];
                             for _ in arguments {
-                                items.push(break_("", " "));
+                                items.push(arena.break_("", " "));
                                 items.push(computed.pop().expect("argument should already be printed"));
                             }
 
-                            let doc = docvec![docvec![items].nest(1), break_("", "")];
+                            let doc = docvec![arena, arena.concat(items).nest(arena, 1), arena.break_("", "")];
                             let call = if *is_tail { "return_call" } else { "call" };
                             computed.push(doc.surround(
-                                Document::eco_string(format!["({call} $fn_{function}"].into()),
+                                arena,
+                                text(arena, format!["({call} $fn_{function}"]),
                                 ")",
                             ));
                         }
                         WasmOp::Closure { captures, arguments, return_type, body: _ } => {
                             let mut items = vec![];
                             if !captures.is_empty() {
-                                items.push(break_("", " "));
-                                items.push("(@captures".to_doc());
+                                items.push(arena.break_("", " "));
+                                items.push("(@captures".to_doc(arena));
                                 for local in captures {
-                                    items.push(" ".to_doc());
-                                    items.push(local.clone().to_doc());
+                                    items.push(" ".to_doc(arena));
+                                    items.push(local.clone().to_doc(arena));
                                 }
-                                items.push(")".to_doc());
+                                items.push(")".to_doc(arena));
                             }
-                            for item in signature_to_docs(arguments, *return_type) {
-                                items.push(break_("", " "));
+                            for item in signature_to_docs(arena, arguments, *return_type) {
+                                items.push(arena.break_("", " "));
                                 items.push(item);
                             }
-                            items.push(break_("", " "));
+                            items.push(arena.break_("", " "));
                             items.push(computed.pop().expect("closure body should already be printed"));
 
-                            let doc = docvec![docvec![items].nest(1), break_("", "")];
-                            computed.push(doc.surround("(@closure", ")"));
+                            let doc = docvec![arena, arena.concat(items).nest(arena, 1), arena.break_("", "")];
+                            computed.push(doc.surround(arena, "(@closure", ")"));
                         }
                         WasmOp::CallValue { arguments, is_tail, .. } => {
                             let mut items = vec![];
                             // The function comes before the arguments.
                             for _ in 0..arguments.len() + 1 {
-                                items.push(break_("", " "));
+                                items.push(arena.break_("", " "));
                                 items.push(computed.pop().expect("operand should already be printed"));
                             }
 
-                            let doc = docvec![docvec![items].nest(1), break_("", "")];
+                            let doc = docvec![arena, arena.concat(items).nest(arena, 1), arena.break_("", "")];
                             let call = if *is_tail { "(@return_call_value" } else { "(@call_value" };
-                            computed.push(doc.surround(call, ")"));
+                            computed.push(doc.surround(arena, call, ")"));
                         }
                         WasmOp::Constant { name, type_, value: _ } => {
                             let value = computed.pop().expect("constant value should already be printed");
 
                             let doc = docvec![
-                                break_("", " "),
-                                type_.to_doc(),
-                                break_("", " "),
+                                arena,
+                                arena.break_("", " "),
+                                type_.to_doc(arena),
+                                arena.break_("", " "),
                                 value,
                             ];
-                            let doc = docvec![doc.nest(1), break_("", "")];
+                            let doc = docvec![arena, doc.nest(arena, 1), arena.break_("", "")];
                             computed.push(doc.surround(
-                                Document::eco_string(format!["(global $c_{name}"].into()),
+                                arena,
+                                text(arena, format!["(global $c_{name}"]),
                                 ")",
                             ));
                         }
@@ -705,49 +733,50 @@ impl<'a> Documentable<'a> for WasmOp {
                                 WasmOp::AListFirst(_) => "(@list_first",
                                 _ => "(@list_rest",
                             };
-                            let doc = docvec![docvec![break_("", " "), list].nest(1), break_("", "")];
-                            computed.push(doc.surround(name, ")"));
+                            let doc = docvec![arena, docvec![arena, arena.break_("", " "), list].nest(arena, 1), arena.break_("", "")];
+                            computed.push(doc.surround(arena, name, ")"));
                         }
                         WasmOp::ATuple(elements) => {
                             let mut items = vec![];
                             for _ in elements {
-                                items.push(break_("", " "));
+                                items.push(arena.break_("", " "));
                                 items.push(computed.pop().expect("tuple element should already be printed"));
                             }
-                            let doc = docvec![docvec![items].nest(1), break_("", "")];
-                            computed.push(doc.surround("(@tuple", ")"));
+                            let doc = docvec![arena, arena.concat(items).nest(arena, 1), arena.break_("", "")];
+                            computed.push(doc.surround(arena, "(@tuple", ")"));
                         }
                         WasmOp::ARecord { variant, fields } => {
-                            let mut items = vec![break_("", " "), variant.to_doc()];
+                            let mut items = vec![arena.break_("", " "), variant.to_doc(arena)];
                             for _ in fields {
-                                items.push(break_("", " "));
+                                items.push(arena.break_("", " "));
                                 items.push(computed.pop().expect("field should already be printed"));
                             }
-                            let doc = docvec![docvec![items].nest(1), break_("", "")];
-                            computed.push(doc.surround("(@record", ")"));
+                            let doc = docvec![arena, arena.concat(items).nest(arena, 1), arena.break_("", "")];
+                            computed.push(doc.surround(arena, "(@record", ")"));
                         }
                         WasmOp::ARecordIsVariant { variant, .. } => {
                             let record = computed.pop().expect("record should already be printed");
-                            let doc = docvec![break_("", " "), record, break_("", " "), variant.to_doc()];
-                            let doc = docvec![doc.nest(1), break_("", "")];
-                            computed.push(doc.surround("(@record_is_variant", ")"));
+                            let doc = docvec![arena, arena.break_("", " "), record, arena.break_("", " "), variant.to_doc(arena)];
+                            let doc = docvec![arena, doc.nest(arena, 1), arena.break_("", "")];
+                            computed.push(doc.surround(arena, "(@record_is_variant", ")"));
                         }
                         WasmOp::ARecordGet { index, .. } => {
                             let record = computed.pop().expect("record should already be printed");
                             let doc = docvec![
-                                break_("", " "),
+                                arena,
+                                arena.break_("", " "),
                                 record,
-                                break_("", " "),
-                                Document::eco_string(format!["{index}"].into()),
+                                arena.break_("", " "),
+                                text(arena, format!["{index}"]),
                             ];
-                            let doc = docvec![doc.nest(1), break_("", "")];
-                            computed.push(doc.surround("(@record_get", ")"));
+                            let doc = docvec![arena, doc.nest(arena, 1), arena.break_("", "")];
+                            computed.push(doc.surround(arena, "(@record_get", ")"));
                         }
                         WasmOp::APanic { kind, .. } => {
                             let message = computed.pop().expect("message should already be printed");
-                            let doc = docvec![break_("", " "), kind.to_doc(), break_("", " "), message];
-                            let doc = docvec![doc.nest(1), break_("", "")];
-                            computed.push(doc.surround("(@panic", ")"));
+                            let doc = docvec![arena, arena.break_("", " "), kind.to_doc(arena), arena.break_("", " "), message];
+                            let doc = docvec![arena, doc.nest(arena, 1), arena.break_("", "")];
+                            computed.push(doc.surround(arena, "(@panic", ")"));
                         }
                         WasmOp::ABitArray(segments) => {
                             let mut items = vec![];
@@ -757,30 +786,31 @@ impl<'a> Documentable<'a> for WasmOp {
                                     computed.pop().expect("segment size should already be printed")
                                 });
 
-                                let mut doc = docvec!["(@segment ", segment.kind.to_doc()];
+                                let mut doc = docvec![arena, "(@segment ", segment.kind.to_doc(arena)];
                                 if segment.is_little_endian {
-                                    doc = doc.append(" little");
+                                    doc = doc.append(arena, " little");
                                 }
-                                doc = doc.append(" ").append(value);
+                                doc = doc.append(arena, " ").append(arena, value);
                                 if let Some(size) = size {
-                                    doc = doc.append(size.surround(" (@size ", ")"));
+                                    doc = doc.append(arena, size.surround(arena, " (@size ", ")"));
                                 }
-                                items.push(break_("", " "));
-                                items.push(doc.append(")"));
+                                items.push(arena.break_("", " "));
+                                items.push(doc.append(arena, ")"));
                             }
-                            let doc = docvec![docvec![items].nest(1), break_("", "")];
-                            computed.push(doc.surround("(@bit_array", ")"));
+                            let doc = docvec![arena, arena.concat(items).nest(arena, 1), arena.break_("", "")];
+                            computed.push(doc.surround(arena, "(@bit_array", ")"));
                         }
                         WasmOp::ATupleGet { index, .. } => {
                             let tuple = computed.pop().expect("tuple should already be printed");
                             let doc = docvec![
-                                break_("", " "),
+                                arena,
+                                arena.break_("", " "),
                                 tuple,
-                                break_("", " "),
-                                Document::eco_string(format!["{index}"].into()),
+                                arena.break_("", " "),
+                                text(arena, format!["{index}"]),
                             ];
-                            let doc = docvec![doc.nest(1), break_("", "")];
-                            computed.push(doc.surround("(@tuple_get", ")"));
+                            let doc = docvec![arena, doc.nest(arena, 1), arena.break_("", "")];
+                            computed.push(doc.surround(arena, "(@tuple_get", ")"));
                         }
                         WasmOp::AStringStartsWith { string: _, prefix }
                         | WasmOp::AStringAfterPrefix { string: _, prefix } => {
@@ -791,23 +821,25 @@ impl<'a> Documentable<'a> for WasmOp {
                             };
 
                             let doc = docvec![
-                                break_("", " "),
+                                arena,
+                                arena.break_("", " "),
                                 string,
-                                break_("", " "),
-                                Document::eco_string(quoted(prefix).into()),
+                                arena.break_("", " "),
+                                text(arena, quoted(prefix)),
                             ];
-                            let doc = docvec![doc.nest(1), break_("", "")];
-                            computed.push(doc.surround(name, ")"));
+                            let doc = docvec![arena, doc.nest(arena, 1), arena.break_("", "")];
+                            computed.push(doc.surround(arena, name, ")"));
                         }
                         WasmOp::AEcho { value: _ } => {
                             let value = computed.pop().expect("@@@ Should be able to unwrap it!");
 
-                            let doc = docvec![break_("", " "), value].nest(1);
-                            let doc = docvec![doc, break_("", "")];
+                            let doc = docvec![arena, arena.break_("", " "), value].nest(arena, 1);
+                            let doc = docvec![arena, doc, arena.break_("", "")];
 
                             let doc = doc.surround(
-                                Document::eco_string("(@echo".into()),
-                                Document::eco_string(")".into()),
+                                arena,
+                                text(arena, "(@echo"),
+                                text(arena, ")"),
                             );
                             computed.push(doc);
                         }
@@ -817,20 +849,21 @@ impl<'a> Documentable<'a> for WasmOp {
                             let else_ = computed.pop().expect("else branch should already be printed");
 
                             let doc = docvec![
-                                break_("", " "),
+                                arena,
+                                arena.break_("", " "),
                                 condition,
-                                break_("", " "),
-                                then.surround("(then ", ")"),
-                                break_("", " "),
-                                else_.surround("(else ", ")"),
+                                arena.break_("", " "),
+                                then.surround(arena, "(then ", ")"),
+                                arena.break_("", " "),
+                                else_.surround(arena, "(else ", ")"),
                             ];
-                            let doc = docvec![doc.nest(1), break_("", "")];
-                            computed.push(doc.surround("(@if", ")"));
+                            let doc = docvec![arena, doc.nest(arena, 1), arena.break_("", "")];
+                            computed.push(doc.surround(arena, "(@if", ")"));
                         }
                         WasmOp::Function { name, arguments, return_type, body: _ } => {
                             let body = computed.pop().expect("@@@ Should be able to unwrap it!");
 
-                            let mut comp = signature_to_docs(arguments, *return_type);
+                            let mut comp = signature_to_docs(arena, arguments, *return_type);
                             comp.push(body);
 
                             let comp = {
@@ -839,7 +872,7 @@ impl<'a> Documentable<'a> for WasmOp {
                                 for (i, d) in comp.into_iter().enumerate() {
                                     tmp.push(d);
                                     if i < last {
-                                        let br = break_("", " ");
+                                        let br = arena.break_("", " ");
                                         tmp.push(br);
                                     }
                                 }
@@ -847,15 +880,17 @@ impl<'a> Documentable<'a> for WasmOp {
                             };
 
                             let doc = docvec![
-                                break_("", " "),
-                                comp,
+                                arena,
+                                arena.break_("", " "),
+                                arena.concat(comp),
                             ];
-                            let doc = doc.nest(1);
-                            let doc = docvec![doc, break_("", "")];
+                            let doc = doc.nest(arena, 1);
+                            let doc = docvec![arena, doc, arena.break_("", "")];
 
                             let doc = doc.surround(
-                                Document::eco_string(format!["(func $fn_{name}"].into()),
-                                Document::eco_string(format![")"].into()),
+                                arena,
+                                text(arena, format!["(func $fn_{name}"]),
+                                text(arena, format![")"]),
                             );
                             computed.push(doc);
                         }

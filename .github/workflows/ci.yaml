@@ -79,12 +79,12 @@ jobs:
             run-integration-tests: true
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Install musl-tools incl. musl-gcc
-        uses: awalsh128/cache-apt-pkgs-action@acb598e5ddbc6f68a970c5da0688d2f3a9f04d05 # v1.6.0
+        uses: awalsh128/cache-apt-pkgs-action@v1.6.3
         with:
           # musl-tools provide `musl-gcc` which is required for `ring` which is required for `rustls` et al.
           packages: musl-tools
@@ -92,40 +92,40 @@ jobs:
         if: ${{ matrix.target == 'x86_64-unknown-linux-musl'}}
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
+        uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ matrix.toolchain }}
           target: ${{ matrix.target }}
 
       - name: Install Erlang
-        uses: erlef/setup-beam@fc68ffb90438ef2936bbb3251622353b3dcb2f93 # v1.24.0
+        uses: erlef/setup-beam@v1.24.1
         with:
           otp-version: "29"
           elixir-version: "1.19"
           rebar3-version: "3"
 
       - name: Setup Node
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        uses: actions/setup-node@v7.1.0
         with:
           node-version: "25"
 
       - name: Setup Deno
-        uses: denoland/setup-deno@667a34cdef165d8d2b2e98dde39547c9daac7282 # v2.0.4
+        uses: denoland/setup-deno@v2.0.5
         with:
           deno-version: "2.2"
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        uses: oven-sh/setup-bun@v2.2.0
         with:
           bun-version: "1.2"
 
       - name: Handle Rust dependencies caching
-        uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           key: v1-${{ matrix.target }}
 
       - name: Install Gleam
-        uses: clechasseur/rs-cargo@2ece93e6f28d1fa8b26fa53e9b3b06844c25a2ce # v5.0.4
+        uses: clechasseur/rs-cargo@v5.1.1
         with:
           command: install
           args: "--path gleam-bin --target ${{ matrix.target }} --debug --locked --force"
@@ -150,10 +150,10 @@ jobs:
         if: ${{ matrix.run-integration-tests }}
 
       - name: Run tests
-        uses: clechasseur/rs-cargo@2ece93e6f28d1fa8b26fa53e9b3b06844c25a2ce # v5.0.4
+        uses: clechasseur/rs-cargo@v5.1.1
         with:
           command: test
-          # We only want to run the `test-output` when running integration tests.
+          # We only want to run `test-{output,commands}` when running integration tests.
           # There's a caveat though: when `cargo-tool` is `cross` it uses a container
           # and would result in these integration tests failing due to not finding
           # the escript binary. So, in case `cargo-tool != cargo` we'll skip the
@@ -163,7 +163,7 @@ jobs:
             --target ${{ matrix.target }}
             ${{ ((matrix.run-integration-tests && matrix.cargo-tool == 'cargo')
                   && ' ')
-                  || '--exclude test-output' }}
+                  || '--exclude test-output --exclude test-commands' }}
           tool: ${{ matrix.cargo-tool }}
 
       - name: test/project_erlang (non-windows)
@@ -212,13 +212,6 @@ jobs:
         working-directory: ./test/project_erlang_windows
         if: ${{ runner.os == 'Windows' && matrix.run-integration-tests }}
 
-      - name: test/project_erlang export package-information
-        run: |
-          gleam export package-information --out="gleam.json"
-          cat gleam.json
-        working-directory: ./test/project_erlang
-        if: ${{ matrix.run-integration-tests }}
-
       - name: test/external_only_javascript
         run: ./test.sh
         working-directory: ./test/external_only_javascript
@@ -229,13 +222,6 @@ jobs:
       - name: test/external_only_erlang
         run: ./test.sh
         working-directory: ./test/external_only_erlang
-        if: ${{ matrix.run-integration-tests }}
-        env:
-          GLEAM_COMMAND: gleam
-
-      - name: test/root_package_not_compiled_when_running_dep
-        run: ./test.sh
-        working-directory: ./test/root_package_not_compiled_when_running_dep
         if: ${{ matrix.run-integration-tests }}
         env:
           GLEAM_COMMAND: gleam
@@ -270,67 +256,29 @@ jobs:
         working-directory: ./test/project_git_deps
         if: ${{ matrix.run-integration-tests }}
 
-      - name: Test project generation
-        run: |
-          gleam new lib_project
-          cd lib_project
-          gleam run
-          gleam test
-
-          # Test adding of deps
-          gleam add exception    # No specifier
-          gleam add gleam_http@4 # Version specifier
-          gleam test
-
-          # Test documentation generation
-          gleam docs build
-
-          # Assert that module metadata has been written
-          ls build/dev/erlang/lib_project/_gleam_artefacts/lib_project.cache
-
-          # Assert that HTML docs and their assets have been written
-          ls build/dev/docs/lib_project/index.html
-          ls build/dev/docs/lib_project/lib_project.html
-          ls build/dev/docs/lib_project/css/atom-one-light.min.css
-          ls build/dev/docs/lib_project/css/atom-one-dark.min.css
-          ls build/dev/docs/lib_project/css/index.css
-          ls build/dev/docs/lib_project/js/highlight.min.js
-          ls build/dev/docs/lib_project/js/highlightjs-gleam.js
-          ls build/dev/docs/lib_project/js/highlightjs-erlang.min.js
-          ls build/dev/docs/lib_project/js/highlightjs-elixir.min.js
-          ls build/dev/docs/lib_project/js/highlightjs-javascript.min.js
-          ls build/dev/docs/lib_project/js/highlightjs-typescript.min.js
-          ls build/dev/docs/lib_project/js/lunr.min.js
-          ls build/dev/docs/lib_project/js/index.js
-          ls build/dev/docs/lib_project/fonts/karla-v23-bold-latin-ext.woff2
-          ls build/dev/docs/lib_project/fonts/karla-v23-bold-latin.woff2
-          ls build/dev/docs/lib_project/fonts/karla-v23-regular-latin-ext.woff2
-          ls build/dev/docs/lib_project/fonts/karla-v23-regular-latin.woff2
-          ls build/dev/docs/lib_project/fonts/ubuntu-mono-v15-regular-cyrillic-ext.woff2
-          ls build/dev/docs/lib_project/fonts/ubuntu-mono-v15-regular-cyrillic.woff2
-          ls build/dev/docs/lib_project/fonts/ubuntu-mono-v15-regular-greek-ext.woff2
-          ls build/dev/docs/lib_project/fonts/ubuntu-mono-v15-regular-greek.woff2
-          ls build/dev/docs/lib_project/fonts/ubuntu-mono-v15-regular-latin-ext.woff2
-          ls build/dev/docs/lib_project/fonts/ubuntu-mono-v15-regular-latin.woff2
-          ls build/dev/docs/lib_project/fonts/ubuntu-mono-v15-regular-box.woff2
+      - name: test/project_git_deps_path
+        run: ./test.sh
+        working-directory: ./test/project_git_deps_path
         if: ${{ matrix.run-integration-tests }}
+        env:
+          GLEAM_COMMAND: gleam
 
   test-wasm:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
+        uses: dtolnay/rust-toolchain@master
         with:
           toolchain: stable
           target: wasm32-unknown-unknown
 
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+      - uses: actions/setup-node@v7.1.0
         with:
           node-version: "25"
 
@@ -347,12 +295,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
+        uses: dtolnay/rust-toolchain@master
         with:
           toolchain: stable
           components: rustfmt
@@ -365,18 +313,18 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Ensure no merge commits
-        uses: NexusPHP/no-merge-commits@109a3342781ddcf26b2fa739f29e8ee9f68b7d8e # v2.4.1
+        uses: NexusPHP/no-merge-commits@v2.4.1
         if: github.event_name == 'pull_request'
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
+        uses: dtolnay/rust-toolchain@master
         with:
           toolchain: stable
 
@@ -396,18 +344,18 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
+        uses: dtolnay/rust-toolchain@master
         with:
           toolchain: stable
           components: clippy
 
       - name: Handle Rust dependencies caching
-        uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           key: v1-linux-gnu
 
@@ -417,7 +365,7 @@ jobs:
       - run: cargo build
 
       - name: Upload artifact (Ubuntu)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: gleam
           path: target/debug/gleam
@@ -429,27 +377,27 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Install Deno
-        uses: denoland/setup-deno@667a34cdef165d8d2b2e98dde39547c9daac7282 # v2.0.4
+        uses: denoland/setup-deno@v2.0.5
         with:
           deno-version: v2.x
 
       - name: Install Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        uses: oven-sh/setup-bun@v2.2.0
 
       - name: Install Erlang
-        uses: erlef/setup-beam@fc68ffb90438ef2936bbb3251622353b3dcb2f93 # v1.24.0
+        uses: erlef/setup-beam@v1.24.1
         with:
           otp-version: "29"
           elixir-version: "1.19"
           rebar3-version: "3"
 
       - name: Download Gleam binary from previous job
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@v8.0.2
         with:
           name: gleam
           path: ./test
@@ -490,6 +438,10 @@ jobs:
         run: make
         working-directory: ./test/javascript_prelude
 
+      - name: Test generated TypeScript declarations
+        run: make test
+        working-directory: ./test/typescript_declarations
+
       - name: Test export of hex tarball
         run: make test
         working-directory: ./test/hextarball
@@ -510,14 +462,10 @@ jobs:
         run: make
         working-directory: ./test/subdir_ffi
 
-      - name: test/unicode_path
-        run: make
-        working-directory: ./test/unicode_path ⭐
-
-      - name: test/assert
-        run: make test-all
-        working-directory: ./test/assert
-
-      - name: Test publishing with default main
+      - name: Test publishing with src symlink escape
         run: ./test.sh
-        working-directory: ./test/publishing_default_main
+        working-directory: ./test/publishing_src_symlink_escape
+
+      - name: Test publishing with priv symlink escape
+        run: ./test.sh
+        working-directory: ./test/publishing_priv_symlink_escape

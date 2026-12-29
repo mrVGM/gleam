@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 //! Tests of the runtime helpers that join strings and match on their prefixes. Rust's own
 //! strings give the expected results.
 

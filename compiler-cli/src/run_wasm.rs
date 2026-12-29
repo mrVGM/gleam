@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 //! Runs a program of the WebAssembly target in wasmtime, inside this process.
 
 use std::{

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // Simplified from https://tour.gleam.run/flow-control/case-expressions/

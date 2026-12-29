@@ -1,3 +1,8 @@
+<!--
+  SPDX-License-Identifier: Apache-2.0
+  SPDX-FileCopyrightText: 2026 The Gleam contributors
+-->
+
 # From WasmOp to real WAT
 
 Status: accepted. It is implemented in small tasks by the loop in

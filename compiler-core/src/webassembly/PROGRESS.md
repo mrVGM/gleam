@@ -1,3 +1,8 @@
+<!--
+  SPDX-License-Identifier: Apache-2.0
+  SPDX-FileCopyrightText: 2026 The Gleam contributors
+-->
+
 # WasmOp progress
 
 Kept up to date by the development loops: `.claude/skills/wasm-loop/SKILL.md` for `WasmOp`

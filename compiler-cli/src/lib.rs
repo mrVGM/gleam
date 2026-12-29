@@ -1,5 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2018 The Gleam contributors
+
 #![warn(
     clippy::all,
+    clippy::redundant_clone,
     clippy::dbg_macro,
     clippy::todo,
     clippy::mem_forget,
@@ -19,6 +23,8 @@
     clippy::option_option,
     clippy::verbose_file_reads,
     clippy::unnested_or_patterns,
+    clippy::default_trait_access,
+    clippy::format_push_string,
     rust_2018_idioms,
     missing_debug_implementations,
     missing_copy_implementations,
@@ -45,7 +51,8 @@
     clippy::match_single_binding,
     clippy::inconsistent_struct_constructor,
     clippy::assign_op_pattern,
-    clippy::len_without_is_empty
+    clippy::len_without_is_empty,
+    clippy::let_unit_value
 )]
 
 #[cfg(test)]
@@ -68,7 +75,7 @@ pub mod fs;
 mod hex;
 mod http;
 mod lsp;
-mod new;
+pub mod new;
 mod owner;
 mod panic;
 mod publish;
@@ -82,31 +89,33 @@ use config::root_config;
 use fs::{get_current_directory, get_project_root};
 pub use gleam_core::error::{Error, Result};
 
-use gleam_core::{
-    analyse::TargetSupport,
-    build::{Codegen, Compile, Mode, NullTelemetry, Options, Runtime, Target},
-    hex::RetirementReason,
-    paths::ProjectPaths,
-    version::COMPILER_VERSION,
-};
-
 use camino::Utf8PathBuf;
-
 use clap::{
     Args, Parser, Subcommand,
     builder::{Styles, styling},
 };
+use ecow::EcoString;
+use gleam_core::{
+    analyse::TargetSupport,
+    audit::AuditOutputFormat,
+    build::{Codegen, Compile, ErlangOutput, Mode, NullTelemetry, Options, Runtime, Target},
+    hex::RetirementReason,
+    paths::ProjectPaths,
+    version::COMPILER_VERSION,
+};
+use std::collections::HashMap;
 
 #[derive(Args, Debug, Clone)]
-struct UpdateOptions {
-    /// (optional) Names of the packages to update
-    /// If omitted, all dependencies will be updated
+pub struct UpdateOptions {
+    /// (optional) Names of the packages to update.
+    ///
+    /// If omitted, all dependencies will be updated.
     #[arg(verbatim_doc_comment)]
     packages: Vec<String>,
 }
 
 #[derive(Args, Debug, Clone)]
-struct TreeOptions {
+pub struct TreeOptions {
     /// Name of the package to get the dependency tree for
     #[arg(
         short,
@@ -144,8 +153,14 @@ struct TreeOptions {
         .usage(styling::AnsiColor::Yellow.on_default())
         .literal(styling::AnsiColor::Green.on_default())
 )]
-enum Command {
+pub enum Command {
     /// Build the project
+    ///
+    /// This command optionally accepts the environment variable
+    /// `HEXPM_READ_API_KEY`, which can hold a Hex API key used to
+    /// authenticate requests to the Hex repository.
+    ///
+    #[command(verbatim_doc_comment)]
     Build {
         /// Consider the build failed if the package contains any warnings
         #[arg(long)]
@@ -271,10 +286,20 @@ enum Command {
     /// and for applications made of multiple packages in a single version
     /// control repository.
     ///
+    /// This command optionally accepts the environment variable
+    /// `HEXPM_READ_API_KEY`, which can hold a Hex API key used to
+    /// authenticate requests to the Hex repository.
+    ///
     #[command(subcommand, verbatim_doc_comment)]
     Deps(Dependencies),
 
     /// Update dependency packages to their latest versions
+    ///
+    /// This command optionally accepts the environment variable
+    /// `HEXPM_READ_API_KEY`, which can hold a Hex API key used to
+    /// authenticate requests to the Hex repository.
+    ///
+    #[command(verbatim_doc_comment)]
     Update(UpdateOptions),
 
     /// Work with the Hex package manager
@@ -418,7 +443,7 @@ enum Command {
         packages: Vec<String>,
     },
 
-    /// Delete any build artifacts for this project
+    /// Delete any build artefacts for this project
     Clean,
 
     /// Run the language server, to be used by editors
@@ -428,6 +453,229 @@ enum Command {
     /// Export something useful from the Gleam project
     #[command(subcommand)]
     Export(ExportTarget),
+
+    /// Check for security advisories and retirements
+    Audit {
+        /// The format to use for the information
+        #[arg(long, default_value = "text")]
+        format: AuditOutputFormat,
+    },
+}
+
+impl Command {
+    pub fn run(self, directory: Utf8PathBuf) -> Result<i32, Error> {
+        match self {
+            Self::Build {
+                target,
+                warnings_as_errors,
+                no_print_progress,
+            } => {
+                let paths = find_project_paths(directory)?;
+                command_build(&paths, target, warnings_as_errors, no_print_progress).map(|()| 0)
+            }
+
+            Self::Check { target } => {
+                let paths = find_project_paths(directory)?;
+                command_check(&paths, target).map(|()| 0)
+            }
+
+            Self::Docs(Docs::Build { open, target }) => {
+                let paths = find_project_paths(directory)?;
+                docs::build(&paths, docs::BuildOptions { open, target }).map(|()| 0)
+            }
+
+            Self::Docs(Docs::Publish) => {
+                let paths = find_project_paths(directory)?;
+                docs::publish(&paths).map(|()| 0)
+            }
+
+            Self::Docs(Docs::Remove { package, version }) => {
+                docs::remove(package, version).map(|()| 0)
+            }
+            Self::Format {
+                stdin,
+                files,
+                check,
+            } => format::run(stdin, check, files).map(|()| 0),
+            Self::Fix => {
+                let paths = find_project_paths(directory)?;
+                fix::run(&paths).map(|()| 0)
+            }
+
+            Self::Deps(Dependencies::List) => {
+                let paths = find_project_paths(directory)?;
+                dependencies::list(&paths).map(|()| 0)
+            }
+
+            Self::Deps(Dependencies::Download) => {
+                let paths = find_project_paths(directory)?;
+                download_dependencies(&paths).map(|()| 0)
+            }
+
+            Self::Deps(Dependencies::Outdated) => {
+                let paths = find_project_paths(directory)?;
+                dependencies::outdated(&paths).map(|()| 0)
+            }
+
+            Self::Audit { format } => {
+                let paths = find_project_paths(directory)?;
+                dependencies::audit(&paths, format)
+            }
+
+            Self::Deps(Dependencies::Update(options)) => {
+                let paths = find_project_paths(directory)?;
+                dependencies::update(&paths, options.packages).map(|()| 0)
+            }
+
+            Self::Deps(Dependencies::Tree(options)) => {
+                let paths = find_project_paths(directory)?;
+                dependencies::tree(&paths, options).map(|()| 0)
+            }
+
+            Self::Hex(Hex::Authenticate) => hex::authenticate().map(|()| 0),
+            Self::New(options) => new::create(options, COMPILER_VERSION).map(|()| 0),
+            Self::Shell => {
+                let paths = find_project_paths(directory)?;
+                shell::command(&paths).map(|()| 0)
+            }
+
+            Self::Run {
+                target,
+                arguments,
+                runtime,
+                module,
+                no_print_progress,
+            } => {
+                let paths = find_project_paths(directory)?;
+                run::command(
+                    &paths,
+                    arguments,
+                    target,
+                    runtime,
+                    module,
+                    run::Which::Src,
+                    no_print_progress,
+                )
+            }
+
+            Self::Test {
+                target,
+                arguments,
+                runtime,
+            } => {
+                let paths = find_project_paths(directory)?;
+                run::command(
+                    &paths,
+                    arguments,
+                    target,
+                    runtime,
+                    None,
+                    run::Which::Test,
+                    false,
+                )
+            }
+
+            Self::Dev {
+                target,
+                arguments,
+                runtime,
+                no_print_progress,
+            } => {
+                let paths = find_project_paths(directory)?;
+                run::command(
+                    &paths,
+                    arguments,
+                    target,
+                    runtime,
+                    None,
+                    run::Which::Dev,
+                    no_print_progress,
+                )
+            }
+
+            Self::CompilePackage(opts) => compile_package::command(opts).map(|()| 0),
+            Self::Publish { replace, yes } => {
+                let paths = find_project_paths(directory)?;
+                publish::command(&paths, replace, yes).map(|()| 0)
+            }
+
+            Self::PrintConfig => {
+                let paths = find_project_paths(directory)?;
+                print_config(&paths).map(|()| 0)
+            }
+
+            Self::Hex(Hex::Retire {
+                package,
+                version,
+                reason,
+                message,
+            }) => hex::retire(package, version, reason, message).map(|()| 0),
+            Self::Hex(Hex::Unretire { package, version }) => {
+                hex::unretire(package, version).map(|()| 0)
+            }
+            Self::Hex(Hex::Revert { package, version }) => {
+                let paths = find_project_paths(directory)?;
+                hex::revert(&paths, package, version).map(|()| 0)
+            }
+
+            Self::Hex(Hex::Owner(Owner::Add {
+                package,
+                username_or_email,
+                level,
+            })) => owner::add(package, username_or_email, level).map(|()| 0),
+            Self::Hex(Hex::Owner(Owner::Transfer {
+                package,
+                username_or_email,
+            })) => owner::transfer(package, username_or_email).map(|()| 0),
+            Self::Add { packages, dev } => {
+                let paths = find_project_paths(directory)?;
+                add::command(&paths, packages, dev).map(|()| 0)
+            }
+
+            Self::Remove { packages } => {
+                let paths = find_project_paths(directory)?;
+                remove::command(&paths, packages).map(|()| 0)
+            }
+
+            Self::Update(options) => {
+                let paths = find_project_paths(directory)?;
+                dependencies::update(&paths, options.packages).map(|()| 0)
+            }
+
+            Self::Clean => {
+                let paths = find_project_paths(directory)?;
+                clean(&paths).map(|()| 0)
+            }
+
+            Self::LanguageServer => lsp::main().map(|()| 0),
+            Self::Export(ExportTarget::ErlangShipment) => {
+                let paths = find_project_paths(directory)?;
+                export::erlang_shipment(&paths).map(|()| 0)
+            }
+            Self::Export(ExportTarget::Escript) => {
+                let paths = find_project_paths(directory)?;
+                export::escript(&paths).map(|()| 0)
+            }
+            Self::Export(ExportTarget::HexTarball) => {
+                let paths = find_project_paths(directory)?;
+                export::hex_tarball(&paths).map(|()| 0)
+            }
+            Self::Export(ExportTarget::JavaScriptPrelude { output }) => {
+                export::javascript_prelude(output).map(|()| 0)
+            }
+            Self::Export(ExportTarget::TypeScriptPrelude { output }) => {
+                export::typescript_prelude(output).map(|()| 0)
+            }
+            Self::Export(ExportTarget::PackageInterface { output }) => {
+                let paths = find_project_paths(directory)?;
+                export::package_interface(&paths, output).map(|()| 0)
+            }
+            Self::Export(ExportTarget::PackageInformation { output }) => {
+                let paths = find_project_paths(directory)?;
+                export::package_information(&paths, output).map(|()| 0)
+            }
+        }
+    }
 }
 
 fn template_doc() -> &'static str {
@@ -449,25 +697,45 @@ fn runtime_doc() -> &'static str {
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum ExportTarget {
+    /// Precompiled Erlang in a single file, suitable for CLIs
+    Escript,
     /// Precompiled Erlang, suitable for deployment
     ErlangShipment,
     /// The package bundled into a tarball, suitable for publishing to Hex
     HexTarball,
     /// The JavaScript prelude module
-    JavascriptPrelude,
+    #[command(name = "javascript-prelude")]
+    JavaScriptPrelude {
+        /// (optional) The path to write the JavaScript file to.
+        ///
+        /// If ommited, the command will print to stdout.
+        #[arg(verbatim_doc_comment, long = "out")]
+        output: Option<Utf8PathBuf>,
+    },
     /// The TypeScript prelude module
-    TypescriptPrelude,
+    #[command(name = "typescript-prelude")]
+    TypeScriptPrelude {
+        /// (optional) The path to write the TypeScript file to.
+        ///
+        /// If ommited, the command will print to stdout.
+        #[arg(verbatim_doc_comment, long = "out")]
+        output: Option<Utf8PathBuf>,
+    },
     /// Information on the modules, functions, and types in the project in JSON format
     PackageInterface {
-        /// The path to write the JSON file to
-        #[arg(long = "out", required = true)]
-        output: Utf8PathBuf,
+        /// (optional) The path to write the JSON file to.
+        ///
+        /// If ommited, the command will print to stdout.
+        #[arg(verbatim_doc_comment, long = "out")]
+        output: Option<Utf8PathBuf>,
     },
     /// Package information (gleam.toml) in JSON format
     PackageInformation {
-        /// The path to write the JSON file to
-        #[arg(long = "out", required = true)]
-        output: Utf8PathBuf,
+        /// (optional) The path to write the JSON file to.
+        ///
+        /// If ommited, the command will print to stdout.
+        #[arg(verbatim_doc_comment, long = "out")]
+        output: Option<Utf8PathBuf>,
     },
 }
 
@@ -483,6 +751,10 @@ pub struct NewOptions {
     #[arg(long, ignore_case = true, default_value = "erlang", help = template_doc())]
     pub template: new::Template,
 
+    /// Skip creation of README.md file
+    #[arg(long)]
+    pub skip_readme: bool,
+
     /// Skip git initialization and creation of .gitignore, .git/* and .github/* files
     #[arg(long)]
     pub skip_git: bool,
@@ -496,19 +768,19 @@ pub struct NewOptions {
 pub struct CompilePackage {
     /// The compilation target for the generated project
     #[arg(long, ignore_case = true, help = target_doc())]
-    target: Target,
+    pub target: Target,
 
     /// The directory of the Gleam package
     #[arg(long = "package")]
-    package_directory: Utf8PathBuf,
+    pub package_directory: Utf8PathBuf,
 
     /// A directory to write compiled package to
     #[arg(long = "out")]
-    output_directory: Utf8PathBuf,
+    pub output_directory: Utf8PathBuf,
 
-    /// A directories of precompiled Gleam projects
+    /// A directories of packages already compiled with the same version of Gleam
     #[arg(long = "lib")]
-    libraries_directory: Utf8PathBuf,
+    pub libraries_directory: Utf8PathBuf,
 
     /// The location of the JavaScript prelude module, relative to the `out`
     /// directory.
@@ -519,15 +791,82 @@ pub struct CompilePackage {
     /// importing of other JavaScript file extensions.
     ///
     #[arg(verbatim_doc_comment, long = "javascript-prelude")]
-    javascript_prelude: Option<Utf8PathBuf>,
+    pub javascript_prelude: Option<Utf8PathBuf>,
 
     /// Skip Erlang to BEAM bytecode compilation
     #[arg(long = "no-beam")]
-    skip_beam_compilation: bool,
+    pub skip_beam_compilation: bool,
+
+    /// Skip development code such as the `dev/` and `test/` directories, and the
+    /// `dev_dependencies` packages.
+    #[arg(long = "no-dev")]
+    pub no_dev: bool,
+
+    /// OTP application names for dependencies, in the form
+    /// `package=otp_app`, separated by commas.
+    ///
+    /// Required for any dependency whose OTP application name differs from
+    /// its package name. For example:
+    /// `--otp-app-names package1=some_app,package2=another_app`
+    #[arg(
+        default_value = "",
+        verbatim_doc_comment,
+        long = "otp-app-names",
+        value_parser = parse_otp_app_names
+    )]
+    pub otp_app_names: HashMap<EcoString, EcoString>,
+}
+
+fn parse_otp_app_names(input: &str) -> Result<HashMap<EcoString, EcoString>, String> {
+    input
+        .split(',')
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| match pair.split_once('=') {
+            Some((package, otp_app)) if !package.is_empty() && !otp_app.is_empty() => {
+                Ok((EcoString::from(package), EcoString::from(otp_app)))
+            }
+            _ => Err("expected the format `package=otp_app[,package=otp_app]`".into()),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+    use std::collections::HashMap;
+
+    #[test]
+    fn command_help_text() {
+        let mut command = super::Command::command().version("x.y.z");
+        let mut help = command.render_long_help();
+        for subcommand in command.get_subcommands_mut() {
+            help.push_str("\n\n=== Subcommand ");
+            help.push_str(subcommand.get_name());
+            help.push_str(" ===\n\n");
+            help.push_str(&subcommand.render_long_help().to_string().as_str());
+        }
+        insta::assert_snapshot!(help);
+    }
+
+    #[test]
+    fn parse_otp_app_names_test() {
+        assert_eq!(super::parse_otp_app_names("").unwrap(), HashMap::new());
+        assert_eq!(
+            super::parse_otp_app_names("one=two").unwrap(),
+            HashMap::from([("one".into(), "two".into())])
+        );
+        assert_eq!(
+            super::parse_otp_app_names("one=two,three=four").unwrap(),
+            HashMap::from([
+                ("one".into(), "two".into()),
+                ("three".into(), "four".into()),
+            ])
+        );
+    }
 }
 
 #[derive(Subcommand, Debug)]
-enum Dependencies {
+pub enum Dependencies {
     /// List all dependency packages
     List,
 
@@ -545,7 +884,7 @@ enum Dependencies {
 }
 
 #[derive(Subcommand, Debug)]
-enum Hex {
+pub enum Hex {
     /// Retire a release from Hex
     ///
     /// This command uses the environment variable:
@@ -582,7 +921,9 @@ enum Hex {
         version: String,
     },
 
-    /// Revert a release from Hex
+    /// Revert a release, removing it from Hex.
+    ///
+    /// Releases can only be reverted within 24 hours since they were published.
     ///
     /// This command uses this environment variable:
     ///
@@ -608,7 +949,7 @@ enum Hex {
 }
 
 #[derive(Subcommand, Debug)]
-enum Owner {
+pub enum Owner {
     /// Adds a new owner to the given package on Hex
     ///
     /// This command uses this environment variable:
@@ -617,6 +958,7 @@ enum Owner {
     ///
     #[command(verbatim_doc_comment)]
     Add {
+        #[arg(long)]
         package: String,
 
         /// The username or email of the additional owner
@@ -641,13 +983,13 @@ enum Owner {
         package: String,
 
         /// The username or email of the new owner
-        #[arg(long = "to")]
+        #[arg(long = "user")]
         username_or_email: String,
     },
 }
 
 #[derive(Subcommand, Debug)]
-enum Docs {
+pub enum Docs {
     /// Render HTML docs locally
     Build {
         /// Opens the docs in a browser after rendering
@@ -690,10 +1032,12 @@ pub fn main() {
     initialise_logger();
     panic::add_handler();
     let stderr = cli::stderr_buffer_writer();
-    let result = parse_and_run_command();
+    let result = get_current_directory()
+        .and_then(|working_directory| Command::parse().run(working_directory));
     match result {
-        Ok(_) => {
+        Ok(code) => {
             tracing::info!("Successfully completed");
+            std::process::exit(code);
         }
         Err(error) => {
             tracing::error!(error = ?error, "Failed");
@@ -701,213 +1045,6 @@ pub fn main() {
             error.pretty(&mut buffer);
             stderr.print(&buffer).expect("Final result error writing");
             std::process::exit(1);
-        }
-    }
-}
-
-fn parse_and_run_command() -> Result<(), Error> {
-    match Command::parse() {
-        Command::Build {
-            target,
-            warnings_as_errors,
-            no_print_progress,
-        } => {
-            let paths = find_project_paths()?;
-            command_build(&paths, target, warnings_as_errors, no_print_progress)
-        }
-
-        Command::Check { target } => {
-            let paths = find_project_paths()?;
-            command_check(&paths, target)
-        }
-
-        Command::Docs(Docs::Build { open, target }) => {
-            let paths = find_project_paths()?;
-            docs::build(&paths, docs::BuildOptions { open, target })
-        }
-
-        Command::Docs(Docs::Publish) => {
-            let paths = find_project_paths()?;
-            docs::publish(&paths)
-        }
-
-        Command::Docs(Docs::Remove { package, version }) => docs::remove(package, version),
-
-        Command::Format {
-            stdin,
-            files,
-            check,
-        } => format::run(stdin, check, files),
-
-        Command::Fix => {
-            let paths = find_project_paths()?;
-            fix::run(&paths)
-        }
-
-        Command::Deps(Dependencies::List) => {
-            let paths = find_project_paths()?;
-            dependencies::list(&paths)
-        }
-
-        Command::Deps(Dependencies::Download) => {
-            let paths = find_project_paths()?;
-            download_dependencies(&paths)
-        }
-
-        Command::Deps(Dependencies::Outdated) => {
-            let paths = find_project_paths()?;
-            dependencies::outdated(&paths)
-        }
-
-        Command::Deps(Dependencies::Update(options)) => {
-            let paths = find_project_paths()?;
-            dependencies::update(&paths, options.packages)
-        }
-
-        Command::Deps(Dependencies::Tree(options)) => {
-            let paths = find_project_paths()?;
-            dependencies::tree(&paths, options)
-        }
-
-        Command::Hex(Hex::Authenticate) => hex::authenticate(),
-
-        Command::New(options) => new::create(options, COMPILER_VERSION),
-
-        Command::Shell => {
-            let paths = find_project_paths()?;
-            shell::command(&paths)
-        }
-
-        Command::Run {
-            target,
-            arguments,
-            runtime,
-            module,
-            no_print_progress,
-        } => {
-            let paths = find_project_paths()?;
-            run::command(
-                &paths,
-                arguments,
-                target,
-                runtime,
-                module,
-                run::Which::Src,
-                no_print_progress,
-            )
-        }
-
-        Command::Test {
-            target,
-            arguments,
-            runtime,
-        } => {
-            let paths = find_project_paths()?;
-            run::command(
-                &paths,
-                arguments,
-                target,
-                runtime,
-                None,
-                run::Which::Test,
-                false,
-            )
-        }
-
-        Command::Dev {
-            target,
-            arguments,
-            runtime,
-            no_print_progress,
-        } => {
-            let paths = find_project_paths()?;
-            run::command(
-                &paths,
-                arguments,
-                target,
-                runtime,
-                None,
-                run::Which::Dev,
-                no_print_progress,
-            )
-        }
-
-        Command::CompilePackage(opts) => compile_package::command(opts),
-
-        Command::Publish { replace, yes } => {
-            let paths = find_project_paths()?;
-            publish::command(&paths, replace, yes)
-        }
-
-        Command::PrintConfig => {
-            let paths = find_project_paths()?;
-            print_config(&paths)
-        }
-
-        Command::Hex(Hex::Retire {
-            package,
-            version,
-            reason,
-            message,
-        }) => hex::retire(package, version, reason, message),
-
-        Command::Hex(Hex::Unretire { package, version }) => hex::unretire(package, version),
-
-        Command::Hex(Hex::Revert { package, version }) => {
-            let paths = find_project_paths()?;
-            hex::revert(&paths, package, version)
-        }
-
-        Command::Hex(Hex::Owner(Owner::Add {
-            package,
-            username_or_email,
-            level,
-        })) => owner::add(package, username_or_email, level),
-
-        Command::Hex(Hex::Owner(Owner::Transfer {
-            package,
-            username_or_email,
-        })) => owner::transfer(package, username_or_email),
-
-        Command::Add { packages, dev } => {
-            let paths = find_project_paths()?;
-            add::command(&paths, packages, dev)
-        }
-
-        Command::Remove { packages } => {
-            let paths = find_project_paths()?;
-            remove::command(&paths, packages)
-        }
-
-        Command::Update(options) => {
-            let paths = find_project_paths()?;
-            dependencies::update(&paths, options.packages)
-        }
-
-        Command::Clean => {
-            let paths = find_project_paths()?;
-            clean(&paths)
-        }
-
-        Command::LanguageServer => lsp::main(),
-
-        Command::Export(ExportTarget::ErlangShipment) => {
-            let paths = find_project_paths()?;
-            export::erlang_shipment(&paths)
-        }
-        Command::Export(ExportTarget::HexTarball) => {
-            let paths = find_project_paths()?;
-            export::hex_tarball(&paths)
-        }
-        Command::Export(ExportTarget::JavascriptPrelude) => export::javascript_prelude(),
-        Command::Export(ExportTarget::TypescriptPrelude) => export::typescript_prelude(),
-        Command::Export(ExportTarget::PackageInterface { output }) => {
-            let paths = find_project_paths()?;
-            export::package_interface(&paths, output)
-        }
-        Command::Export(ExportTarget::PackageInformation { output }) => {
-            let paths = find_project_paths()?;
-            export::package_information(&paths, output)
         }
     }
 }
@@ -923,6 +1060,7 @@ fn command_check(paths: &ProjectPaths, target: Option<Target>) -> Result<()> {
             mode: Mode::Dev,
             target,
             no_print_progress: false,
+            erlang_output: ErlangOutput::Binary,
         },
         build::download_dependencies(paths, cli::Reporter::new())?,
     )?;
@@ -950,6 +1088,7 @@ fn command_build(
             mode: Mode::Dev,
             target,
             no_print_progress,
+            erlang_output: ErlangOutput::Binary,
         },
         manifest,
     )?;
@@ -977,8 +1116,7 @@ fn initialise_logger() {
         .init();
 }
 
-fn find_project_paths() -> Result<ProjectPaths> {
-    let current_dir = get_current_directory()?;
+fn find_project_paths(current_dir: Utf8PathBuf) -> Result<ProjectPaths> {
     get_project_root(current_dir).map(ProjectPaths::new)
 }
 

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 //! Tests of lowering `WasmOp` to `WatOp`. Most of them only look at the code. Whether it
 //! works is tested by running it, in `run.rs`, or here when the tree is made by hand or
 //! the test needs more than the output.

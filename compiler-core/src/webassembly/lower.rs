@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 //! Turns `WasmOp` into `WatOp`. This gives every value its place on the program stack, and
 //! decides when values are retained and released.
 //!

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 use wasmtime::Trap;
 
 use crate::webassembly::tests::{Run, assert_wasm, run_gleam};

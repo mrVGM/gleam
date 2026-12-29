@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2022 The Gleam contributors
+
+[package]
+name = "test-commands"
+version = "1.20.0-rc2"
+authors = ["Louis Pilfold <louis@lpil.uk>"]
+edition = "2024"
+license = "Apache-2.0"
+
+[dev-dependencies]
+gleam-core = { path = "../compiler-core" }
+gleam-cli = { path = "../compiler-cli" }
+camino = { workspace = true, features = ["serde1"] }
+tempfile.workspace = true
+insta.workspace = true
+fs_extra.workspace = true

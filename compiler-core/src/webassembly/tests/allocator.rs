@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 //! Tests of the allocator of the runtime.
 
 use wasmtime::{Engine, Module, Trap};

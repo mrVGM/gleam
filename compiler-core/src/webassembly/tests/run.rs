@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 use wasmtime::Trap;
 
 use crate::webassembly::tests::{
@@ -314,6 +317,31 @@ True
 
 /// The prefixes have escapes, characters of several bytes, and an emoji that starts with another
 /// one. The end of `main` matches with `let assert`, and then reads the matched variable again.
+// After the check of the longer prefix, the shorter one is known to match, so the rest is only
+// sliced from the string.
+#[test]
+fn string_prefix_that_is_known_to_match() {
+    assert_run!(
+        r#"
+fn rest(string, use_longer) {
+  case string {
+    "a\nb" <> rest if use_longer -> rest
+    "a\n" <> rest -> rest
+    _ -> "none"
+  }
+}
+
+pub fn main() {
+  echo rest("a\nbcd", True)
+  echo rest("a\nbcd", False)
+  echo rest("a\nx", False)
+  echo rest("b", False)
+}
+"#,
+        "\"cd\"\n\"bcd\"\n\"x\"\n\"none\"\n"
+    );
+}
+
 #[test]
 fn string_prefixes() {
     assert_run!(

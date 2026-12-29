@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 //! Drives the allocator of the runtime from Rust, and checks its whole heap from outside.
 //! For the tests of everything in the runtime that uses the heap.
 

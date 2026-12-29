@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 //! Tests of printing `WatOp` modules and functions, and of running the result, with trees
 //! written by hand.
 

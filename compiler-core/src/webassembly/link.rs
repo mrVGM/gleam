@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 //! Joins the modules of a program into one WAT file.
 //!
 //! Every function and constant has a name that is unique in the program, so the
@@ -63,7 +66,7 @@ pub fn link_program(main: Option<&str>, fragments: &[(EcoString, String)]) -> St
 /// code that was generated for a module when it was compiled.
 pub fn link(
     main: &EcoString,
-    modules: &im::HashMap<EcoString, ModuleInterface>,
+    modules: &imbl::HashMap<EcoString, ModuleInterface>,
     read_fragment: impl Fn(&ModuleInterface) -> Result<String>,
 ) -> Result<Option<String>> {
     let Some(main_module) = modules.get(main) else {
@@ -81,7 +84,7 @@ pub fn link(
 /// Each one is there once, after those that it imports itself.
 pub fn read_fragments(
     main: &ModuleInterface,
-    modules: &im::HashMap<EcoString, ModuleInterface>,
+    modules: &imbl::HashMap<EcoString, ModuleInterface>,
     read_fragment: impl Fn(&ModuleInterface) -> Result<String>,
 ) -> Result<Vec<(EcoString, String)>> {
     in_link_order(main, modules)
@@ -94,7 +97,7 @@ pub fn read_fragments(
 /// constants that are defined before it.
 fn in_link_order<'a>(
     main: &'a ModuleInterface,
-    modules: &'a im::HashMap<EcoString, ModuleInterface>,
+    modules: &'a imbl::HashMap<EcoString, ModuleInterface>,
 ) -> Vec<&'a ModuleInterface> {
     let mut found = BTreeSet::from([main.name.clone()]);
     let mut to_visit = vec![main];

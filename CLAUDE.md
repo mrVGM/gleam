@@ -1,3 +1,8 @@
+<!--
+  SPDX-License-Identifier: Apache-2.0
+  SPDX-FileCopyrightText: 2026 The Gleam contributors
+-->
+
 # Gleam WebAssembly target
 
 This is a fork of the Gleam language repo. The goal is to make the compiler

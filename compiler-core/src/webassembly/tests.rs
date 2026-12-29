@@ -1,7 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 use std::collections::{HashMap, HashSet};
 
 use camino::Utf8PathBuf;
 use ecow::EcoString;
+use src_span::LineNumbers;
 use wasmtime::{Instance, Store, Trap};
 
 use crate::{
@@ -9,7 +13,6 @@ use crate::{
     ast::TypedModule,
     build::{Origin, Target},
     config::PackageConfig,
-    line_numbers::LineNumbers,
     type_::{PRELUDE_MODULE_NAME, build_prelude},
     uid::UniqueIdGenerator,
     warning::{TypeWarningEmitter, WarningEmitter},
@@ -127,7 +130,7 @@ pub(crate) use assert_run;
 /// Compiles the modules in order, so each can import the ones before it.
 pub fn compile_modules(sources: &[(&str, &str)]) -> Vec<TypedModule> {
     let ids = UniqueIdGenerator::new();
-    let mut importable = im::HashMap::new();
+    let mut importable = imbl::HashMap::new();
     let _ = importable.insert(PRELUDE_MODULE_NAME.into(), build_prelude(&ids));
     let mut config = PackageConfig::default();
     config.name = "thepackage".into();

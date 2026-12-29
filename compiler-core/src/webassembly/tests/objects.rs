@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 //! Builds Gleam values in the heap of the runtime from Rust, and checks which of them exist.
 //! For the tests of everything in the runtime that uses values.
 

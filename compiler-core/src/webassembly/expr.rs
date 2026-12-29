@@ -1,9 +1,14 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 use std::{collections::HashMap, sync::Arc};
 
 use ecow::EcoString;
 use num_bigint::BigInt;
 
-use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, BitArrayOption, BitArraySegment, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, pretty::Documentable, strings::convert_string_escape_chars, type_::{ModuleValueConstructor, Type, TypedCallArg, ValueConstructorVariant}, webassembly::{lower::lower_module, wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp, WasmPanicKind, WasmSegment, WasmSegmentKind, WasmVariant}, wasm_value::WasmValueType}};
+use pretty_arena::{DocumentArena, Documentable};
+
+use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, BitArrayOption, BitArraySegment, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, strings::convert_string_escape_chars, type_::{ModuleValueConstructor, Type, TypedCallArg, ValueConstructorVariant}, webassembly::{lower::lower_module, wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp, WasmPanicKind, WasmSegment, WasmSegmentKind, WasmVariant}, wasm_value::WasmValueType}};
 
 /// Numbers the blocks of one function, starting from 1, so that the output for a
 /// function does not depend on what was compiled before it.
@@ -163,8 +168,8 @@ fn destructuring_to_ops(
 
     let mut decision = tree;
     while let Decision::Switch { var, choices, fallback, fallback_check } = decision {
-        let last_check = match fallback_check.as_ref() {
-            FallbackCheck::RuntimeCheck { check } => Some(check),
+        let last_check = match fallback_check {
+            FallbackCheck::RuntimeCheck { check } => Some(check.as_ref()),
             FallbackCheck::InfiniteCatchAll | FallbackCheck::CatchAll { .. } => None,
         };
         if !choices.iter().map(|(check, _)| check).chain(last_check).all(is_implemented) {
@@ -784,8 +789,8 @@ impl CaseLowering<'_> {
         match decision {
             Decision::Run { body } => self.body_to_op(body, scope, block_ids),
             Decision::Switch { var, choices, fallback, fallback_check } => {
-                let last_check = match fallback_check.as_ref() {
-                    FallbackCheck::RuntimeCheck { check } => Some(check),
+                let last_check = match fallback_check {
+                    FallbackCheck::RuntimeCheck { check } => Some(check.as_ref()),
                     FallbackCheck::InfiniteCatchAll | FallbackCheck::CatchAll { .. } => None,
                 };
                 if !choices.iter().map(|(check, _)| check).chain(last_check).all(|check| is_implemented(check)) {
@@ -913,7 +918,7 @@ impl CaseLowering<'_> {
             RuntimeCheck::Variant { index, .. } if variable.type_.is_bool() => WasmOp::ABool(*index == 0),
             RuntimeCheck::Variant { match_, index, .. } => return WasmOp::ARecordIsVariant {
                 record: value,
-                variant: WasmVariant { name: match_.name().to_string(), index: *index },
+                variant: WasmVariant { name: match_.variant_name().to_string(), index: *index },
             },
             RuntimeCheck::StringPrefix { prefix, .. } => return WasmOp::AStringStartsWith {
                 string: value,
@@ -938,7 +943,13 @@ impl CaseLowering<'_> {
                 BoundValue::LiteralString(value) => {
                     WasmOp::AConstString(convert_string_escape_chars(value).into())
                 }
-                _ => WasmOp::NotImplemented,
+                BoundValue::StringSlice { subject, prefix } => WasmOp::AStringAfterPrefix {
+                    string: Box::new(WasmOp::LocalGet(self.local(subject))),
+                    prefix: convert_string_escape_chars(prefix).into(),
+                },
+                BoundValue::LiteralInt(_)
+                | BoundValue::LiteralFloat(_)
+                | BoundValue::BitArraySlice { .. } => WasmOp::NotImplemented,
             };
             WasmOp::LocalSet { local: scope.define(name), value: Box::new(value) }
         }).collect()
@@ -1005,7 +1016,9 @@ fn is_implemented(check: &RuntimeCheck) -> bool {
 /// Whether the decision checks the variable or binds it to a name.
 fn uses_variable(decision: &Decision, variable: &Variable) -> bool {
     let is_bound_by = |body: &Body| body.bindings.iter().any(|(_, value)| match value {
-        BoundValue::Variable(bound) | BoundValue::BitArraySlice { bit_array: bound, .. } => bound.id == variable.id,
+        BoundValue::Variable(bound)
+        | BoundValue::BitArraySlice { bit_array: bound, .. }
+        | BoundValue::StringSlice { subject: bound, .. } => bound.id == variable.id,
         BoundValue::LiteralString(_) | BoundValue::LiteralInt(_) | BoundValue::LiteralFloat(_) => false,
     });
     match decision {
@@ -1014,7 +1027,7 @@ fn uses_variable(decision: &Decision, variable: &Variable) -> bool {
         Decision::Switch { var, choices, fallback, fallback_check } => {
             // Even without choices, the only possible check can have parts to get.
             let is_read = !choices.is_empty()
-                || matches!(fallback_check.as_ref(), FallbackCheck::RuntimeCheck { .. });
+                || matches!(fallback_check, FallbackCheck::RuntimeCheck { .. });
             (var.id == variable.id && is_read)
                 || choices.iter().any(|(_, decision)| uses_variable(decision, variable))
                 || uses_variable(fallback, variable)
@@ -1090,7 +1103,8 @@ fn constant_value_to_op(constant: &TypedConstant) -> WasmOp {
         Constant::BitArray { segments, .. } => WasmOp::ABitArray(
             segments.iter().map(|segment| segment_to_wasm(segment, constant_value_to_op)).collect(),
         ),
-        Constant::StringConcatenation { left, right, .. } => WasmOp::ABinOp {
+        // The type checker allows no other operators in constants.
+        Constant::BinaryOperator { operator: BinOp::Concatenate, left, right, .. } => WasmOp::ABinOp {
             kind: ABinOpKind::Concatenate,
             left: Box::new(constant_value_to_op(left)),
             right: Box::new(constant_value_to_op(right)),
@@ -1145,9 +1159,10 @@ pub fn module_to_string(module: &TypedModule) -> String {
 /// The text of the `WasmOp` trees of the module, separated by blank lines. It is pseudo code,
 /// which only the tests use.
 pub fn module_to_op_string(module: &TypedModule) -> String {
+    let arena = DocumentArena::new();
     module_to_ops(module)
         .into_iter()
-        .map(|op| op.to_doc().to_pretty_string(80))
+        .map(|op| op.to_doc(&arena).to_pretty_string(80))
         .collect::<Vec<_>>()
         .join("\n\n")
 }
