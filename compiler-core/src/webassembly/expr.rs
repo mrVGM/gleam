@@ -8,7 +8,7 @@ use num_bigint::BigInt;
 
 use pretty_arena::{DocumentArena, Documentable};
 
-use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, BitArrayOption, BitArraySegment, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, build::Target, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, strings::convert_string_escape_chars, type_::{ModuleValueConstructor, Type, TypedCallArg, ValueConstructorVariant}, webassembly::{link::Fragment, lower::lower_module, wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp, WasmPanicKind, WasmSegment, WasmSegmentKind, WasmVariant}, wasm_value::WasmValueType}};
+use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, BitArrayOption, BitArraySegment, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, build::Target, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, strings::convert_string_escape_chars, type_::{ModuleValueConstructor, Type, TypedCallArg, ValueConstructorVariant}, webassembly::{external::ExternalSource, link::Fragment, lower::lower_module, wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp, WasmPanicKind, WasmSegment, WasmSegmentKind, WasmVariant}, wasm_value::WasmValueType}};
 
 /// Numbers the blocks of one function, starting from 1, so that the output for a
 /// function does not depend on what was compiled before it.
@@ -1070,7 +1070,7 @@ fn closure_to_op(
     }
 }
 
-fn function_to_op(module: &EcoString, func: &Function<Arc<Type>, TypedExpr>) -> WasmOp {
+fn function_to_op(package: &str, module: &EcoString, func: &Function<Arc<Type>, TypedExpr>) -> WasmOp {
     let (_, name) = func.name.as_ref().expect("A module's function must be named");
 
     // It is used even if there is a Gleam body too.
@@ -1079,7 +1079,7 @@ fn function_to_op(module: &EcoString, func: &Function<Arc<Type>, TypedExpr>) -> 
             name: wasm_name(module, name),
             arguments: arguments_to_wasm(&func.arguments),
             return_type: wasm_value_type_of(&func.return_type),
-            module: external_module.to_string(),
+            source: ExternalSource::new(package, module, external_module),
             function: external_function.to_string(),
         };
     }
@@ -1162,7 +1162,7 @@ pub fn module_to_ops(module: &TypedModule) -> Vec<WasmOp> {
         .map(|constant| constant_to_op(&module.name, constant));
     let functions = module.definitions.functions.iter()
         .filter(|function| function.implementations.supports(Target::WebAssembly))
-        .map(|function| function_to_op(&module.name, function));
+        .map(|function| function_to_op(&module.type_info.package, &module.name, function));
     constants.chain(functions).collect()
 }
 

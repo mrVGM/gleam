@@ -1,0 +1,54 @@
+---
+source: compiler-core/src/webassembly/tests/ffi.rs
+expression: "errors.join(\"\\n\")"
+---
+error: Invalid external WebAssembly file
+
+The function `my/mod.plus` is implemented in the file `../ffi.wat`, which
+is outside of the package.
+
+Hint: The path is relative to the Gleam file. Move the file into your
+package.
+
+
+error: Invalid external WebAssembly file
+
+The function `my/mod.plus` is implemented in the file `ffi.wat`, which does
+not exist.
+
+Hint: The path is relative to the Gleam file.
+
+
+error: Invalid external WebAssembly file
+
+The function `my/mod.plus` is implemented in the file `my/ffi.wat`, which
+has a `(module ...)`.
+
+Hint: The file becomes a part of the program. Remove the `(module ...)`
+around its content.
+
+
+error: Invalid external WebAssembly file
+
+The function `my/mod.plus` is implemented in the file `my/ffi.wat`, which
+has an import.
+
+Hint: Declare a Gleam function with an `@external` attribute for what the
+host provides.
+
+
+error: Invalid external WebAssembly file
+
+The function `my/mod.plus` is implemented in the file `my/ffi.wat`, which
+has a parenthesis, a string or a comment without its start or its end.
+
+Hint: Check that everything in the file is closed.
+
+
+error: Invalid external WebAssembly file
+
+The function `my/mod.plus` is implemented in the file `my/ffi.wat`, which
+does not define the function `$add`.
+
+Hint: The function must have the name of the `@external` attribute, with a
+`$` before it.

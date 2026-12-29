@@ -493,6 +493,14 @@ where
         &mut self,
         modules: &[Module],
     ) -> Result<(), Error> {
+        // This comes first, because a `.wat` file with the name of a module is an error, and must
+        // not replace the output of that module.
+        if self.copy_native_files {
+            self.copy_project_native_files(self.out, HashSet::new(), &mut HashSet::new())?;
+        } else {
+            tracing::debug!("skipping_native_file_copying");
+        }
+
         let wasm = WebAssembly::new(self.out);
         wasm.render(&self.io, modules)?;
         Ok(())

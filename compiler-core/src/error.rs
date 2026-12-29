@@ -20,6 +20,7 @@ use crate::type_::error::{
 };
 use crate::type_::printer::{Names, Printer};
 use crate::type_::{FieldAccessUsage, error::PatternMatchKind};
+use crate::webassembly::ffi::ExternalFileProblem;
 use crate::{ast::BinOp, parse::error::ParseErrorType, type_::Type};
 use crate::{bit_array, diagnostic::Level, type_::UnifyErrorSituation};
 use ecow::{EcoString, eco_format};
@@ -167,6 +168,14 @@ pub enum Error {
         module: Name,
         gleam_file: Utf8PathBuf,
         native_file: Utf8PathBuf,
+    },
+
+    /// A `.wat` file with external functions can't be linked.
+    InvalidWebAssemblyFile {
+        /// The Gleam function, with its module.
+        function: EcoString,
+        file: Utf8PathBuf,
+        problem: ExternalFileProblem,
     },
 
     ImportCycle {
@@ -2015,6 +2024,53 @@ adding an `_ffi` suffix to the native file's name, and trying again."
                 }]
             }
 
+            Error::InvalidWebAssemblyFile {
+                function,
+                file,
+                problem,
+            } => {
+                let (problem, hint) = match problem {
+                    ExternalFileProblem::OutsideOfPackage => (
+                        "is outside of the package".into(),
+                        "The path is relative to the Gleam file. Move the file into your package.",
+                    ),
+                    ExternalFileProblem::Missing => (
+                        "does not exist".into(),
+                        "The path is relative to the Gleam file.",
+                    ),
+                    ExternalFileProblem::HasModule => (
+                        "has a `(module ...)`".into(),
+                        "The file becomes a part of the program. Remove the `(module ...)` \
+around its content.",
+                    ),
+                    ExternalFileProblem::HasImport => (
+                        "has an import".into(),
+                        "Declare a Gleam function with an `@external` attribute for what the \
+host provides.",
+                    ),
+                    ExternalFileProblem::Unbalanced => (
+                        "has a parenthesis, a string or a comment without its start or its end"
+                            .into(),
+                        "Check that everything in the file is closed.",
+                    ),
+                    ExternalFileProblem::UndefinedFunction(name) => (
+                        format!("does not define the function `${name}`"),
+                        "The function must have the name of the `@external` attribute, with a \
+`$` before it.",
+                    ),
+                };
+                vec![Diagnostic {
+                    title: "Invalid external WebAssembly file".into(),
+                    text: wrap_format!(
+                        "The function `{function}` is implemented in the file `{file}`, \
+which {problem}."
+                    ),
+                    hint: Some(hint.into()),
+                    level: Level::Error,
+                    location: None,
+                }]
+            }
+
             Error::DuplicateSourceFile { file } => vec![Diagnostic {
                 title: "Duplicate Source file".into(),
                 text: format!("The file `{file}` is defined multiple times."),
@@ -2922,6 +2978,9 @@ not be found in the Hex package repository."
             }
             Error::ClashingGleamModuleAndNativeFileName { module, .. } => {
                 eco_format!("gleam module {module} clashes with native file of same name")
+            }
+            Error::InvalidWebAssemblyFile { file, .. } => {
+                eco_format!("invalid external WebAssembly file {file}")
             }
             Error::ImportCycle { .. } => "cyclical module imports".into(),
             Error::PackageCycle { .. } => "cyclical package dependencies".into(),

@@ -18,6 +18,7 @@ use crate::{
     type_::ModuleInterface,
     webassembly::{
         expr::module_to_fragment,
+        external::ExternalFile,
         link::{Fragment, link},
     },
 };
@@ -332,17 +333,10 @@ pub struct WebAssembly<'a> {
 
 impl<'a> WebAssembly<'a> {
     pub fn new(output_directory: &'a Utf8Path) -> Self {
-        WebAssembly {
-            output_directory
-        }
+        WebAssembly { output_directory }
     }
 
-    pub fn render(
-        &self,
-        writer: &impl FileSystemWriter,
-        modules: &[Module],
-    ) -> Result<()> {
-
+    pub fn render(&self, writer: &impl FileSystemWriter, modules: &[Module]) -> Result<()> {
         for module in modules {
             let fragment = module_to_fragment(&module.ast);
             let wat_path = self.output_directory.join(format!("{}.wat", module.name));
@@ -350,7 +344,10 @@ impl<'a> WebAssembly<'a> {
             // The linker needs these too, also for modules that are cached by then.
             let externals = serde_json::to_string(&fragment.externals)
                 .expect("externals can be written as JSON");
-            writer.write(&externals_path(self.output_directory, &module.name), &externals)?;
+            writer.write(
+                &externals_path(self.output_directory, &module.name),
+                &externals,
+            )?;
         }
 
         Ok(())
@@ -382,7 +379,7 @@ impl<'a> WebAssemblyLinker<'a> {
         modules: &imbl::HashMap<EcoString, ModuleInterface>,
     ) -> Result<()> {
         let path = self.build_directory.join(format!("{root_package}.wat"));
-        let linked = link(root_package, modules, |module| {
+        let read_fragment = |module: &ModuleInterface| {
             let directory = self.build_directory.join(module.package.as_str());
             let code = io.read(&directory.join(format!("{}.wat", module.name)))?;
             let path = externals_path(&directory, &module.name);
@@ -393,8 +390,18 @@ impl<'a> WebAssemblyLinker<'a> {
                     path,
                     cause: FileIoCause::Other(error.to_string()),
                 })?;
-            Ok(Fragment { module: module.name.clone(), code, externals })
-        })?;
+            Ok(Fragment {
+                module: module.name.clone(),
+                code,
+                externals,
+            })
+        };
+        // These were copied next to the output of their package.
+        let read_file = |file: &ExternalFile| {
+            let path = self.build_directory.join(&file.package).join(&file.path);
+            io.is_file(&path).then(|| io.read(&path)).transpose()
+        };
+        let linked = link(root_package, modules, read_fragment, read_file)?;
         match linked {
             Some(output) => io.write(&path, &output),
             // The main module was removed since the last build.

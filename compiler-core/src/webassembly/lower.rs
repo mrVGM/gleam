@@ -149,13 +149,10 @@ fn lower_function<'a>(op: &'a WasmOp, module: &mut ModuleLowering<'a>) -> WatFun
             };
             FunctionLowering::new(name, arguments, &[], module).lower(ops)
         }
-        WasmOp::ExternalFunction { name, arguments, return_type, module: external_module, function } => {
-            if external_module.ends_with(".wat") {
-                not_implemented("external functions from .wat files", name);
-            }
+        WasmOp::ExternalFunction { name, arguments, return_type, source, function } => {
             let external = External {
                 gleam_function: name.clone(),
-                module: external_module.clone(),
+                source: source.clone(),
                 function: function.clone(),
                 arguments: arguments.iter().map(|argument| ExternalType::new(argument.type_)).collect(),
                 result: ExternalType::new(*return_type),
