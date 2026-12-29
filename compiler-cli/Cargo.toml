@@ -33,6 +33,13 @@ toml_edit = "0"
 fslock = "0"
 # Provides a way to determine if two files are the same using filesystem node ids
 same-file = "1"
+# Running programs of the WebAssembly target
+wasmtime = { version = "36", default-features = false, features = [
+  "cranelift",
+  "runtime",
+  "std",
+  "wat",
+] }
 
 async-trait.workspace = true
 base16.workspace = true

@@ -14,7 +14,7 @@ The design and the content of each stage are in `wat_implementations.md`.
 | 3. First running programs | done |
 | 4. The rest of the values | done |
 | 5. Whole programs | done |
-| 6. `gleam run --target wasm` | not started |
+| 6. `gleam run --target wasm` | done |
 
 What works:
 
@@ -23,6 +23,9 @@ What works:
   freed object, and that the heap is intact.
 - `gleam build --target wasm` writes the WAT of each module, and one linked file that
   wasmtime can run. It imports `gleam.print`, and exports `main` and `memory`.
+- `gleam run --target wasm` runs the linked file in wasmtime, inside the `gleam` process
+  (`compiler-cli/src/run_wasm.rs`). All output goes to stderr. The exit code is 1 after a
+  panic or another trap, and 130 after Ctrl+C.
 - Programs can use all types, and everything in the list "Implemented"
   below except UTF codepoints in bit arrays. These are still missing or simpler
   than on the other targets:
@@ -281,6 +284,8 @@ Not decided yet:
   projects that depend on `gleam_stdlib` can't be built.
 - Packages without a module named after them get no linked file, and the linked file
   includes functions that nothing calls.
-- `gleam run` and `gleam test` don't work on this target.
+- `gleam run -m` with another module, `gleam test` and `gleam dev` show an error, because only
+  the module named after the package is linked.
+- Programs can't read the arguments of `gleam run`.
 - A failed `let assert` doesn't report the value that didn't match, and a failed
   `assert` doesn't report the operands or arguments of its condition.

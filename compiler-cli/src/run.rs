@@ -1,4 +1,4 @@
-use std::sync::OnceLock;
+use std::sync::{OnceLock, atomic::Ordering};
 
 use camino::Utf8PathBuf;
 use ecow::EcoString;
@@ -13,7 +13,7 @@ use gleam_core::{
     version::COMPILER_VERSION,
 };
 
-use crate::{config::PackageKind, fs::ProjectIO};
+use crate::{config::PackageKind, fs::ProjectIO, run_wasm};
 
 #[derive(Debug, Clone, Copy)]
 pub enum Which {
@@ -32,7 +32,13 @@ pub fn command(
     no_print_progress: bool,
 ) -> Result<(), Error> {
     // Don't exit on ctrl+c as it is used by child erlang shell
-    ctrlc::set_handler(move || {}).expect("Error setting Ctrl-C handler");
+    ctrlc::set_handler(move || {
+        // A WebAssembly program is no child process, so it has to be stopped here.
+        if run_wasm::IS_RUNNING.load(Ordering::SeqCst) {
+            std::process::exit(130);
+        }
+    })
+    .expect("Error setting Ctrl-C handler");
     let command = setup(
         paths,
         arguments,
@@ -154,7 +160,19 @@ pub fn setup(
             }
         },
         Target::WebAssembly => {
-            panic!("Can't run wasm directly")
+            // Only the module with the name of the package is linked.
+            if module != root_config.name {
+                eprintln!(
+                    "error: The WebAssembly target can only run the module `{}` yet",
+                    root_config.name
+                );
+                std::process::exit(1);
+            }
+            let path = paths
+                .build_directory_for_target(Mode::Dev, Target::WebAssembly)
+                .join(format!("{module}.wat"));
+            // It runs in this process, so there is no command to return.
+            std::process::exit(run_wasm::run(&path)?);
         }
     }
 }

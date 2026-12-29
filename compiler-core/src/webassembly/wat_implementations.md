@@ -432,8 +432,9 @@ Each stage is a few small commits, and all tests pass after each commit.
    - messages of panics
 5. **Whole programs.** Support imports in the lowering, update `link.rs`, and switch
    `module_to_string` to WAT.
-6. **`gleam run --target wasm`** through wasmtime in `compiler-cli`. It needs a larger wasm
-   stack than the default, for deep recursion. How large is still to be decided.
+6. **`gleam run --target wasm`** through wasmtime in `compiler-cli`. It has a wasm
+   stack of 64 MiB, for deep recursion, which is enough for about a million levels of a simple
+   function. The program runs on a thread of its own, because the main thread has less.
 
 ## Not included
 

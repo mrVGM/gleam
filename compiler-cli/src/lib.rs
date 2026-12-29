@@ -74,6 +74,7 @@ mod panic;
 mod publish;
 mod remove;
 pub mod run;
+mod run_wasm;
 mod shell;
 mod text_layout;
 
