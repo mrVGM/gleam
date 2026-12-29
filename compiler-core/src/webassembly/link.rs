@@ -24,31 +24,40 @@ pub const RUNTIME: &str = include_str!("runtime.wat");
 
 /// A program that consists of the runtime and these modules, which are pairs of a name and its
 /// WAT, a list of module fields like the runtime. They must be in the order of
-/// `read_fragments`, because their inits run in the same order.
+/// `read_fragments`, because their inits run in the same order. Each one must have an init
+/// function, as every `WatModule` does.
 ///
-/// Each module must have an init function, as every `WatModule` does, and the module `main` a
-/// function `main` without arguments. Neither is checked here. The program exports its own
-/// `main`, which prepares everything before it calls that one.
-pub fn link_program(main: &str, fragments: &[(EcoString, String)]) -> String {
+/// `main` is the module with the function `main` to run, which must have no arguments. The
+/// program exports its own `main`, which prepares everything before it calls that one. Without
+/// such a module it exports only the memory.
+///
+/// The result has no `(module ...)` around it either, so that tests can add more exports.
+pub fn link_program(main: Option<&str>, fragments: &[(EcoString, String)]) -> String {
     let code: String = fragments.iter().map(|(_, code)| format!("{code}\n\n")).collect();
     let inits: String =
         fragments.iter().map(|(module, _)| format!("\n (call $init_{module})")).collect();
-    format!(
-        r#"{RUNTIME}
-{code};; Everything that has to run once, before the main function of the program.
-(func $init
- (call $rt.init){inits})
-
+    let main = main.map_or_else(String::new, |main| {
+        format!(
+            r#"
 (func (export "main")
  (call $init)
  (call $fn_{main}.main)
  (call $rt.drop))
 "#
+        )
+    });
+    format!(
+        r#"{RUNTIME}
+{code};; Everything that has to run once, before the main function of the program.
+(func $init
+ (call $rt.init){inits})
+{main}"#
     )
 }
 
 /// The WAT file for the main module and every module it imports, directly or not.
-/// `None` if there is no main module.
+/// `None` if there is no main module. If that has no function `main` that can run, the file
+/// has everything except the exported `main`.
 ///
 /// Modules loaded from the cache have no syntax tree, so `read_fragment` gets the
 /// code that was generated for a module when it was compiled.
@@ -61,27 +70,11 @@ pub fn link(
         return Ok(None);
     };
 
-    let mut output = format!("(module ${main}\n");
-    for (name, fragment) in read_fragments(main_module, modules, read_fragment)? {
-        // A module with only types has no code.
-        if fragment.is_empty() {
-            continue;
-        }
-        output.push_str(&format!(" ;; {name}\n"));
-        for line in fragment.lines() {
-            if !line.is_empty() {
-                output.push(' ');
-                output.push_str(line);
-            }
-            output.push('\n');
-        }
-        output.push('\n');
-    }
-    if main_module.get_main_function(Target::WebAssembly).is_ok() {
-        output.push_str(&format!(" (export \"main\" (func $fn_{main}.main))\n"));
-    }
-    output.push_str(")\n");
-    Ok(Some(output))
+    let fragments = read_fragments(main_module, modules, read_fragment)?;
+    let can_run = main_module.get_main_function(Target::WebAssembly).is_ok();
+    let program = link_program(can_run.then_some(main.as_str()), &fragments);
+    // The name of the module shows up in the backtrace of a trap.
+    Ok(Some(format!("(module ${main}\n{program})\n")))
 }
 
 /// The name and the code of the main module and of every module it imports, directly or not.

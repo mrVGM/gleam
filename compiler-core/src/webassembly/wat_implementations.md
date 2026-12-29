@@ -5,12 +5,12 @@ Status: accepted. It is implemented in small tasks by the loop in
 
 ## Context
 
-`WasmOp` covers nearly all of the language tour, but the `.wat` files we write are
-still pseudo code (`(@list ...)`, `(@if ...)`). This design is for step 2 of `CLAUDE.md`:
+`WasmOp` covers nearly all of the language tour, but before this design the `.wat` files were
+pseudo code (`(@list ...)`, `(@if ...)`). This design is for step 2 of `CLAUDE.md`:
 turn the tree into WAT that wasmtime can compile and run.
 
-`WasmOp` can't be printed as WAT yet: it says nothing about memory, or about when values
-are retained and released.
+`WasmOp` can't be printed as WAT: it says nothing about memory, or about when values are
+retained and released.
 
 ## Decisions
 
@@ -374,7 +374,11 @@ may contain an absolute address or table index:
   is empty, so the linker can call it without looking at the code.
 - The linker adds the runtime once and writes two functions. `$init` calls `$rt.init`,
   which creates the stacks of the runtime, and then every init in link order. The exported
-  `main` calls `$init`, then the program's `main`, and releases its result.
+  `main` calls `$init`, then the program's `main`, and releases its result. It is left out
+  if the main module has no public `main` without arguments.
+- The linked file is one `(module $<package> ...)`. The files of the modules have no such
+  wrapper and aren't valid on their own, because they use the runtime. A program exports only
+  `main` and `memory`.
 
 ## Files
 

@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use ecow::EcoString;
 use num_bigint::BigInt;
 
-use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, BitArrayOption, BitArraySegment, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, pretty::Documentable, strings::convert_string_escape_chars, type_::{ModuleValueConstructor, Type, TypedCallArg, ValueConstructorVariant}, webassembly::{wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp, WasmPanicKind, WasmSegment, WasmSegmentKind, WasmVariant}, wasm_value::WasmValueType}};
+use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, BitArrayOption, BitArraySegment, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, pretty::Documentable, strings::convert_string_escape_chars, type_::{ModuleValueConstructor, Type, TypedCallArg, ValueConstructorVariant}, webassembly::{lower::lower_module, wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp, WasmPanicKind, WasmSegment, WasmSegmentKind, WasmVariant}, wasm_value::WasmValueType}};
 
 /// Numbers the blocks of one function, starting from 1, so that the output for a
 /// function does not depend on what was compiled before it.
@@ -1135,8 +1135,16 @@ pub fn module_to_ops(module: &TypedModule) -> Vec<WasmOp> {
     constants.chain(functions).collect()
 }
 
-/// The text of the `WasmOp` trees of the module, separated by blank lines.
+/// The WAT of the module, which is one fragment of a program. `link` in `link.rs` joins them.
+///
+/// Panics when something in the module isn't implemented yet.
 pub fn module_to_string(module: &TypedModule) -> String {
+    lower_module(&module.name, &module_to_ops(module)).to_string()
+}
+
+/// The text of the `WasmOp` trees of the module, separated by blank lines. It is pseudo code,
+/// which only the tests use.
+pub fn module_to_op_string(module: &TypedModule) -> String {
     module_to_ops(module)
         .into_iter()
         .map(|op| op.to_doc().to_pretty_string(80))

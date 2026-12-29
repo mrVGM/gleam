@@ -1,7 +1,7 @@
 use crate::webassembly::{
     expr::module_to_string,
     link::link,
-    tests::{Run, compile_modules, run_modules},
+    tests::{Run, compile_modules, host::Program, run_wat},
 };
 
 /// Links the module `app`, or `None` if there isn't one.
@@ -17,24 +17,34 @@ fn link_app(sources: &[(&str, &str)]) -> Option<String> {
     .expect("reading a fragment can't fail here")
 }
 
-/// The names of the linked modules, in order.
+/// The names of the linked modules, in the order of their inits.
 fn linked_modules(output: &str) -> Vec<&str> {
-    output.lines().filter_map(|line| line.strip_prefix(" ;; ")).collect()
+    output
+        .lines()
+        .filter_map(|line| line.trim_start_matches([' ', '(']).strip_prefix("call $init_"))
+        .map(|line| line.trim_end_matches(')'))
+        .collect()
+}
+
+/// The names of everything that the linked file exports. Panics if the file is invalid.
+fn exports(output: &str) -> Vec<String> {
+    let (mut store, instance) = Program::new(output).start();
+    instance.exports(&mut store).map(|export| export.name().into()).collect()
 }
 
 #[test]
 fn whole_program() {
-    let sources = [
+    let output = link_app(&[
         ("app/types", "pub type Unit { Unit }"),
         ("app/base", "pub const limit = 10\npub fn run(x: Int) { x + limit }"),
         ("app/a", "import app/base\npub const limit = [base.limit]\npub fn run(x) { base.run(x) }"),
         ("app/b", "import app/base\nimport app/types\npub fn run(x, _: types.Unit) { base.run(x) }"),
         ("app/unused", "pub fn run() { 1 }"),
         ("app", "import app/types\nimport app/b\nimport app/a\npub fn main() { echo a.run(1) + b.run(2, types.Unit) }"),
-    ];
-    insta::assert_snapshot!(link_app(&sources).expect("there is a main module"));
-    // The snapshot has the pseudo code, but the order is the same in the real program.
-    assert_eq!(run_modules(&sources), Run { output: "23\n".into(), trap: None });
+    ]).expect("there is a main module");
+    assert_eq!(linked_modules(&output), ["app/base", "app/a", "app/types", "app/b", "app"]);
+    assert_eq!(exports(&output), ["memory", "main"]);
+    assert_eq!(run_wat(&output), Run { output: "23\n".into(), trap: None });
 }
 
 #[test]
@@ -62,8 +72,12 @@ fn no_main_module() {
     assert_eq!(link_app(&[("other", "pub fn main() { 1 }")]), None);
 }
 
+/// The rest of the program is still there, and the file is valid.
 #[test]
-fn no_main_function() {
-    let output = link_app(&[("app", "pub fn run() { 1 }")]).expect("there is a main module");
-    assert!(!output.contains("(export"));
+fn no_main_function_that_can_run() {
+    for source in ["pub fn run() { 1 }", "pub fn main(x) { x }", "fn main() { 1 }"] {
+        let output = link_app(&[("app", source)]).expect("there is a main module");
+        assert_eq!(linked_modules(&output), ["app"]);
+        assert_eq!(exports(&output), ["memory"], "{source}");
+    }
 }

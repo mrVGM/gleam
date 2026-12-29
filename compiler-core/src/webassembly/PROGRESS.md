@@ -13,14 +13,16 @@ The design and the content of each stage are in `wat_implementations.md`.
 | 2. Complete `WasmOp` | done |
 | 3. First running programs | done |
 | 4. The rest of the values | done |
-| 5. Whole programs | in progress |
+| 5. Whole programs | done |
 | 6. `gleam run --target wasm` | not started |
 
 What works:
 
 - Tests compile one or more Gleam modules to real WAT and run `main` of the last one in wasmtime.
   `assert_run!` checks what it prints, that it releases everything, that it never uses a
-  freed object, and that the heap is intact. `gleam build` still writes the pseudo code.
+  freed object, and that the heap is intact.
+- `gleam build --target wasm` writes the WAT of each module, and one linked file that
+  wasmtime can run. It imports `gleam.print`, and exports `main` and `memory`.
 - Programs can use all types, and everything in the list "Implemented"
   below except UTF codepoints in bit arrays. These are still missing or simpler
   than on the other targets:
@@ -29,9 +31,10 @@ What works:
   - `echo` of a Float prints 5 digits after the point, and not the shortest exact form.
   - Panics print only their message, such as `panic: Still working on it`, and then trap.
     `todo`, `assert` and `let assert` have the same `panic: ` before it.
-  - For everything else `lower.rs` panics with the name of the missing feature, also in
-    constants and functions that nothing uses and branches that never run. Only code after an op that
-    never returns is skipped.
+  - For everything else `lower.rs` panics with the name of the missing feature, which
+    `gleam build` shows as a bug of the compiler. The linked file of an earlier build stays
+    as it was. This also happens in constants and functions that nothing uses and branches
+    that never run. Only code after an op that never returns is skipped.
 - The tour samples that need nothing else run in the tests too, with `assert_run!` next to
   `assert_wasm!`.
 - In `runtime.wat`:
@@ -55,7 +58,8 @@ What works:
   Their tests drive them from Rust and check the whole heap (`tests/heap.rs`).
 - `WatOp`, the tree of real instructions, and its printer in `wat_op.rs`. `lower.rs` makes
   it from `WasmOp`, and `link_program` in `link.rs` joins the runtime and all modules of a
-  program. The real linked file still holds the pseudo code, which `link` joins.
+  program. `link` makes the linked file from it. The pseudo code of `WasmOp` is only in the
+  snapshots of `assert_wasm!`, from `module_to_op_string`.
 
 Decisions that are not in the design:
 
@@ -186,10 +190,11 @@ Not decided yet:
   needs no op of its own and modules are linked by putting their code together.
 - Each module is still written to a file of its own, and `link.rs` joins those files.
   A module loaded from the build cache has no syntax tree to lower again. A change of
-  the output format needs `gleam clean`, or old files are linked.
+  the output format needs `gleam clean`, or old files are linked, such as the pseudo code of
+  older compilers. A change of `runtime.wat` doesn't, because every build links again.
 - The linked file has the module named after the package and what it imports, directly
   or not. Imported modules come first, because constants can use theirs. `main` is
-  exported.
+  exported if it is public and has no arguments. Otherwise the file has only the rest.
 - `import app/math.{add} as _` isn't in the `imported_modules` of a module, so the
   linker also looks at the values it references.
 - An unqualified constant in a guard is replaced by its value, also one of the same

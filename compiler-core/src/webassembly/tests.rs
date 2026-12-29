@@ -14,9 +14,8 @@ use crate::{
     uid::UniqueIdGenerator,
     warning::{TypeWarningEmitter, WarningEmitter},
     webassembly::{
-        expr::{module_to_ops, module_to_string},
+        expr::{module_to_op_string, module_to_string},
         link::{link_program, read_fragments},
-        lower::lower_module,
     },
 };
 use heap::{HEAP_EXPORTS, Heap};
@@ -161,17 +160,13 @@ pub fn compile_modules(sources: &[(&str, &str)]) -> Vec<TypedModule> {
 pub fn compile_wasm(dependencies: &[(&str, &str)], src: &str) -> String {
     let sources = [dependencies, &[("my/mod", src)]].concat();
     let modules = compile_modules(&sources);
-    module_to_string(modules.last().expect("the module was compiled last"))
+    module_to_op_string(modules.last().expect("the module was compiled last"))
 }
 
 /// The real WAT of the module `my/mod`, without the runtime.
 pub fn compile_wat(src: &str) -> String {
     let modules = compile_modules(&[("my/mod", src)]);
-    module_to_wat(modules.last().expect("there is one module"))
-}
-
-fn module_to_wat(module: &TypedModule) -> String {
-    lower_module(&module.name, &module_to_ops(module)).to_string()
+    module_to_string(modules.last().expect("there is one module"))
 }
 
 /// What a program did when it ran.
@@ -208,7 +203,7 @@ pub fn run_modules(sources: &[(&str, &str)]) -> Run {
         .collect();
     let fragments = read_fragments(main, &interfaces, |interface| {
         let module = modules.iter().find(|module| module.name == interface.name);
-        Ok(module_to_wat(module.expect("only compiled modules are read")))
+        Ok(module_to_string(module.expect("only compiled modules are read")))
     })
     .expect("reading a fragment can't fail here");
     run_program(&main.name, &fragments)
@@ -227,7 +222,7 @@ pub fn run_code(code: &str) -> Run {
 /// the fixed objects of the modules as they were. Only a program that traps can leave some
 /// values, because panics release nothing.
 pub fn run_program(main: &str, fragments: &[(EcoString, String)]) -> Run {
-    let code = link_program(main, fragments);
+    let code = link_program(Some(main), fragments);
     // Programs don't export the last three, because only the tests use them from outside.
     let program = Program::new(&format!(
         r#"{code}{HEAP_EXPORTS}{OBJECT_EXPORTS}
