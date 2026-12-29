@@ -2,7 +2,10 @@
 // SPDX-FileCopyrightText: 2024 The Gleam contributors
 
 use crate::{
+    analyse::TargetSupport,
     assert_js_module_error, assert_js_module_infer, assert_module_error, assert_module_infer,
+    build::Target,
+    type_::tests::{compile_module_with_opts, module_error_with_target},
 };
 
 // https://github.com/gleam-lang/gleam/issues/2324
@@ -254,5 +257,73 @@ fn javascript_cjs() {
 pub fn main() -> Int
 "#,
         vec![("main", "fn() -> Int")]
+    );
+}
+
+fn compiles_for(target: Target, src: &str) -> bool {
+    let support = TargetSupport::Enforced;
+    compile_module_with_opts("test_module", src, None, vec![], target, support, None)
+        .into_result()
+        .is_ok()
+}
+
+#[test]
+fn webassembly_external() {
+    let src = r#"@external(webassembly, "./one.wat", "two")
+pub fn main(a: Int, b: Float, c: Bool, d: Nil) -> String
+"#;
+    assert!(compiles_for(Target::WebAssembly, src));
+    assert!(!compiles_for(Target::Erlang, src));
+    assert!(!compiles_for(Target::JavaScript, src));
+}
+
+#[test]
+fn webassembly_program_with_other_externals() {
+    let src = r#"@external(erlang, "one", "two")
+@external(javascript, "one", "two")
+fn other() -> Int
+
+pub fn main() {
+  other()
+}
+"#;
+    assert!(!compiles_for(Target::WebAssembly, src));
+    assert!(compiles_for(Target::Erlang, src));
+    assert!(compiles_for(Target::JavaScript, src));
+}
+
+#[test]
+fn webassembly_external_with_type_alias() {
+    let src = r#"type Number = Int
+
+@external(webassembly, "one", "two")
+pub fn main(a: Number) -> Number
+"#;
+    assert!(compiles_for(Target::WebAssembly, src));
+}
+
+#[test]
+fn webassembly_external_with_unsupported_types() {
+    assert_module_error!(
+        r#"@external(webassembly, "one", "two")
+pub fn main(a: Int, b: List(Int), c: anything) -> #(Int, Int)
+"#
+    );
+}
+
+#[test]
+fn webassembly_external_without_annotations() {
+    let src = r#"@external(webassembly, "one", "two")
+pub fn main(a, b: Wibble)
+"#;
+    insta::assert_snapshot!(module_error_with_target(src, vec![], Target::WebAssembly));
+}
+
+#[test]
+fn webassembly_external_with_invalid_names() {
+    assert_module_error!(
+        r#"@external(webassembly, "one two", "three four")
+pub fn main() -> Int
+"#
     );
 }

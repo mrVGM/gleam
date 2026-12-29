@@ -93,3 +93,14 @@ pub fn register(
 "#
     );
 }
+
+#[test]
+fn webassembly() {
+    assert_format!(
+        r#"@external(erlang, "two", "two")
+@external(javascript, "one", "one")
+@external(webassembly, "./one.wat", "one")
+fn one(x: Int) -> Int
+"#
+    );
+}

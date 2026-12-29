@@ -5669,6 +5669,72 @@ modules should not import them. Perhaps change `{package}` to a regular dependen
             }),
         },
 
+        TypeError::InvalidExternalWebAssemblyModule {
+            location,
+            name,
+            module,
+        } => Diagnostic {
+            title: "Invalid WebAssembly module".into(),
+            text: wrap_format!(
+                "The function `{name}` has an external WebAssembly \
+implementation but the module `{module}` is not valid."
+            ),
+            hint: None,
+            level: Level::Error,
+            location: Some(Location {
+                label: Label {
+                    text: None,
+                    span: *location,
+                },
+                path: path.clone(),
+                src: src.clone(),
+                extra_labels: vec![],
+            }),
+        },
+
+        TypeError::InvalidExternalWebAssemblyFunction {
+            location,
+            name,
+            function,
+        } => Diagnostic {
+            title: "Invalid WebAssembly function".into(),
+            text: wrap_format!(
+                "The function `{name}` has an external WebAssembly \
+implementation but the function name `{function}` is not valid."
+            ),
+            hint: None,
+            level: Level::Error,
+            location: Some(Location {
+                label: Label {
+                    text: None,
+                    span: *location,
+                },
+                path: path.clone(),
+                src: src.clone(),
+                extra_labels: vec![],
+            }),
+        },
+
+        TypeError::UnsupportedExternalWebAssemblyType { location, name } => Diagnostic {
+            title: "Unsupported type in WebAssembly external".into(),
+            text: wrap_format!(
+                "The function `{name}` has an external WebAssembly \
+implementation, but values of this type cannot be passed to or from \
+WebAssembly code yet."
+            ),
+            hint: Some("Use only Int, Float, Bool, Nil and String.".into()),
+            level: Level::Error,
+            location: Some(Location {
+                label: Label {
+                    text: None,
+                    span: *location,
+                },
+                path: path.clone(),
+                src: src.clone(),
+                extra_labels: vec![],
+            }),
+        },
+
         TypeError::ExternalTypeWithConstructors { location } => Diagnostic {
             title: "External type with constructors".to_string(),
             text: wrap_format!(

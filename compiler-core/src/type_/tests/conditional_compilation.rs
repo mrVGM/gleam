@@ -108,3 +108,19 @@ pub fn main() -> Int
         vec![("main", "fn() -> Int")],
     );
 }
+
+#[test]
+fn webassembly() {
+    let constructors = crate::type_::tests::infer_module_with_target(
+        "test_module",
+        "@target(erlang)
+pub const x = 1
+
+@target(webassembly)
+pub const x = 1.0
+",
+        vec![],
+        crate::build::Target::WebAssembly,
+    );
+    assert_eq!(constructors, vec![("x".into(), "Float".into())]);
+}

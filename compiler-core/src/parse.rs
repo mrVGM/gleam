@@ -132,20 +132,22 @@ struct Attributes {
     deprecated: Deprecation,
     external_erlang: Option<(EcoString, EcoString, SrcSpan)>,
     external_javascript: Option<(EcoString, EcoString, SrcSpan)>,
+    external_webassembly: Option<(EcoString, EcoString, SrcSpan)>,
     internal: InternalAttribute,
 }
 
 impl Attributes {
     fn has_function_only(&self) -> bool {
-        self.external_erlang.is_some() || self.external_javascript.is_some()
+        self.external_erlang.is_some()
+            || self.external_javascript.is_some()
+            || self.external_webassembly.is_some()
     }
 
     fn has_external_for(&self, target: Target) -> bool {
         match target {
             Target::Erlang => self.external_erlang.is_some(),
             Target::JavaScript => self.external_javascript.is_some(),
-            // TODO @@@ Handle WebAssembly external funcs
-            Target::WebAssembly => false,
+            Target::WebAssembly => self.external_webassembly.is_some(),
         }
     }
 
@@ -153,9 +155,7 @@ impl Attributes {
         match target {
             Target::Erlang => self.external_erlang = ext,
             Target::JavaScript => self.external_javascript = ext,
-            Target::WebAssembly => {
-                todo!("@@@ Handle WebAssembly external funcs")
-            },
+            Target::WebAssembly => self.external_webassembly = ext,
         }
     }
 }
@@ -337,12 +337,14 @@ where
                     deprecated,
                     external_erlang,
                     external_javascript,
+                    external_webassembly,
                     internal,
                 } = &attributes;
                 if let Some(attr_span) = location
                     && (deprecated.is_deprecated()
                         || external_erlang.is_some()
                         || external_javascript.is_some()
+                        || external_webassembly.is_some()
                         || *internal != InternalAttribute::Missing)
                 {
                     return parse_error(ParseErrorType::UnknownAttributeImport, attr_span);
@@ -2363,12 +2365,15 @@ where
             deprecation: std::mem::take(&mut attributes.deprecated),
             external_erlang: attributes.external_erlang.take(),
             external_javascript: attributes.external_javascript.take(),
+            external_webassembly: attributes.external_webassembly.take(),
             implementations: Implementations {
                 gleam: true,
                 can_run_on_erlang: true,
                 can_run_on_javascript: true,
+                can_run_on_webassembly: true,
                 uses_erlang_externals: false,
                 uses_javascript_externals: false,
+                uses_webassembly_externals: false,
             },
             purity: Purity::Pure,
         })))
@@ -2641,6 +2646,10 @@ where
         opaque: bool,
         attributes: &mut Attributes,
     ) -> Result<Option<UntypedDefinition>, ParseError> {
+        if let Some((_, _, location)) = attributes.external_webassembly {
+            return parse_error(ParseErrorType::ExternalWebAssemblyType, location);
+        }
+
         let documentation = self.take_documentation(start);
         let (name_start, name, parameters, end, name_end) = self.expect_type_name()?;
         let name_location = SrcSpan::new(name_start, name_end);
@@ -2732,6 +2741,7 @@ where
             // Expecting all but the deprecated attributes to be default
             if attributes.external_erlang.is_some()
                 || attributes.external_javascript.is_some()
+                || attributes.external_webassembly.is_some()
                 || attributes.target.is_some()
                 || attributes.internal != InternalAttribute::Missing
             {
@@ -3411,8 +3421,10 @@ where
                         gleam: true,
                         can_run_on_erlang: true,
                         can_run_on_javascript: true,
+                        can_run_on_webassembly: true,
                         uses_erlang_externals: false,
                         uses_javascript_externals: false,
+                        uses_webassembly_externals: false,
                     },
                 })))
             }
@@ -4504,6 +4516,7 @@ functions are declared separately from types.";
         if let Token::Name { name } = t {
             match name.as_str() {
                 "javascript" => Ok(Target::JavaScript),
+                "webassembly" => Ok(Target::WebAssembly),
                 "erlang" => Ok(Target::Erlang),
                 "js" => {
                     self.warnings
@@ -4925,6 +4938,7 @@ functions are declared separately from types.";
         let target = match target.as_str() {
             "erlang" => Target::Erlang,
             "javascript" => Target::JavaScript,
+            "webassembly" => Target::WebAssembly,
             _ => return parse_error(ParseErrorType::UnknownTarget, SrcSpan::new(start, end)),
         };
 

@@ -1,0 +1,37 @@
+---
+source: compiler-core/src/type_/tests/externals.rs
+expression: "@external(webassembly, \"one two\", \"three four\")\npub fn main() -> Int\n"
+---
+----- SOURCE CODE
+@external(webassembly, "one two", "three four")
+pub fn main() -> Int
+
+
+----- ERROR
+error: Invalid WebAssembly module
+  ┌─ /src/one/two.gleam:1:1
+  │
+1 │ @external(webassembly, "one two", "three four")
+  │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The function `main` has an external WebAssembly implementation but the
+module `one two` is not valid.
+
+error: Invalid WebAssembly function
+  ┌─ /src/one/two.gleam:1:1
+  │
+1 │ @external(webassembly, "one two", "three four")
+  │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The function `main` has an external WebAssembly implementation but the
+function name `three four` is not valid.
+
+error: Unsupported target
+  ┌─ /src/one/two.gleam:2:1
+  │
+2 │ pub fn main() -> Int
+  │ ^^^^^^^^^^^^^
+
+The `main` function is public but doesn't have an implementation for the
+Erlang target. All public functions of a package must be able to compile
+for a module to be valid.

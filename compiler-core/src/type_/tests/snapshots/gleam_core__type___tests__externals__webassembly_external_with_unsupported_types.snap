@@ -1,0 +1,52 @@
+---
+source: compiler-core/src/type_/tests/externals.rs
+expression: "@external(webassembly, \"one\", \"two\")\npub fn main(a: Int, b: List(Int), c: anything) -> #(Int, Int)\n"
+---
+----- SOURCE CODE
+@external(webassembly, "one", "two")
+pub fn main(a: Int, b: List(Int), c: anything) -> #(Int, Int)
+
+
+----- ERROR
+error: Unsupported target
+  ┌─ /src/one/two.gleam:2:1
+  │
+2 │ pub fn main(a: Int, b: List(Int), c: anything) -> #(Int, Int)
+  │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The `main` function is public but doesn't have an implementation for the
+Erlang target. All public functions of a package must be able to compile
+for a module to be valid.
+
+error: Unsupported type in WebAssembly external
+  ┌─ /src/one/two.gleam:2:24
+  │
+2 │ pub fn main(a: Int, b: List(Int), c: anything) -> #(Int, Int)
+  │                        ^^^^^^^^^
+
+The function `main` has an external WebAssembly implementation, but values
+of this type cannot be passed to or from WebAssembly code yet.
+
+Hint: Use only Int, Float, Bool, Nil and String.
+
+error: Unsupported type in WebAssembly external
+  ┌─ /src/one/two.gleam:2:38
+  │
+2 │ pub fn main(a: Int, b: List(Int), c: anything) -> #(Int, Int)
+  │                                      ^^^^^^^^
+
+The function `main` has an external WebAssembly implementation, but values
+of this type cannot be passed to or from WebAssembly code yet.
+
+Hint: Use only Int, Float, Bool, Nil and String.
+
+error: Unsupported type in WebAssembly external
+  ┌─ /src/one/two.gleam:2:51
+  │
+2 │ pub fn main(a: Int, b: List(Int), c: anything) -> #(Int, Int)
+  │                                                   ^^^^^^^^^^^
+
+The function `main` has an external WebAssembly implementation, but values
+of this type cannot be passed to or from WebAssembly code yet.
+
+Hint: Use only Int, Float, Bool, Nil and String.

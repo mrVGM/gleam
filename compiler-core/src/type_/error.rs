@@ -447,6 +447,29 @@ pub enum Error {
         name: EcoString,
     },
 
+    /// A function's WebAssembly implementation has been given but it does not
+    /// have a valid module name.
+    InvalidExternalWebAssemblyModule {
+        location: SrcSpan,
+        module: EcoString,
+        name: EcoString,
+    },
+
+    /// A function's WebAssembly implementation has been given but it does not
+    /// have a valid function name.
+    InvalidExternalWebAssemblyFunction {
+        location: SrcSpan,
+        function: EcoString,
+        name: EcoString,
+    },
+
+    /// A function with a WebAssembly implementation has an argument or a
+    /// result of a type that can't be passed to WebAssembly code yet.
+    UnsupportedExternalWebAssemblyType {
+        location: SrcSpan,
+        name: EcoString,
+    },
+
     /// A case expression is missing one or more patterns to match all possible
     /// values of the type.
     InexhaustiveCaseExpression {
@@ -1477,6 +1500,9 @@ impl Error {
             | Error::UnsupportedExpressionTarget { location, .. }
             | Error::InvalidExternalJavascriptModule { location, .. }
             | Error::InvalidExternalJavascriptFunction { location, .. }
+            | Error::InvalidExternalWebAssemblyModule { location, .. }
+            | Error::InvalidExternalWebAssemblyFunction { location, .. }
+            | Error::UnsupportedExternalWebAssemblyType { location, .. }
             | Error::InexhaustiveCaseExpression { location, .. }
             | Error::MissingCaseBody { location }
             | Error::InexhaustiveLetAssignment { location, .. }

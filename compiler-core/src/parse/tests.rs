@@ -3102,3 +3102,26 @@ fn suggest_missing_comma_for_invalid_use_assignment() {
 }"
     );
 }
+
+#[test]
+fn multiple_external_for_same_project_webassembly() {
+    assert_module_error!(
+        r#"
+@external(webassembly, "one", "two")
+@external(webassembly, "./three.wat", "four")
+pub fn one(x: Int) -> Int {
+  todo
+}
+"#
+    );
+}
+
+#[test]
+fn webassembly_external_type() {
+    assert_module_error!(
+        r#"
+@external(webassembly, "one", "two")
+pub type One
+"#
+    );
+}

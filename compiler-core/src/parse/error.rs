@@ -124,6 +124,7 @@ pub enum ParseErrorType {
     DuplicateAttribute, // an attribute was used more than once
     UnknownAttribute, // an attribute was used that is not known
     UnknownTarget, // an unknown target was used
+    ExternalWebAssemblyType, // @external(webassembly, ...) on a type
     ListSpreadFollowedByElements, // trying to append something after the spread: `[..xs, x]`
     ListSpreadWithAnotherSpread {
         first_spread_location: SrcSpan,
@@ -297,7 +298,7 @@ impl ParseErrorType {
             },
 
             ParseErrorType::ExpectedTargetName => ParseErrorDetails {
-                text: "Try `erlang`, `javascript`.".into(),
+                text: "Try `erlang`, `javascript`, `webassembly`.".into(),
                 hint: None,
                 label_text: "I was expecting a target name after this".into(),
                 extra_labels: vec![],
@@ -680,9 +681,16 @@ would have an unknown size."
             },
 
             ParseErrorType::UnknownTarget => ParseErrorDetails {
-                text: "Try `erlang`, `javascript`.".into(),
+                text: "Try `erlang`, `javascript`, `webassembly`.".into(),
                 hint: None,
                 label_text: "I don't recognise this target".into(),
+                extra_labels: vec![],
+            },
+
+            ParseErrorType::ExternalWebAssemblyType => ParseErrorDetails {
+                text: "External types are not supported on the WebAssembly target yet.".into(),
+                hint: None,
+                label_text: "This attribute cannot be used on a type".into(),
                 extra_labels: vec![],
             },
 

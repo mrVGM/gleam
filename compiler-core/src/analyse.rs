@@ -11,11 +11,12 @@ use crate::{
     GLEAM_CORE_PACKAGE_NAME, STDLIB_PACKAGE_NAME,
     ast::{
         self, Arg, BitArrayOption, CustomType, DefinitionLocation, Function, GroupedDefinitions,
-        Import, ModuleConstant, Publicity, RecordConstructor, RecordConstructorArg, Statement,
-        TypeAlias, TypeAst, TypeAstConstructor, TypeAstFn, TypeAstHole, TypeAstTuple, TypeAstVar,
-        TypedCustomType, TypedDefinitions, TypedExpr, TypedFunction, TypedImport, TypedModule,
-        TypedModuleConstant, TypedTypeAlias, UntypedArg, UntypedCustomType, UntypedFunction,
-        UntypedImport, UntypedModule, UntypedModuleConstant, UntypedStatement, UntypedTypeAlias,
+        HasLocation, Import, ModuleConstant, Publicity, RecordConstructor, RecordConstructorArg,
+        Statement, TypeAlias, TypeAst, TypeAstConstructor, TypeAstFn, TypeAstHole, TypeAstTuple,
+        TypeAstVar, TypedCustomType, TypedDefinitions, TypedExpr, TypedFunction, TypedImport,
+        TypedModule, TypedModuleConstant, TypedTypeAlias, UntypedArg, UntypedCustomType,
+        UntypedFunction, UntypedImport, UntypedModule, UntypedModuleConstant, UntypedStatement,
+        UntypedTypeAlias,
     },
     build::{Origin, Outcome, Target},
     call_graph::{CallGraphNode, into_dependency_order},
@@ -448,6 +449,7 @@ impl<'a, A> ModuleAnalyzer<'a, A> {
             has_body: true,
             has_erlang_external: false,
             has_javascript_external: false,
+            has_webassembly_external: false,
         };
         let mut expr_typer = ExprTyper::new(environment, definition, &mut self.problems);
         let typed_expr = expr_typer.infer_const(&annotation, *value);
@@ -541,6 +543,7 @@ impl<'a, A> ModuleAnalyzer<'a, A> {
             deprecation,
             external_erlang,
             external_javascript,
+            external_webassembly,
             return_type: (),
             implementations: _,
             purity: _,
@@ -563,16 +566,29 @@ impl<'a, A> ModuleAnalyzer<'a, A> {
         // Ensure that folks are not writing inline JavaScript expressions as
         // the implementation for JS externals.
         self.assert_valid_javascript_external(&name, external_javascript.as_ref(), location);
+        if let Some(external) = &external_webassembly {
+            self.assert_valid_webassembly_external(
+                &name,
+                external,
+                arguments.iter().zip(&prereg_arguments_types),
+                (return_annotation.as_ref(), &prereg_return_type),
+            );
+        }
 
         // Find the external implementation for the current target, if one has been given.
-        let external =
-            target_function_implementation(target, &external_erlang, &external_javascript);
+        let external = target_function_implementation(
+            target,
+            &external_erlang,
+            &external_javascript,
+            &external_webassembly,
+        );
 
         // The function must have at least one implementation somewhere.
         let has_implementation = self.ensure_function_has_an_implementation(
             &body,
             &external_erlang,
             &external_javascript,
+            &external_webassembly,
             location,
         );
 
@@ -589,6 +605,7 @@ impl<'a, A> ModuleAnalyzer<'a, A> {
             has_body,
             has_erlang_external: external_erlang.is_some(),
             has_javascript_external: external_javascript.is_some(),
+            has_webassembly_external: external_webassembly.is_some(),
         };
 
         // We have already registered the function in the `register_value_from_function`
@@ -782,6 +799,9 @@ impl<'a, A> ModuleAnalyzer<'a, A> {
             external_javascript: external_javascript
                 .as_ref()
                 .map(|(m, f, _)| (m.clone(), f.clone())),
+            external_webassembly: external_webassembly
+                .as_ref()
+                .map(|(m, f, _)| (m.clone(), f.clone())),
             field_map,
             module: environment.current_module.clone(),
             arity: typed_arguments.len(),
@@ -822,6 +842,7 @@ impl<'a, A> ModuleAnalyzer<'a, A> {
             body,
             external_erlang,
             external_javascript,
+            external_webassembly,
             implementations,
             purity,
         }
@@ -862,6 +883,63 @@ impl<'a, A> ModuleAnalyzer<'a, A> {
         }
     }
 
+    /// Checks the names, and that every type can be passed to WebAssembly code.
+    fn assert_valid_webassembly_external<'b>(
+        &mut self,
+        function_name: &EcoString,
+        (module, function, location): &(EcoString, EcoString, SrcSpan),
+        arguments: impl Iterator<Item = (&'b UntypedArg, &'b Arc<Type>)>,
+        (return_annotation, return_type): (Option<&TypeAst>, &Arc<Type>),
+    ) {
+        use regex::Regex;
+
+        if !EXTERNAL_MODULE_PATTERN
+            .get_or_init(|| Regex::new("^[@a-zA-Z0-9\\./:_-]+$").expect("regex"))
+            .is_match(module)
+        {
+            self.problems
+                .error(Error::InvalidExternalWebAssemblyModule {
+                    location: *location,
+                    module: module.clone(),
+                    name: function_name.clone(),
+                });
+        }
+        if !EXTERNAL_FUNCTION_PATTERN
+            .get_or_init(|| Regex::new("^[a-zA-Z_][a-zA-Z0-9_]*$").expect("regex"))
+            .is_match(function)
+        {
+            self.problems
+                .error(Error::InvalidExternalWebAssemblyFunction {
+                    location: *location,
+                    function: function.clone(),
+                    name: function_name.clone(),
+                });
+        }
+
+        // A missing annotation is an error of its own.
+        let annotations = arguments
+            .map(|(argument, type_)| (argument.annotation.as_ref(), type_))
+            .chain([(return_annotation, return_type)]);
+        for (annotation, type_) in annotations {
+            let is_supported = type_.is_int()
+                || type_.is_float()
+                || type_.is_bool()
+                || type_.is_nil()
+                || type_.is_string();
+            if let Some(annotation) = annotation
+                && !is_supported
+                // There was already an error for this type.
+                && !type_.is_unbound()
+            {
+                self.problems
+                    .error(Error::UnsupportedExternalWebAssemblyType {
+                        location: annotation.location(),
+                        name: function_name.clone(),
+                    });
+            }
+        }
+    }
+
     fn ensure_annotations_present(
         &mut self,
         arguments: &[UntypedArg],
@@ -889,10 +967,11 @@ impl<'a, A> ModuleAnalyzer<'a, A> {
         body: &[UntypedStatement],
         external_erlang: &Option<(EcoString, EcoString, SrcSpan)>,
         external_javascript: &Option<(EcoString, EcoString, SrcSpan)>,
+        external_webassembly: &Option<(EcoString, EcoString, SrcSpan)>,
         location: SrcSpan,
     ) -> bool {
-        match (external_erlang, external_javascript) {
-            (None, None) if body.is_empty() => {
+        match (external_erlang, external_javascript, external_webassembly) {
+            (None, None, None) if body.is_empty() => {
                 self.problems.error(Error::NoImplementation { location });
                 false
             }
@@ -1590,6 +1669,7 @@ impl<'a, A> ModuleAnalyzer<'a, A> {
             documentation,
             external_erlang,
             external_javascript,
+            external_webassembly,
             deprecation,
             end_position: _,
             body: _,
@@ -1644,7 +1724,11 @@ impl<'a, A> ModuleAnalyzer<'a, A> {
 
         // When external implementations are present then the type annotations
         // must be given in full, so we disallow holes in the annotations.
-        hydrator.permit_holes(external_erlang.is_none() && external_javascript.is_none());
+        hydrator.permit_holes(
+            external_erlang.is_none()
+                && external_javascript.is_none()
+                && external_webassembly.is_none(),
+        );
 
         let arguments_types = arguments
             .iter()
@@ -1684,6 +1768,9 @@ impl<'a, A> ModuleAnalyzer<'a, A> {
                 .as_ref()
                 .map(|(m, f, _)| (m.clone(), f.clone())),
             external_javascript: external_javascript
+                .as_ref()
+                .map(|(m, f, _)| (m.clone(), f.clone())),
+            external_webassembly: external_webassembly
                 .as_ref()
                 .map(|(m, f, _)| (m.clone(), f.clone())),
             module: environment.current_module.clone(),
@@ -1785,12 +1872,12 @@ fn target_function_implementation<'a>(
     target: Target,
     external_erlang: &'a Option<(EcoString, EcoString, SrcSpan)>,
     external_javascript: &'a Option<(EcoString, EcoString, SrcSpan)>,
+    external_webassembly: &'a Option<(EcoString, EcoString, SrcSpan)>,
 ) -> &'a Option<(EcoString, EcoString, SrcSpan)> {
     match target {
         Target::Erlang => external_erlang,
         Target::JavaScript => external_javascript,
-        // TODO Handle wasm functions
-        Target::WebAssembly => external_javascript,
+        Target::WebAssembly => external_webassembly,
     }
 }
 
@@ -1951,6 +2038,7 @@ fn generalise_function(
         return_type,
         external_erlang,
         external_javascript,
+        external_webassembly,
         implementations,
         purity,
     } = function;
@@ -1975,6 +2063,9 @@ fn generalise_function(
             .as_ref()
             .map(|(m, f, _)| (m.clone(), f.clone())),
         external_javascript: external_javascript
+            .as_ref()
+            .map(|(m, f, _)| (m.clone(), f.clone())),
+        external_webassembly: external_webassembly
             .as_ref()
             .map(|(m, f, _)| (m.clone(), f.clone())),
         module: module_name.clone(),
@@ -2014,6 +2105,7 @@ fn generalise_function(
         body,
         external_erlang,
         external_javascript,
+        external_webassembly,
         implementations,
         purity,
     }

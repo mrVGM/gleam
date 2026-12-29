@@ -1,0 +1,18 @@
+---
+source: compiler-core/src/parse/tests.rs
+expression: "\n@external(webassembly, \"one\", \"two\")\npub type One\n"
+---
+----- SOURCE CODE
+
+@external(webassembly, "one", "two")
+pub type One
+
+
+----- ERROR
+error: Syntax error
+  ┌─ /src/parse/error.gleam:2:1
+  │
+2 │ @external(webassembly, "one", "two")
+  │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ This attribute cannot be used on a type
+
+External types are not supported on the WebAssembly target yet.

@@ -277,6 +277,10 @@ impl ImplementationsInterface {
 
             can_run_on_erlang,
             can_run_on_javascript,
+
+            // The package interface doesn't have this target yet.
+            uses_webassembly_externals: _,
+            can_run_on_webassembly: _,
         } = implementations;
 
         ImplementationsInterface {

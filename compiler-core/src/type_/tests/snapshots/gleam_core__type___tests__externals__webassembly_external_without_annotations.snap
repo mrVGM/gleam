@@ -1,0 +1,33 @@
+---
+source: compiler-core/src/type_/tests/externals.rs
+expression: "module_error_with_target(src, vec![], Target::WebAssembly)"
+---
+error: Missing type annotation
+  ┌─ /src/one/two.gleam:2:1
+  │
+2 │ pub fn main(a, b: Wibble)
+  │ ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A return annotation is missing from this function.
+
+Functions with external implementations must have type annotations
+so we can tell what type of values they accept and return.
+
+error: Missing type annotation
+  ┌─ /src/one/two.gleam:2:13
+  │
+2 │ pub fn main(a, b: Wibble)
+  │             ^
+
+A parameter annotation is missing from this function.
+
+Functions with external implementations must have type annotations
+so we can tell what type of values they accept and return.
+
+error: Unknown type
+  ┌─ /src/one/two.gleam:2:19
+  │
+2 │ pub fn main(a, b: Wibble)
+  │                   ^^^^^^
+
+The type `Wibble` is not defined or imported in this module.

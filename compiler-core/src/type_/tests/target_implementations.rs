@@ -54,8 +54,10 @@ pub fn pure_gleam_2() { pure_gleam_1() * 2 }
                     gleam: true,
                     uses_erlang_externals: false,
                     uses_javascript_externals: false,
+                    uses_webassembly_externals: false,
                     can_run_on_erlang: true,
                     can_run_on_javascript: true,
+                    can_run_on_webassembly: true,
                 }
             ),
             (
@@ -64,8 +66,10 @@ pub fn pure_gleam_2() { pure_gleam_1() * 2 }
                     gleam: true,
                     uses_erlang_externals: false,
                     uses_javascript_externals: false,
+                    uses_webassembly_externals: false,
                     can_run_on_erlang: true,
                     can_run_on_javascript: true,
+                    can_run_on_webassembly: true,
                 }
             )
         ],
@@ -88,8 +92,10 @@ pub fn erlang_only_2() { erlang_only_1() * 2 }
                     gleam: false,
                     uses_erlang_externals: true,
                     uses_javascript_externals: false,
+                    uses_webassembly_externals: false,
                     can_run_on_erlang: true,
                     can_run_on_javascript: false,
+                    can_run_on_webassembly: false,
                 }
             ),
             (
@@ -98,8 +104,10 @@ pub fn erlang_only_2() { erlang_only_1() * 2 }
                     gleam: false,
                     uses_erlang_externals: true,
                     uses_javascript_externals: false,
+                    uses_webassembly_externals: false,
                     can_run_on_erlang: true,
                     can_run_on_javascript: false,
+                    can_run_on_webassembly: false,
                 }
             )
         ],
@@ -123,8 +131,10 @@ pub fn all_externals_2() { all_externals_1() * 2 }
                     gleam: false,
                     uses_erlang_externals: true,
                     uses_javascript_externals: true,
+                    uses_webassembly_externals: false,
                     can_run_on_erlang: true,
                     can_run_on_javascript: true,
+                    can_run_on_webassembly: false,
                 }
             ),
             (
@@ -133,8 +143,10 @@ pub fn all_externals_2() { all_externals_1() * 2 }
                     gleam: false,
                     uses_erlang_externals: true,
                     uses_javascript_externals: true,
+                    uses_webassembly_externals: false,
                     can_run_on_erlang: true,
                     can_run_on_javascript: true,
+                    can_run_on_webassembly: false,
                 }
             )
         ],
@@ -162,8 +174,10 @@ pub fn pure_gleam() {
                     gleam: true,
                     uses_erlang_externals: true,
                     uses_javascript_externals: false,
+                    uses_webassembly_externals: false,
                     can_run_on_erlang: true,
                     can_run_on_javascript: true,
+                    can_run_on_webassembly: true,
                 }
             ),
             (
@@ -172,8 +186,10 @@ pub fn pure_gleam() {
                     gleam: true,
                     uses_erlang_externals: false,
                     uses_javascript_externals: true,
+                    uses_webassembly_externals: false,
                     can_run_on_erlang: true,
                     can_run_on_javascript: true,
+                    can_run_on_webassembly: true,
                 }
             ),
             (
@@ -182,8 +198,10 @@ pub fn pure_gleam() {
                     gleam: true,
                     uses_erlang_externals: true,
                     uses_javascript_externals: true,
+                    uses_webassembly_externals: false,
                     can_run_on_erlang: true,
                     can_run_on_javascript: true,
+                    can_run_on_webassembly: true,
                 }
             )
         ],
@@ -209,8 +227,10 @@ pub fn all_externals() -> Int { erlang_external_and_javascript_body() }
                     gleam: false,
                     uses_erlang_externals: true,
                     uses_javascript_externals: true,
+                    uses_webassembly_externals: false,
                     can_run_on_erlang: true,
                     can_run_on_javascript: true,
+                    can_run_on_webassembly: false,
                 }
             ),
             (
@@ -219,8 +239,10 @@ pub fn all_externals() -> Int { erlang_external_and_javascript_body() }
                     gleam: false,
                     uses_erlang_externals: true,
                     uses_javascript_externals: true,
+                    uses_webassembly_externals: false,
                     can_run_on_erlang: true,
                     can_run_on_javascript: true,
+                    can_run_on_webassembly: false,
                 }
             ),
             (
@@ -229,8 +251,10 @@ pub fn all_externals() -> Int { erlang_external_and_javascript_body() }
                     gleam: false,
                     uses_erlang_externals: false,
                     uses_javascript_externals: true,
+                    uses_webassembly_externals: false,
                     can_run_on_erlang: false,
                     can_run_on_javascript: true,
+                    can_run_on_webassembly: false,
                 }
             )
         ],
@@ -256,8 +280,10 @@ pub fn all_externals() -> Int { javascript_external_and_erlang_body() }
                     gleam: false,
                     uses_erlang_externals: true,
                     uses_javascript_externals: true,
+                    uses_webassembly_externals: false,
                     can_run_on_erlang: true,
                     can_run_on_javascript: true,
+                    can_run_on_webassembly: false,
                 }
             ),
             (
@@ -266,8 +292,10 @@ pub fn all_externals() -> Int { javascript_external_and_erlang_body() }
                     gleam: false,
                     uses_erlang_externals: true,
                     uses_javascript_externals: false,
+                    uses_webassembly_externals: false,
                     can_run_on_erlang: true,
                     can_run_on_javascript: false,
+                    can_run_on_webassembly: false,
                 }
             ),
             (
@@ -276,8 +304,10 @@ pub fn all_externals() -> Int { javascript_external_and_erlang_body() }
                     gleam: false,
                     uses_erlang_externals: true,
                     uses_javascript_externals: true,
+                    uses_webassembly_externals: false,
                     can_run_on_erlang: true,
                     can_run_on_javascript: true,
+                    can_run_on_webassembly: false,
                 }
             )
         ],
@@ -454,4 +484,41 @@ pub fn no_valid_javascript_impl() {
         None,
     );
     assert!(out.into_result().is_err());
+}
+
+#[test]
+pub fn webassembly_external() {
+    let without_javascript = Implementations {
+        gleam: false,
+        uses_erlang_externals: true,
+        uses_javascript_externals: false,
+        uses_webassembly_externals: true,
+        can_run_on_erlang: true,
+        can_run_on_javascript: false,
+        can_run_on_webassembly: true,
+    };
+    assert_targets!(
+        r#"
+@external(erlang, "wibble", "wobble")
+@external(webassembly, "wibble", "wobble")
+pub fn external() -> Int
+
+pub fn uses_external() { external() + 1 }
+
+@external(webassembly, "wibble", "wobble")
+pub fn with_fallback() -> Int { 1 }
+"#,
+        [
+            ("external", without_javascript),
+            ("uses_external", without_javascript),
+            (
+                "with_fallback",
+                Implementations {
+                    gleam: true,
+                    uses_webassembly_externals: true,
+                    ..Implementations::supporting_all()
+                }
+            ),
+        ],
+    );
 }
