@@ -22,25 +22,26 @@ use crate::{
 /// before everything else.
 pub const RUNTIME: &str = include_str!("runtime.wat");
 
-/// A program that consists of the runtime and one module. `code` is the WAT of the module,
-/// a list of module fields like the runtime.
+/// A program that consists of the runtime and these modules, which are pairs of a name and its
+/// WAT, a list of module fields like the runtime. They must be in the order of
+/// `read_fragments`, because their inits run in the same order.
 ///
-/// The module must have an init function, as every `WatModule` does, and a function `main`
-/// without arguments. Neither is checked here. The program exports its own `main`, which
-/// prepares everything before it calls that one.
-pub fn link_program(module: &str, code: &str) -> String {
+/// Each module must have an init function, as every `WatModule` does, and the module `main` a
+/// function `main` without arguments. Neither is checked here. The program exports its own
+/// `main`, which prepares everything before it calls that one.
+pub fn link_program(main: &str, fragments: &[(EcoString, String)]) -> String {
+    let code: String = fragments.iter().map(|(_, code)| format!("{code}\n\n")).collect();
+    let inits: String =
+        fragments.iter().map(|(module, _)| format!("\n (call $init_{module})")).collect();
     format!(
         r#"{RUNTIME}
-{code}
-
-;; Everything that has to run once, before the main function of the program.
+{code};; Everything that has to run once, before the main function of the program.
 (func $init
- (call $rt.init)
- (call $init_{module}))
+ (call $rt.init){inits})
 
 (func (export "main")
  (call $init)
- (call $fn_{module}.main)
+ (call $fn_{main}.main)
  (call $rt.drop))
 "#
     )
@@ -61,13 +62,12 @@ pub fn link(
     };
 
     let mut output = format!("(module ${main}\n");
-    for module in in_link_order(main_module, modules) {
-        let fragment = read_fragment(module)?;
+    for (name, fragment) in read_fragments(main_module, modules, read_fragment)? {
         // A module with only types has no code.
         if fragment.is_empty() {
             continue;
         }
-        output.push_str(&format!(" ;; {}\n", module.name));
+        output.push_str(&format!(" ;; {name}\n"));
         for line in fragment.lines() {
             if !line.is_empty() {
                 output.push(' ');
@@ -82,6 +82,19 @@ pub fn link(
     }
     output.push_str(")\n");
     Ok(Some(output))
+}
+
+/// The name and the code of the main module and of every module it imports, directly or not.
+/// Each one is there once, after those that it imports itself.
+pub fn read_fragments(
+    main: &ModuleInterface,
+    modules: &im::HashMap<EcoString, ModuleInterface>,
+    read_fragment: impl Fn(&ModuleInterface) -> Result<String>,
+) -> Result<Vec<(EcoString, String)>> {
+    in_link_order(main, modules)
+        .into_iter()
+        .map(|module| Ok((module.name.clone(), read_fragment(module)?)))
+        .collect()
 }
 
 /// Every module comes after those it imports, because a constant can only use

@@ -1,11 +1,7 @@
 use wasmtime::Trap;
 
-use crate::webassembly::{
-    expr::module_to_ops,
-    lower::lower_module,
-    tests::{
-        Run, assert_run, call, compile_modules, host::Program, run_code, run_gleam, run_wat,
-    },
+use crate::webassembly::tests::{
+    Run, assert_run, call, host::Program, run_code, run_gleam, run_wat,
 };
 
 #[test]
@@ -1474,15 +1470,13 @@ fn is_sorted(list) {
 }
 
 /// `None` of `a` and of `b` have the same index, so they share a fixed record of `my/mod`. The
-/// other two modules have only types, so `my/mod` can run without them.
+/// other two modules have only types.
 #[test]
 fn variants_of_other_modules() {
-    let modules = compile_modules(&[
+    assert_run!(
         ("a", "pub type Option(a) { Some(a) None }"),
         ("b", "pub type T { Some(Int) None }"),
-        (
-            "my/mod",
-            "
+        "
 import a.{Some}
 import b
 pub fn main() {
@@ -1494,10 +1488,8 @@ pub fn main() {
 fn f(x) { case x { Some(n) -> n a.None -> 1 } }
 fn g(x) { case x { b.Some(n) -> n b.None -> 3 } }
 ",
-        ),
-    ]);
-    let code = lower_module("my/mod", &module_to_ops(&modules[2])).to_string();
-    assert_eq!(run_code(&code), Run { output: "2\n1\n3\n4\n".into(), trap: None });
+        "2\n1\n3\n4\n"
+    );
 }
 
 /// Each step frees the tuple and the list of the step before. The run that keeps freed objects

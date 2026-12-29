@@ -6,7 +6,7 @@ use super::{
     heap::Heap,
     objects::int,
     program_stack::{ProgramStack, bool},
-    run_code,
+    run_program,
 };
 use crate::webassembly::{
     wasm_op::{ABinOpKind, WasmName, WasmSegmentKind},
@@ -339,11 +339,7 @@ fn run_two_modules_with_the_same_function_value() {
         vec![function(name("my/mod", "main"), 2, main)],
     );
 
-    // The linker only supports one module so far, so the init of `my/mod` calls that of `a`.
-    let init = "(func $init_my/mod\n";
-    let my_mod = my_mod.to_string();
-    assert!(my_mod.contains(init));
-    let my_mod = my_mod.replace(init, &format!("{init} (call $init_a)\n"));
-    let run = run_code(&format!("{a}\n{my_mod}"));
+    let fragments = [("a".into(), a.to_string()), ("my/mod".into(), my_mod.to_string())];
+    let run = run_program("my/mod", &fragments);
     assert_eq!(run, Run { output: "True\nFalse\n1\n2\n".into(), trap: None });
 }

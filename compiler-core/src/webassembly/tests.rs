@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use camino::Utf8PathBuf;
+use ecow::EcoString;
 use wasmtime::{Instance, Store, Trap};
 
 use crate::{
@@ -14,7 +15,7 @@ use crate::{
     warning::{TypeWarningEmitter, WarningEmitter},
     webassembly::{
         expr::{module_to_ops, module_to_string},
-        link::link_program,
+        link::{link_program, read_fragments},
         lower::lower_module,
     },
 };
@@ -99,10 +100,18 @@ macro_rules! assert_wasm {
 pub(crate) use assert_wasm;
 
 /// Runs `main` of a Gleam module and checks everything it prints. It must not trap. This
-/// also has the checks of `run_code`.
+/// also has the checks of `run_program`. The modules it can import come first, as in
+/// `assert_wasm!`.
 macro_rules! assert_run {
+    ($(($name:literal, $module_src:literal)),+, $src:literal, $output:expr $(,)?) => {{
+        let sources = [$(($name, $module_src)),+, ("my/mod", $src)];
+        let run = $crate::webassembly::tests::run_modules(&sources);
+        assert_eq!(run.trap, None, "the program printed: {}", run.output);
+        assert_eq!(run.output, $output);
+    }};
+
     ($src:expr, $output:expr $(,)?) => {{
-        let run = $crate::webassembly::tests::run_gleam($src);
+        let run = $crate::webassembly::tests::run_modules(&[("my/mod", $src)]);
         assert_eq!(run.trap, None, "the program printed: {}", run.output);
         assert_eq!(run.output, $output);
     }};
@@ -151,8 +160,11 @@ pub fn compile_wasm(dependencies: &[(&str, &str)], src: &str) -> String {
 /// The real WAT of the module `my/mod`, without the runtime.
 pub fn compile_wat(src: &str) -> String {
     let modules = compile_modules(&[("my/mod", src)]);
-    let ops = module_to_ops(modules.last().expect("there is one module"));
-    lower_module("my/mod", &ops).to_string()
+    module_to_wat(modules.last().expect("there is one module"))
+}
+
+fn module_to_wat(module: &TypedModule) -> String {
+    lower_module(&module.name, &module_to_ops(module)).to_string()
 }
 
 /// What a program did when it ran.
@@ -173,32 +185,53 @@ pub fn run_wat(wat: &str) -> Run {
     Run { output: store.into_data().output, trap }
 }
 
-/// What `run_code` needs besides the exports for `Heap` and `Objects`. Programs don't export
-/// these, because only the tests use them from outside.
-const RUN_EXPORTS: &str = r#"
-(export "init" (func $init))
-(export "run" (func $fn_my/mod.main))
-(export "drop" (func $rt.drop))
-"#;
-
-/// Runs `main` of a Gleam module, with the checks of `run_code`.
+/// Runs `main` of a Gleam module, with the checks of `run_program`.
 pub fn run_gleam(src: &str) -> Run {
-    run_code(&compile_wat(src))
+    run_modules(&[("my/mod", src)])
 }
 
-/// Runs the function `main` of the module `my/mod`, from the WAT of the module, which must
-/// also have its init function.
+/// Runs `main` of the last module, with the checks of `run_program`. Each module can import the
+/// ones before it, and only those that the last one needs are linked.
+pub fn run_modules(sources: &[(&str, &str)]) -> Run {
+    let modules = compile_modules(sources);
+    let main = &modules.last().expect("there is a main module").type_info;
+    let interfaces = modules
+        .iter()
+        .map(|module| (module.name.clone(), module.type_info.clone()))
+        .collect();
+    let fragments = read_fragments(main, &interfaces, |interface| {
+        let module = modules.iter().find(|module| module.name == interface.name);
+        Ok(module_to_wat(module.expect("only compiled modules are read")))
+    })
+    .expect("reading a fragment can't fail here");
+    run_program(&main.name, &fragments)
+}
+
+/// Runs `main` of the module `my/mod`, from its WAT, with the checks of `run_program`.
+pub fn run_code(code: &str) -> Run {
+    run_program("my/mod", &[("my/mod".into(), code.into())])
+}
+
+/// Runs the function `main` of the module `main`, from the WAT of all modules, which is what
+/// `link_program` needs.
 ///
 /// It runs twice, once with a check of the whole heap and once with `$rt.keep_freed`, which
 /// finds every use of a freed object. Both runs must do the same, release all values, and leave
-/// the fixed objects of the module as they were. Only a program that traps can leave some
+/// the fixed objects of the modules as they were. Only a program that traps can leave some
 /// values, because panics release nothing.
-pub fn run_code(code: &str) -> Run {
-    let exports = format!("{HEAP_EXPORTS}{OBJECT_EXPORTS}{RUN_EXPORTS}");
-    let program = Program::new(&link_program("my/mod", &format!("{code}{exports}")));
+pub fn run_program(main: &str, fragments: &[(EcoString, String)]) -> Run {
+    let code = link_program(main, fragments);
+    // Programs don't export the last three, because only the tests use them from outside.
+    let program = Program::new(&format!(
+        r#"{code}{HEAP_EXPORTS}{OBJECT_EXPORTS}
+(export "init" (func $init))
+(export "run" (func $fn_{main}.main))
+(export "drop" (func $rt.drop))
+"#
+    ));
 
     let mut objects = Objects::init(Heap::start(&program));
-    // The stacks of the runtime and the fixed objects of the module, which exist before `main`
+    // The stacks of the runtime and the fixed objects of the modules, which exist before `main`
     // and after it.
     let expected_blocks = objects.heap.live_blocks();
 
