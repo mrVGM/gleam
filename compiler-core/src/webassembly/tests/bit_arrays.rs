@@ -41,3 +41,9 @@ pub fn main(x: BitArray, n: Int) -> BitArray {
 "#
     );
 }
+
+/// JavaScript doesn't allow `native`.
+#[test]
+fn native_is_little_endian() {
+    assert_wasm!("pub fn f() { <<1:native-size(16), \"a\":utf16-native>> }");
+}

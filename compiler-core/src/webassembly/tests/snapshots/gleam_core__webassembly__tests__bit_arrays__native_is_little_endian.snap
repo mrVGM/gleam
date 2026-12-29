@@ -1,0 +1,9 @@
+---
+source: compiler-core/src/webassembly/tests/bit_arrays.rs
+expression: "pub fn f() { <<1:native-size(16), \"a\":utf16-native>> }"
+---
+----- SOURCE CODE
+pub fn f() { <<1:native-size(16), "a":utf16-native>> }
+
+----- COMPILED WASM
+(func $fn_my/mod.f (result BitArray) (block $bl_1 (@bit_array (@segment int little (@a_const_int 1) (@size (@a_const_int 16))) (@segment utf16 little (@a_const_string "a")))))

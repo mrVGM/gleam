@@ -436,7 +436,9 @@ fn segment_to_wasm<Value>(
 
     WasmSegment {
         kind,
-        is_little_endian: !segment.endianness().is_big(),
+        // The native order of WebAssembly is little endian. `endianness` takes it for big.
+        is_little_endian: !segment.endianness().is_big()
+            || has(|option| matches!(option, BitArrayOption::Native { .. })),
         value,
         size: size.or(default_size),
     }
