@@ -90,7 +90,7 @@ rand = "0.10"
 time = "0.3"
 ignore.workspace = true
 # Running generated WebAssembly in tests
-wasmtime = { version = "36", default-features = false, features = [
+wasmtime = { version = "48", default-features = false, features = [
   "cranelift",
   "runtime",
   "std",

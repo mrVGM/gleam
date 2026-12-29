@@ -49,8 +49,10 @@ pub fn run(path: &Utf8Path) -> Result<i32, Error> {
 fn run_main(wat: &str) -> wasmtime::Result<()> {
     let mut config = Config::new();
     let _ = config.max_wasm_stack(WASM_STACK_SIZE);
+    // No async code runs, but wasmtime requires this to be at least as large.
+    let _ = config.async_stack_size(THREAD_STACK_SIZE);
     // With a full stack, it would have a million lines.
-    let _ = config.wasm_backtrace(false);
+    let _ = config.wasm_backtrace_max_frames(None);
     let engine = Engine::new(&config)?;
     let module = Module::new(&engine, wat)?;
     let mut linker = Linker::new(&engine);
@@ -80,4 +82,43 @@ fn print(
     memory.read(&caller, pointer as usize, &mut text)?;
     caller.data_mut().write_all(&text)?;
     Ok(())
+}
+
+#[cfg(test)]
+fn run_with_body(body: &str) -> i32 {
+    let directory = tempfile::tempdir().expect("creating a directory");
+    let path = Utf8Path::from_path(directory.path())
+        .expect("a path in UTF-8")
+        .join("program.wat");
+    let wat = format!(
+        r#"(module
+  (import "gleam" "print" (func $print (param i32 i32)))
+  (memory (export "memory") 1)
+  (data (i32.const 0) "hello\n")
+  (func $count (param $n i32) (result i32)
+    (if (result i32) (i32.eqz (local.get $n))
+      (then (i32.const 0))
+      (else (i32.add (i32.const 1) (call $count (i32.sub (local.get $n) (i32.const 1)))))))
+  (func (export "main") {body}))"#
+    );
+    crate::fs::write(&path, &wat).expect("writing the program");
+    run(&path).expect("reading the program")
+}
+
+#[test]
+fn exit_code_of_a_program() {
+    assert_eq!(
+        run_with_body("(call $print (i32.const 0) (i32.const 6))"),
+        0
+    );
+}
+
+#[test]
+fn exit_code_of_a_panic() {
+    assert_eq!(run_with_body("(unreachable)"), 1);
+}
+
+#[test]
+fn deep_recursion() {
+    assert_eq!(run_with_body("(drop (call $count (i32.const 1000000)))"), 0);
 }

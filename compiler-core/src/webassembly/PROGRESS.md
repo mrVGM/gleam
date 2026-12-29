@@ -73,11 +73,11 @@ What works:
 
 Decisions that are not in the design:
 
-- wasmtime stays on version 36, a long-term support release. Versions from 39 on need
-  `rustc-hash` 2.1, which changes the order in which `pubgrub` resolves packages. Gleam's
-  resolver depends on that order when a package has optional dependencies, so it then
-  picks wrong versions in most runs. Check this before upgrading: run the
-  `dependency::` tests many times, since they still pass in some runs.
+- wasmtime is on version 48. Only its long-term support releases are used, which are those whose
+  number is a multiple of 12. An upgrade can change the version of `rustc-hash`, and with it the
+  order in which `pubgrub` resolves packages. Gleam's resolver depends on that order when a
+  package has optional dependencies. So run the `dependency::` tests many times after an
+  upgrade, since they can still pass in some runs.
 - The printer of `WatOp` writes to the formatter instead of making a `Document`, because
   lines never have to be broken. Indentation stops at 40 spaces, or the text would grow
   with the square of the depth.
