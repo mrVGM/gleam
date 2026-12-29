@@ -45,6 +45,7 @@ fn every_op() {
                     WatOp::Push(WatConstant::Bool(false)),
                     WatOp::Push(WatConstant::Nil),
                     WatOp::Push(WatConstant::Int(i64::MIN)),
+                    WatOp::Push(WatConstant::Float(-0.5)),
                     WatOp::PushString { index: 12 },
                     WatOp::ReleaseBelow { offset: 0, count: 3 },
                     WatOp::ReturnCall(name("app/v2/mod", "every_op")),

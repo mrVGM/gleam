@@ -3,8 +3,7 @@ use crate::webassembly::tests::{assert_run, assert_wasm};
 // https://tour.gleam.run/basics/constants/
 #[test]
 fn tour_constants() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 const ints: List(Int) = [1, 2, 3]
 
 const floats = [1.1, 2.2, 3.3]
@@ -16,8 +15,9 @@ pub fn main() {
   echo floats
   echo floats == [1.1, 2.2, 3.3]
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "Internal List\nTrue\nInternal List\nTrue\n");
 }
 
 #[test]

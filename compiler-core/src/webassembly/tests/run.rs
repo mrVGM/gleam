@@ -1886,3 +1886,131 @@ fn finds_a_space_that_is_too_small() {
 "#,
     );
 }
+
+/// `echo` can't print a Float yet, so the results are compared.
+#[test]
+fn float_literals_and_arithmetic() {
+    assert_run!(
+        "
+const large = 1_000.5
+
+const smallest = 5.0e-324
+
+pub fn main() {
+  echo large == 1000.5
+  echo 7.0e23 == 700_000_000_000_000_000_000_000.0
+  echo 1.0e-7 == 0.0000001
+  echo 1. == 01.00
+  echo smallest >. 0.0
+  echo smallest /. 2.0 == 0.0
+  echo 0.1 +. 0.2 == 0.3
+  echo 0.1 +. 0.2 == 0.30000000000000004
+  echo subtract(5.0, 1.5) == 3.5
+  echo subtract(1.5, 5.0) == -3.5
+  echo 3.0 *. -3.5 == -10.5
+  echo 7.0 /. 2.0 == 3.5
+}
+
+fn subtract(a, b) {
+  a -. b
+}
+",
+        "True\nTrue\nTrue\nTrue\nTrue\nTrue\nFalse\nTrue\nTrue\nTrue\nTrue\nTrue\n"
+    );
+}
+
+/// JavaScript gives the same results. Each division by zero gives 0.0, also that of NaN.
+#[test]
+fn float_division_by_zero_infinity_and_nan() {
+    assert_run!(
+        r#"
+pub fn main() {
+  let infinity = 1.0e308 *. 10.0
+  let nan = infinity -. infinity
+  echo [1.0 /. 0.0, -1.0 /. -0.0, 0.0 /. 0.0, infinity /. 0.0, nan /. 0.0]
+    == [0.0, 0.0, 0.0, 0.0, 0.0]
+  echo 1.0 /. infinity == 0.0
+  echo infinity == infinity
+  echo infinity >. 1.7976931348623157e308
+  echo 0.0 -. infinity == -1.0e308 *. 10.0
+  let quotient = infinity /. infinity
+  echo quotient == quotient
+  echo "nan"
+  echo nan == nan
+  echo nan != nan
+  echo nan <. nan
+  echo nan <=. nan
+  echo nan >. 1.0
+  echo 1.0 >=. nan
+}
+"#,
+        "True\nTrue\nTrue\nTrue\nTrue\nFalse\n\"nan\"\n\
+         False\nTrue\nFalse\nFalse\nFalse\nFalse\n"
+    );
+}
+
+/// `0.0` and `-0.0` match the same values. But the decision tree takes them for different
+/// patterns, so in `pairs` the value `#(-0.0, 2)` gives "d" and not "b". JavaScript gives the same
+/// results.
+#[test]
+fn float_patterns_and_guards() {
+    assert_run!(
+        r#"
+pub fn main() {
+  let infinity = 1.0e308 *. 10.0
+  let nan = infinity -. infinity
+  echo zero(0.0) <> zero(-0.0) <> zero(1.0) <> zero(nan)
+  echo minus_zero(0.0) <> minus_zero(-0.0) <> minus_zero(nan)
+  echo both(0.0) <> both(-0.0) <> both(1.5) <> both(15.0)
+  echo pairs(#(0.0, 1)) <> pairs(#(0.0, 2)) <> pairs(#(-0.0, 1)) <> pairs(#(-0.0, 2))
+  echo guard(0.0) <> guard(4.0) <> guard(1.0) <> guard(infinity) <> guard(nan)
+  let assert 1.5 as x = 3.0 /. 2.0
+  echo x == 1.5
+}
+
+fn zero(x) {
+  case x {
+    0.0 -> "0"
+    _ -> "_"
+  }
+}
+
+fn minus_zero(x) {
+  case x {
+    -0.0 -> "0"
+    _ -> "_"
+  }
+}
+
+fn both(x) {
+  case x {
+    0.0 -> "a"
+    -0.0 -> "b"
+    1.5 -> "c"
+    1.5e1 -> "d"
+    _ -> "_"
+  }
+}
+
+fn pairs(x) {
+  case x {
+    #(0.0, 1) -> "a"
+    #(-0.0, 2) -> "b"
+    #(_, 1) -> "c"
+    #(0.0, _) -> "d"
+    _ -> "_"
+  }
+}
+
+fn guard(x) {
+  case x {
+    y if y /. 0.0 == y -> "a"
+    y if y *. 2.0 >. 6.0 && y -. 1.0 <. 100.0 && y /. 2.0 >=. 2.0 -> "b"
+    y if y +. 1.0 <=. 2.0 -> "c"
+    _ -> "_"
+  }
+}
+"#,
+        "\"00__\"\n\"00_\"\n\"aacd\"\n\"adad\"\n\"abc__\"\nTrue\n"
+    );
+}

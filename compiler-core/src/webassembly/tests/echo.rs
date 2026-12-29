@@ -53,14 +53,14 @@ pub fn main() {
 // https://tour.gleam.run/basics/equality/
 #[test]
 fn tour_equality() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   echo 100 == 50 + 50
   echo 1.5 != 0.1 *. 10.0
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "True\nTrue\n");
 }
 
 #[test]

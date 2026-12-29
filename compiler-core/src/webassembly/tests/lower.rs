@@ -7,7 +7,7 @@ use crate::webassembly::{
     lower::lower_module,
     tests::{
         Run, assert_run, compile_modules, compile_wat,
-        objects::int,
+        objects::{float, int},
         program_stack::{ProgramStack, bool},
         run_code,
         wat_op::exported,
@@ -191,12 +191,6 @@ pub fn main() {
 }
 "
     ));
-}
-
-#[test]
-#[should_panic(expected = "doesn't support floats yet, which my/mod.main needs")]
-fn float_operator() {
-    let _ = compile_wat("pub fn main() { 1.0 +. 2.0 }");
 }
 
 /// The prefixes are literals of the module, shared with `main`. The length of the first one
@@ -927,14 +921,6 @@ fn f() {
     ));
 }
 
-#[test]
-#[should_panic(
-    expected = "the WebAssembly target doesn't support floats yet, which my/mod.x needs"
-)]
-fn constant_that_is_not_implemented() {
-    let _ = compile_wat("const x = 1.5");
-}
-
 /// The message has the name of the constant with the bit array, and not of the one before it.
 #[test]
 #[should_panic(expected = "doesn't support bit arrays yet, which my/mod.y needs")]
@@ -1027,4 +1013,34 @@ pub fn is_a(x) {
     )]);
     let module = lower_module("my/mod", &module_to_ops(&modules[0]));
     assert_eq!(module.fixed_records.into_iter().collect::<Vec<_>>(), [2, 1]);
+}
+
+/// The bits have to be the same, also the sign of -0.0. The first number is the smallest one above
+/// 0. Infinity can't come from source, because the type checker rejects such a literal.
+#[test]
+fn float_literals() {
+    let numbers = [
+        5e-324,
+        -2.225e-308,
+        f64::MIN_POSITIVE,
+        1e-7,
+        0.1,
+        0.30000000000000004,
+        0.0,
+        -0.0,
+        1.0,
+        -1.5,
+        9007199254740992.0,
+        1e21,
+        7e23,
+        f64::MAX,
+        f64::MIN,
+        f64::INFINITY,
+    ];
+    let function = lower_main(WasmOp::ATuple(numbers.map(WasmOp::AFloat).into()));
+    let mut stack = ProgramStack::with_exports(&exported(&function), false);
+    stack.call::<(), ()>("run", ()).expect("the function returns");
+    let tuple = stack.values()[0];
+    let (_, _, fields) = stack.objects.add_created_composite(tuple);
+    assert_eq!(fields, numbers.map(float));
 }

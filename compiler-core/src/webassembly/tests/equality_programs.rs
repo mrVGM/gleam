@@ -267,3 +267,37 @@ fn identity(x: Int) {
         "False\nTrue\nFalse\nFalse\nFalse\nTrue\nFalse\nTrue\n"
     );
 }
+
+/// A list, a tuple, a record or a function that holds NaN is equal to itself, because its content
+/// isn't read. Two of them are different. JavaScript gives the same results.
+#[test]
+fn equality_of_floats() {
+    assert_run!(
+        r#"
+pub type Box {
+  Box(Float)
+}
+
+pub fn main() {
+  echo #([0.0], Box(1.5)) == #([-0.0], Box(1.5))
+  echo [1.5, 2.0] == [1.5, 2.5]
+  echo Box(1.5) != Box(-1.5)
+  let infinity = 1.0e308 *. 10.0
+  let nan = infinity -. infinity
+  echo "different objects"
+  echo [nan] == [nan]
+  echo #(nan) == #(nan)
+  echo Box(nan) != Box(nan)
+  echo "the same object"
+  let list = [nan]
+  echo list == list
+  echo list != list
+  echo #(list, 1) == #(list, 1)
+  let function = fn() { nan }
+  echo function == function
+}
+"#,
+        "True\nFalse\nTrue\n\"different objects\"\nFalse\nFalse\nTrue\n\
+         \"the same object\"\nTrue\nFalse\nTrue\nTrue\n"
+    );
+}

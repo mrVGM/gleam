@@ -438,6 +438,7 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
         let missing_feature = match op {
             WasmOp::ANil => return self.push(WatConstant::Nil),
             WasmOp::AInt(number) => return self.push(WatConstant::Int(*number)),
+            WasmOp::AFloat(number) => return self.push(WatConstant::Float(*number)),
             WasmOp::ABool(value) => return self.push(WatConstant::Bool(*value)),
             WasmOp::AConstString(text) => {
                 let index = self.module.string(text);
@@ -449,34 +450,13 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 self.steps.push(Step::Lower(value));
                 return;
             }
-            WasmOp::ABinOp { kind, left, right } => match kind {
-                ABinOpKind::AddInt
-                | ABinOpKind::SubInt
-                | ABinOpKind::MultInt
-                | ABinOpKind::DivInt
-                | ABinOpKind::RemainderInt
-                | ABinOpKind::LtInt
-                | ABinOpKind::LtEqInt
-                | ABinOpKind::GtInt
-                | ABinOpKind::GtEqInt
-                | ABinOpKind::Eq
-                | ABinOpKind::NotEq
-                | ABinOpKind::Concatenate => {
-                    // In reverse, so the left operand runs first.
-                    self.steps.push(Step::BinOp(*kind));
-                    self.steps.push(Step::Lower(right));
-                    self.steps.push(Step::Lower(left));
-                    return;
-                }
-                ABinOpKind::AddFloat
-                | ABinOpKind::SubFloat
-                | ABinOpKind::MultFloat
-                | ABinOpKind::DivFloat
-                | ABinOpKind::LtFloat
-                | ABinOpKind::LtEqFloat
-                | ABinOpKind::GtFloat
-                | ABinOpKind::GtEqFloat => "floats",
-            },
+            WasmOp::ABinOp { kind, left, right } => {
+                // In reverse, so the left operand runs first.
+                self.steps.push(Step::BinOp(*kind));
+                self.steps.push(Step::Lower(right));
+                self.steps.push(Step::Lower(left));
+                return;
+            }
 
             WasmOp::AStringStartsWith { string, prefix } => {
                 self.steps.push(Step::StringStartsWith(prefix));
@@ -612,7 +592,6 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 self.is_reachable = false;
                 return;
             }
-            WasmOp::AFloat(_) => "floats",
             WasmOp::ABitArray(_) => "bit arrays",
             // It doesn't say what was missing.
             WasmOp::NotImplemented => "some of the code",

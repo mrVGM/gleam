@@ -131,17 +131,25 @@ pub enum WatOp {
 pub enum WatConstant {
     Nil,
     Int(i64),
+    /// Never NaN, because no literal gives one.
+    Float(f64),
     Bool(bool),
     EmptyList,
 }
 
 impl WatConstant {
-    fn tag_and_data(self) -> (u8, i64) {
+    /// The data is a WAT expression that gives an i64.
+    fn tag_and_data(self) -> (u8, String) {
+        let i64_const = |number: i64| format!("(i64.const {number})");
         let (value_type, data) = match self {
-            WatConstant::Nil => (WasmValueType::Nil, 0),
-            WatConstant::Int(number) => (WasmValueType::Int, number),
-            WatConstant::Bool(value) => (WasmValueType::Bool, value.into()),
-            WatConstant::EmptyList => (WasmValueType::List, 0),
+            WatConstant::Nil => (WasmValueType::Nil, i64_const(0)),
+            WatConstant::Int(number) => (WasmValueType::Int, i64_const(number)),
+            // `{:?}` gives the shortest text that is read as exactly the same number.
+            WatConstant::Float(number) => {
+                (WasmValueType::Float, format!("(i64.reinterpret_f64 (f64.const {number:?}))"))
+            }
+            WatConstant::Bool(value) => (WasmValueType::Bool, i64_const(value.into())),
+            WatConstant::EmptyList => (WasmValueType::List, i64_const(0)),
         };
         (tag(value_type), data)
     }
@@ -343,7 +351,7 @@ impl Display for WatFunction {
                 }
                 Pending::Op(WatOp::Push(constant)) => {
                     let (tag, data) = constant.tag_and_data();
-                    writeln!(f, "(call $rt.push (i32.const {tag}) (i64.const {data}))")?;
+                    writeln!(f, "(call $rt.push (i32.const {tag}) {data})")?;
                 }
                 Pending::Op(WatOp::PushString { index }) => {
                     let tag = tag(WasmValueType::String);
