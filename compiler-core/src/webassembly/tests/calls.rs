@@ -46,8 +46,7 @@ fn calculate(value: Int, add addend: Int, multiply multiplier: Int) {
 // https://tour.gleam.run/functions/label-shorthand-syntax/
 #[test]
 fn tour_label_shorthand_syntax() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   let quantity = 5.0
   let unit_price = 10.0
@@ -73,8 +72,9 @@ fn calculate_total_cost(
   let discount = subtotal *. discount
   subtotal -. discount
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "40.00000\n40.00000\n");
 }
 
 #[test]

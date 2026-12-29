@@ -1887,7 +1887,7 @@ fn finds_a_space_that_is_too_small() {
     );
 }
 
-/// `echo` can't print a Float yet, so the results are compared.
+/// `echo` only prints 5 digits after the point, so the results are compared.
 #[test]
 fn float_literals_and_arithmetic() {
     assert_run!(

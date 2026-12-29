@@ -3,7 +3,7 @@
 use wasmtime::Trap;
 
 use super::{
-    objects::{Value, empty_list, int, nil, tag},
+    objects::{Value, empty_list, float, int, nil},
     program_stack::{ProgramStack, bool},
 };
 use crate::webassembly::wasm_value::WasmValueType;
@@ -39,11 +39,69 @@ fn echo_ints_of_all_lengths() {
     assert_eq!(output(&stack), expected);
 }
 
+/// 5 digits after the point, and an exponent from 1e18 up.
+#[test]
+fn echo_floats() {
+    let mut stack = new_stack();
+    let mut expected = String::new();
+    for (number, text) in [
+        (0.0, "0.00000"),
+        (2.0, "2.00000"),
+        (0.1, "0.10000"),
+        (0.1 + 0.2, "0.30000"),
+        (0.00012, "0.00012"),
+        (12.05, "12.05000"),
+        (10_000.01, "10000.01000"),
+        // Rounded down and up.
+        (0.000004, "0.00000"),
+        (0.000006, "0.00001"),
+        (1.234564, "1.23456"),
+        (1.234566, "1.23457"),
+        // The fraction is rounded up to 1.
+        (0.999996, "1.00000"),
+        (99.999999, "100.00000"),
+        (1e-7, "0.00000"),
+        (5e-324, "0.00000"),
+        (9_007_199_254_740_992.0, "9007199254740992.00000"),
+        // The number before 1e18.
+        (999_999_999_999_999_872.0, "999999999999999872.00000"),
+        (1e18, "1.00000e18"),
+        (1.5e18, "1.50000e18"),
+        // This would be 10.00000e19 without an extra step.
+        (9.999999e19, "1.00000e20"),
+        (7e23, "7.00000e23"),
+        (1.23456789e100, "1.23457e100"),
+        (f64::MAX, "1.79769e308"),
+        (f64::INFINITY, "Infinity"),
+    ] {
+        for (number, sign) in [(number, ""), (-number, "-")] {
+            stack.push(&[float(number)]);
+            echo(&mut stack).expect("a Float can be printed");
+            stack.call::<(), ()>("drop", ()).expect("the stack isn't empty");
+            expected.push_str(&format!("{sign}{text}\n"));
+            // Comparing it here shows which number is wrong.
+            assert_eq!(output(&stack), expected);
+        }
+    }
+}
+
+/// The sign of a NaN can differ between machines, so it isn't printed.
+#[test]
+fn echo_nan() {
+    let mut stack = new_stack();
+    for sign in [1.0, -1.0] {
+        stack.push(&[float(f64::NAN.copysign(sign))]);
+        echo(&mut stack).expect("a Float can be printed");
+    }
+    assert_eq!(output(&stack), "NaN\nNaN\n");
+}
+
 /// The stack is full, so this also tests that `$rt.echo` needs no room on it.
 #[test]
 fn echo_leaves_the_value() {
-    let expected: [(Value, &str); 4] = [
+    let expected: [(Value, &str); 5] = [
         (int(-42), "-42\n"),
+        (float(-4.5), "-4.50000\n"),
         (bool(true), "True\n"),
         (bool(false), "False\n"),
         (nil(), "Nil\n"),
@@ -168,13 +226,10 @@ fn echo_without_content() {
     }
 }
 
-/// A Float, and a tag that no type has.
 #[test]
-fn echo_a_type_that_is_not_supported() {
-    for tag in [tag(WasmValueType::Float), 10] {
-        let mut stack = new_stack();
-        stack.push(&[(tag, 0)]);
-        assert_eq!(echo(&mut stack), Err(Trap::UnreachableCodeReached));
-        assert_eq!(output(&stack), "");
-    }
+fn echo_a_tag_that_no_type_has() {
+    let mut stack = new_stack();
+    stack.push(&[(10, 0)]);
+    assert_eq!(echo(&mut stack), Err(Trap::UnreachableCodeReached));
+    assert_eq!(output(&stack), "");
 }

@@ -26,7 +26,7 @@ What works:
   than on the other targets:
   - `echo` prints only a fixed text for lists, tuples, records and functions, such as
     `Internal List`.
-  - `echo` of a Float traps.
+  - `echo` of a Float prints 5 digits after the point, and not the shortest exact form.
   - Panics only trap, without a message.
   - For everything else `lower.rs` panics with the name of the missing feature, also in
     constants and functions that nothing uses and branches that never run. Only code after an op that
@@ -45,8 +45,8 @@ What works:
   - calling function values: `$rt.call_value`, and the table of these functions
   - creating and reading lists, tuples and records, such as `$rt.create_list` and
     `$rt.get_field`
-  - printing Nil, Bool, Int and String, and a fixed text for all other types except Float,
-    which traps: `$rt.echo`. The line with the source location, colours and
+  - printing Nil, Bool, Int, Float and String, and a fixed text for all other types:
+    `$rt.echo`. The line with the source location, colours and
     the message of `echo ... as` are missing.
 
   Their tests drive them from Rust and check the whole heap (`tests/heap.rs`).

@@ -30,8 +30,7 @@ pub fn main() {
 // https://tour.gleam.run/basics/number-formats/
 #[test]
 fn tour_number_formats() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   // Underscores
   echo 1_000_000
@@ -46,8 +45,9 @@ pub fn main() {
   echo 7.0e7
   echo 3.0e-4
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "1000000\n10000.01000\n15\n15\n15\n70000000.00000\n0.00030\n");
 }
 
 // https://tour.gleam.run/basics/equality/

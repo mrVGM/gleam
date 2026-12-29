@@ -3,8 +3,7 @@ use crate::webassembly::tests::{assert_run, assert_wasm};
 // https://tour.gleam.run/basics/floats/
 #[test]
 fn tour_floats() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   // Float arithmetic
   echo 1.0 +. 1.5
@@ -26,7 +25,12 @@ pub fn main() {
   // Division by zero is not an error
   echo 3.14 /. 0.0
 }
-"#
+"#;
+    assert_wasm!(src);
+    assert_run!(
+        src,
+        "2.50000\n3.50000\n2.00000\n10.50000\n\
+         True\nFalse\nTrue\nFalse\nTrue\nFalse\n0.00000\n"
     );
 }
 

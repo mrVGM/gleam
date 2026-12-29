@@ -47,11 +47,11 @@ Decided for now, and may change later:
   `Internal Record`, `Internal Tuple`, `Internal BitArray` and `Internal Function`. Printing
   their content comes later. Until then the names of variants aren't stored, and the pointer
   to the name is 0.
-- **`echo` of a Float** prints the shortest digits that are read back as the same number,
-  always with a decimal point: `2.0`, `0.1`, `-0.0`. From 1e21 up and below 0.000001 it uses an
-  exponent, such as `1.0e21` and `1.0e-7`. These are also valid Gleam literals. The others are
-  `Infinity`, `-Infinity` and `NaN`, which never has a sign. JavaScript can't be copied here,
-  because a whole Float is the same as an Int there.
+- **`echo` of a Float** prints 5 digits after the decimal point, such as `2.00000`, and from
+  1e18 up also an exponent, such as `7.00000e23`. So `1.0e-7` is `0.00000`. The others are
+  `Infinity`, `-Infinity` and `NaN`, which never has a sign. Later it should print the
+  shortest digits that are read back as the same number: `2.0`, `0.1`, `-0.0`, with an
+  exponent from 1e21 up and below 0.000001, such as `1.0e21` and `1.0e-7`.
 - **Panics** print one line to stderr and then trap, such as `panic: Still working on it`.
 - **Equality** is one runtime function that compares contents. A named function is equal to
   itself everywhere, also between modules. Any other function, such as a closure or a
@@ -412,7 +412,7 @@ Each stage is a few small commits, and all tests pass after each commit.
    - lists, tuples and records, with structural equality
    - closures, function values and captures
    - constants
-   - Float, where printing the shortest exact form is the hardest helper
+   - Float, printed with a fixed number of digits
    - bit array expressions
 5. **Whole programs.** Support imports in the lowering, update `link.rs`, and switch
    `module_to_string` to WAT.
@@ -423,9 +423,7 @@ Each stage is a few small commits, and all tests pass after each commit.
 
 Externals (so `gleam_stdlib` too), `case` on bit arrays, `echo ... as`, source locations
 in messages, and Ints beyond 64 bits. Where the lowering meets something not implemented,
-the compiler stops with a clear message instead of writing broken WAT. The exception is
-`echo` of a Float, until the runtime can print it. `WasmOp` doesn't have the type of the value
-there, so it traps when it runs.
+the compiler stops with a clear message instead of writing broken WAT.
 
 ## Verification
 

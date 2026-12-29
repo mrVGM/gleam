@@ -1,10 +1,9 @@
-use crate::webassembly::tests::assert_wasm;
+use crate::webassembly::tests::{assert_run, assert_wasm};
 
 // https://tour.gleam.run/data-types/tuples/
 #[test]
 fn tour_tuples() {
-    assert_wasm!(
-        r#"
+    let src = r#"
 pub fn main() {
   let triple = #(1, 2.2, "three")
   echo triple
@@ -13,8 +12,9 @@ pub fn main() {
   echo a
   echo triple.1
 }
-"#
-    );
+"#;
+    assert_wasm!(src);
+    assert_run!(src, "Internal Tuple\n1\n2.20000\n");
 }
 
 #[test]

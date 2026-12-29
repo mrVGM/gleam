@@ -1679,7 +1679,8 @@
 ;;
 ;; Prints Nil, Int, Bool and String as they are written in Gleam, with the same text as on the
 ;; other targets. For now, every other type has a fixed text, such as Internal List, which says
-;; nothing about the content of the value. Only Float has none yet.
+;; nothing about the content of the value. Floats have a simpler text for now, with a fixed
+;; number of digits.
 ;;
 ;; All text goes through $rt.print. Nothing is allocated for it.
 ;;
@@ -1689,7 +1690,7 @@
 ;;   1776          "True"
 ;;   1784          "False"
 ;;   1792          a newline
-;;   1800 - 1823   the text of an Int, while it is printed
+;;   1800 - 1823   the text of an Int, or a part of that of a Float, while it is printed
 ;;   1824          a double quote
 ;;   1832 - 1833   a backslash, and the character after it in a short escape such as \n. The
 ;;                 character is written while it is printed.
@@ -1703,6 +1704,8 @@
 ;;   1904          "Internal BitArray"
 ;;   1928          "Internal Tuple"
 ;;   1944 - 1960   "Internal Function"
+;;   1968 - 1976   "-Infinity", also for a minus and for "Infinity"
+;;   1984          "NaN"
 
 (data (i32.const 1768) "Nil")
 (data (i32.const 1776) "True")
@@ -1718,6 +1721,8 @@
 (data (i32.const 1904) "Internal BitArray")
 (data (i32.const 1928) "Internal Tuple")
 (data (i32.const 1944) "Internal Function")
+(data (i32.const 1968) "-Infinity")
+(data (i32.const 1984) "NaN")
 
 ;; Prints the newest value of the program stack and a newline, and leaves the value there.
 ;; It pushes nothing to the program stack, so the caller doesn't have to reserve room.
@@ -1739,8 +1744,7 @@
     (i64.load offset=8 (local.get $slot)))
   (call $rt.print (i32.const 1792) (i32.const 1)))
 
-;; Prints a value without a newline. Traps for a Float, which can't be printed yet, and for a
-;; tag that doesn't exist.
+;; Prints a value without a newline. Traps for a tag that doesn't exist.
 (func $rt.print_value (param $tag i32) (param $data i64)
   (if (i32.eq (local.get $tag) (global.get $rt.tag_nil))
     (then
@@ -1749,6 +1753,10 @@
   (if (i32.eq (local.get $tag) (global.get $rt.tag_int))
     (then
       (call $rt.print_int (local.get $data))
+      (return)))
+  (if (i32.eq (local.get $tag) (global.get $rt.tag_float))
+    (then
+      (call $rt.print_float (f64.reinterpret_i64 (local.get $data)))
       (return)))
   (if (i32.eq (local.get $tag) (global.get $rt.tag_bool))
     (then
@@ -1819,6 +1827,82 @@
   (call $rt.print
     (local.get $start)
     (i32.sub (i32.const 1824) (local.get $start))))
+
+;; Prints a Float with 5 digits after the decimal point, such as 2.50000. From 1e18 up, where
+;; the whole part may not fit in an Int, it has an exponent, such as 7.00000e23.
+;;
+;; This is simple and not exact: small numbers lose their digits, so 1.0e-7 is 0.00000, and
+;; the last digit can be wrong when the rest is very close to a half.
+(func $rt.print_float (param $number f64)
+  (local $exponent i64)
+  (local $whole i64)
+  ;; The digits after the point, as a number below 100000.
+  (local $fraction i64)
+  ;; First, because the sign of a NaN can differ between machines.
+  (if (f64.ne (local.get $number) (local.get $number))
+    (then
+      (call $rt.print (i32.const 1984) (i32.const 3))
+      (return)))
+  ;; The sign is the highest bit, also for -0.0.
+  (if (i64.lt_s (i64.reinterpret_f64 (local.get $number)) (i64.const 0))
+    (then
+      (call $rt.print (i32.const 1968) (i32.const 1))
+      (local.set $number (f64.neg (local.get $number)))))
+  (if (f64.eq (local.get $number) (f64.const inf))
+    (then
+      (call $rt.print (i32.const 1969) (i32.const 8))
+      (return)))
+
+  (if (f64.ge (local.get $number) (f64.const 1e18))
+    (then
+      ;; Get one digit before the point. The limit isn't 10, because everything from here on
+      ;; would be rounded up to 10.00000.
+      (loop $next
+        (if (f64.ge (local.get $number) (f64.const 9.999995))
+          (then
+            (local.set $number (f64.div (local.get $number) (f64.const 10)))
+            (local.set $exponent (i64.add (local.get $exponent) (i64.const 1)))
+            (br $next))))))
+
+  (local.set $whole (i64.trunc_f64_u (local.get $number)))
+  (local.set $fraction
+    (i64.trunc_f64_u
+      (f64.nearest
+        (f64.mul
+          (f64.sub (local.get $number) (f64.trunc (local.get $number)))
+          (f64.const 100000)))))
+  (if (i64.eq (local.get $fraction) (i64.const 100000))
+    (then
+      (local.set $whole (i64.add (local.get $whole) (i64.const 1)))
+      (local.set $fraction (i64.const 0))))
+
+  (call $rt.print_int (local.get $whole))
+  (call $rt.print_fraction (i32.wrap_i64 (local.get $fraction)))
+  (if (i64.ne (local.get $exponent) (i64.const 0))
+    (then
+      ;; 101 is the character e.
+      (i32.store8 (i32.const 1800) (i32.const 101))
+      (call $rt.print (i32.const 1800) (i32.const 1))
+      (call $rt.print_int (local.get $exponent)))))
+
+;; Prints a point and then a number below 100000 with 5 digits, so with zeros before it. The
+;; digits are written from the last one at 1805 to the first one at 1801.
+(func $rt.print_fraction (param $number i32)
+  (local $address i32)
+  (local.set $address (i32.const 1805))
+  (loop $next
+    ;; 48 is the character 0.
+    (i32.store8
+      (local.get $address)
+      (i32.add
+        (i32.rem_u (local.get $number) (i32.const 10))
+        (i32.const 48)))
+    (local.set $number (i32.div_u (local.get $number) (i32.const 10)))
+    (local.set $address (i32.sub (local.get $address) (i32.const 1)))
+    (br_if $next (i32.gt_u (local.get $address) (i32.const 1800))))
+  ;; 46 is the point.
+  (i32.store8 (i32.const 1800) (i32.const 46))
+  (call $rt.print (i32.const 1800) (i32.const 6)))
 
 ;; Prints the text of a String object in double quotes, with these characters escaped:
 ;;
