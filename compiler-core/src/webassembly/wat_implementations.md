@@ -47,6 +47,11 @@ Decided for now, and may change later:
   `Internal Record`, `Internal Tuple`, `Internal BitArray` and `Internal Function`. Printing
   their content comes later. Until then the names of variants aren't stored, and the pointer
   to the name is 0.
+- **`echo` of a Float** prints the shortest digits that are read back as the same number,
+  always with a decimal point: `2.0`, `0.1`, `-0.0`. From 1e21 up and below 0.000001 it uses an
+  exponent, such as `1.0e21` and `1.0e-7`. These are also valid Gleam literals. The others are
+  `Infinity`, `-Infinity` and `NaN`, which never has a sign. JavaScript can't be copied here,
+  because a whole Float is the same as an Int there.
 - **Panics** print one line to stderr and then trap, such as `panic: Still working on it`.
 - **Equality** is one runtime function that compares contents. A named function is equal to
   itself everywhere, also between modules. Any other function, such as a closure or a
