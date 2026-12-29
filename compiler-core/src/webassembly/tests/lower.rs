@@ -214,8 +214,8 @@ fn f(x: String) {
     ));
 }
 
-/// Both functions use the same literal. The message of the panic and the code after it are
-/// not compiled, so the module doesn't have their literals.
+/// Both functions use the same literal. The code after the panic is not compiled, so the module
+/// doesn't have its literal.
 #[test]
 fn string_literals() {
     insta::assert_snapshot!(compile_wat(

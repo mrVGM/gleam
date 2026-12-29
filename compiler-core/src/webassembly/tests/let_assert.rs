@@ -24,7 +24,8 @@ pub fn unsafely_get_first_element(items: List(a)) -> a {
     assert_wasm!(src);
     let run = run_gleam(src);
     let trap = Some(Trap::UnreachableCodeReached);
-    assert_eq!(run, Run { output: "123\n".into(), trap });
+    let output = "123\npanic: List should not be empty\n".into();
+    assert_eq!(run, Run { output, trap });
 }
 
 #[test]

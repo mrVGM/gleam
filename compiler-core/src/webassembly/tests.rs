@@ -158,7 +158,8 @@ pub fn compile_wat(src: &str) -> String {
 /// What a program did when it ran.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Run {
-    /// Everything it printed, also when it trapped later.
+    /// Everything it printed, also when it trapped later. After a panic, this ends with its
+    /// message.
     pub output: String,
     /// Why it stopped before the end of `main`, if it did.
     pub trap: Option<Trap>,

@@ -59,5 +59,6 @@ expression: function
  (call $rt.utf_segment (i64.const 32) (i32.const 1))
  (call $rt.join_bit_arrays (i32.const 6))
  (call $rt.echo)
+ (call $rt.panic)
  (unreachable)
 )

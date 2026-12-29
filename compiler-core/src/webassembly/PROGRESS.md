@@ -12,7 +12,7 @@ The design and the content of each stage are in `wat_implementations.md`.
 | 1. Test setup | done |
 | 2. Complete `WasmOp` | done |
 | 3. First running programs | done |
-| 4. The rest of the values | in progress |
+| 4. The rest of the values | done |
 | 5. Whole programs | not started |
 | 6. `gleam run --target wasm` | not started |
 
@@ -27,7 +27,8 @@ What works:
   - `echo` prints only a fixed text for lists, tuples, records and functions, such as
     `Internal List`.
   - `echo` of a Float prints 5 digits after the point, and not the shortest exact form.
-  - Panics only trap, without a message.
+  - Panics print only their message, such as `panic: Still working on it`, and then trap.
+    `todo`, `assert` and `let assert` have the same `panic: ` before it.
   - For everything else `lower.rs` panics with the name of the missing feature, also in
     constants and functions that nothing uses and branches that never run. Only code after an op that
     never returns is skipped.
@@ -49,6 +50,7 @@ What works:
   - printing Nil, Bool, Int, Float and String, and a fixed text for all other types:
     `$rt.echo`. The line with the source location, colours and
     the message of `echo ... as` are missing.
+  - printing the message of a panic: `$rt.panic`
 
   Their tests drive them from Rust and check the whole heap (`tests/heap.rs`).
 - `WatOp`, the tree of real instructions, and its printer in `wat_op.rs`. `lower.rs` makes

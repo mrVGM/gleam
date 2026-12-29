@@ -128,7 +128,9 @@ pub enum WatOp {
     JoinBitArrays { segments: u32 },
     /// Prints the newest value, and leaves it where it is.
     Echo,
-    /// Traps.
+    /// Prints the newest value, a String, as the message of a panic, and then traps.
+    Panic,
+    /// Traps, without a message.
     Unreachable,
 }
 
@@ -488,6 +490,7 @@ impl Display for WatFunction {
                     writeln!(f, "(call $rt.join_bit_arrays (i32.const {segments}))")?;
                 }
                 Pending::Op(WatOp::Echo) => writeln!(f, "(call $rt.echo)")?,
+                Pending::Op(WatOp::Panic) => writeln!(f, "(call $rt.panic)")?,
                 Pending::Op(WatOp::Unreachable) => writeln!(f, "(unreachable)")?,
                 Pending::Open(line) => {
                     writeln!(f, "{line}")?;

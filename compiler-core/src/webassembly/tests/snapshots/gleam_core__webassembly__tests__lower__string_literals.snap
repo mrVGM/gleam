@@ -8,11 +8,16 @@ expression: "compile_wat(r#\"\npub fn main() {\n  echo \"first\"\n  other(\"shar
 (data $string_my/mod.1 "first")
 (global $string_my/mod.1 (mut i32) (i32.const 0))
 
+(data $string_my/mod.2 "message")
+(global $string_my/mod.2 (mut i32) (i32.const 0))
+
 (func $init_my/mod
  (global.set $string_my/mod.0 (call $rt.create_string (i32.const 6)))
  (memory.init $string_my/mod.0 (i32.add (global.get $string_my/mod.0) (i32.const 8)) (i32.const 0) (i32.const 6))
  (global.set $string_my/mod.1 (call $rt.create_string (i32.const 5)))
  (memory.init $string_my/mod.1 (i32.add (global.get $string_my/mod.1) (i32.const 8)) (i32.const 0) (i32.const 5))
+ (global.set $string_my/mod.2 (call $rt.create_string (i32.const 7)))
+ (memory.init $string_my/mod.2 (i32.add (global.get $string_my/mod.2) (i32.const 8)) (i32.const 0) (i32.const 7))
 )
 
 (func $fn_my/mod.other
@@ -26,7 +31,8 @@ expression: "compile_wat(r#\"\npub fn main() {\n  echo \"first\"\n  other(\"shar
    (call $rt.push_object (i32.const 4) (global.get $string_my/mod.1))
   )
   (else
-   (unreachable)
+   (call $rt.push_object (i32.const 4) (global.get $string_my/mod.2))
+   (call $rt.panic)
   )
  )
  (call $rt.release_below (local.get $start) (i32.const 0) (i32.const 1))

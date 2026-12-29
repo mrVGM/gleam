@@ -164,6 +164,8 @@ enum Step<'a> {
     Drop,
     /// Adds the code that prints the newest value.
     Echo,
+    /// Adds the code that stops the program, after the code of the message.
+    Panic,
     /// Adds the code that replaces the two newest values with the result of the operator.
     BinOp(ABinOpKind),
     /// Adds the code that replaces the newest value, a String, with whether it starts with
@@ -305,6 +307,10 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                     self.height -= 1;
                 }
                 Step::Echo => self.code.push(WatOp::Echo),
+                Step::Panic => {
+                    self.code.push(WatOp::Panic);
+                    self.is_reachable = false;
+                }
                 Step::BinOp(kind) => {
                     self.code.push(WatOp::BinOp(kind));
                     self.height -= 1;
@@ -610,9 +616,13 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 self.code.push(WatOp::PushConstant(constant.clone()));
                 return self.raise_height();
             }
-            // Printing the message isn't implemented yet. So its code isn't lowered, and
-            // doesn't run.
-            WasmOp::APanic { .. } | WasmOp::Trap => {
+            WasmOp::APanic { kind: _, message } => {
+                self.steps.push(Step::Panic);
+                self.steps.push(Step::Lower(message));
+                return;
+            }
+            // The type checker proved that this never runs, so it needs no message.
+            WasmOp::Trap => {
                 self.code.push(WatOp::Unreachable);
                 self.is_reachable = false;
                 return;

@@ -2,19 +2,30 @@
 source: compiler-core/src/webassembly/tests/lower.rs
 expression: "compile_wat(r#\"\npub fn run(x: Int) {\n  let y = 1 + case x {\n    0 -> panic\n    1 -> {\n      let a = x\n      let b = a\n      todo as \"later\"\n    }\n    _ -> x\n  }\n  let z = case y {\n    1 -> panic\n    _ -> run(2 - panic)\n  }\n  echo z + y\n}\n\"#)"
 ---
+(data $string_my/mod.0 "`panic` expression evaluated.")
+(global $string_my/mod.0 (mut i32) (i32.const 0))
+
+(data $string_my/mod.1 "later")
+(global $string_my/mod.1 (mut i32) (i32.const 0))
+
 (func $init_my/mod
+ (global.set $string_my/mod.0 (call $rt.create_string (i32.const 29)))
+ (memory.init $string_my/mod.0 (i32.add (global.get $string_my/mod.0) (i32.const 8)) (i32.const 0) (i32.const 29))
+ (global.set $string_my/mod.1 (call $rt.create_string (i32.const 5)))
+ (memory.init $string_my/mod.1 (i32.add (global.get $string_my/mod.1) (i32.const 8)) (i32.const 0) (i32.const 5))
 )
 
 (func $fn_my/mod.run
  (local $start i32)
- (local.set $start (call $rt.enter (i32.const 1) (i32.const 3)))
+ (local.set $start (call $rt.enter (i32.const 1) (i32.const 4)))
  (call $rt.push (i32.const 1) (i64.const 1))
  (call $rt.push_copy (local.get $start) (i32.const 0))
  (call $rt.push (i32.const 1) (i64.const 0))
  (call $rt.eq)
  (if (call $rt.pop_bool)
   (then
-   (unreachable)
+   (call $rt.push_object (i32.const 4) (global.get $string_my/mod.0))
+   (call $rt.panic)
   )
   (else
    (call $rt.push_copy (local.get $start) (i32.const 0))
@@ -24,7 +35,8 @@ expression: "compile_wat(r#\"\npub fn run(x: Int) {\n  let y = 1 + case x {\n   
     (then
      (call $rt.push_copy (local.get $start) (i32.const 0))
      (call $rt.push_copy (local.get $start) (i32.const 2))
-     (unreachable)
+     (call $rt.push_object (i32.const 4) (global.get $string_my/mod.1))
+     (call $rt.panic)
     )
     (else
      (call $rt.push_copy (local.get $start) (i32.const 0))
@@ -38,11 +50,13 @@ expression: "compile_wat(r#\"\npub fn run(x: Int) {\n  let y = 1 + case x {\n   
  (call $rt.eq)
  (if (call $rt.pop_bool)
   (then
-   (unreachable)
+   (call $rt.push_object (i32.const 4) (global.get $string_my/mod.0))
+   (call $rt.panic)
   )
   (else
    (call $rt.push (i32.const 1) (i64.const 2))
-   (unreachable)
+   (call $rt.push_object (i32.const 4) (global.get $string_my/mod.0))
+   (call $rt.panic)
   )
  )
 )

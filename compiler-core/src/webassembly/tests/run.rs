@@ -681,47 +681,65 @@ pub fn main() {
     );
 }
 
-/// Only what comes before the panic runs. The code after it is not even compiled.
+/// Only what comes before the panic runs, and then its message is printed. The code after it is
+/// not even compiled.
 #[test]
 fn panics() {
-    for (body, output) in [
-        ("echo 1 panic echo 2", "1\n"),
-        ("echo 1 todo", "1\n"),
-        ("{}", ""),
-        ("panic echo \"a\"", ""),
+    let panic = "`panic` expression evaluated.";
+    let todo = "`todo` expression evaluated. This code has not yet been implemented.";
+    let assert = "Assertion failed.";
+    let let_assert = "Pattern match failed, no pattern matched the value.";
+    for (body, output, message) in [
+        ("echo 1 panic echo 2", "1\n", panic),
+        ("echo 1 todo", "1\n", todo),
+        ("{}", "", todo),
+        ("panic echo \"a\"", "", panic),
         // In an operand.
-        ("echo { echo 1 } + panic", "1\n"),
-        ("echo panic + { echo 1 }", ""),
-        ("echo \"a\" <> panic", ""),
+        ("echo { echo 1 } + panic", "1\n", panic),
+        ("echo panic + { echo 1 }", "", panic),
+        ("echo \"a\" <> panic", "", panic),
         // In the value of a variable.
-        ("let x = panic echo x", ""),
-        ("let x = 1 let y = { let z = 2 panic } echo x + y", ""),
+        ("let x = panic echo x", "", panic),
+        ("let x = 1 let y = { let z = 2 panic } echo x + y", "", panic),
         // In a condition and in branches.
-        ("case panic { True -> echo 1 False -> echo 2 }", ""),
-        ("echo case echo 1 { 1 -> panic _ -> todo } echo 2", "1\n"),
-        ("let x = echo 1 echo x + case x { 1 -> panic _ -> 2 }", "1\n"),
-        ("echo { echo True } && panic", "True\n"),
+        ("case panic { True -> echo 1 False -> echo 2 }", "", panic),
+        ("echo case echo 1 { 1 -> panic _ -> todo } echo 2", "1\n", panic),
+        ("let x = echo 1 echo x + case x { 1 -> panic _ -> 2 }", "1\n", panic),
+        ("echo { echo True } && panic", "True\n", panic),
         // In a list and in a tuple.
-        ("[echo 1, panic, echo 2]", "1\n"),
-        ("[echo 1, ..panic]", "1\n"),
-        ("#(echo 1, panic, echo 2)", "1\n"),
+        ("[echo 1, panic, echo 2]", "1\n", panic),
+        ("[echo 1, ..panic]", "1\n", panic),
+        ("#(echo 1, panic, echo 2)", "1\n", panic),
         // In a record.
-        ("T(echo 1, panic, echo 2)", "1\n"),
+        ("T(echo 1, panic, echo 2)", "1\n", panic),
         // In an argument and in a called function.
-        ("add(echo 1, panic, echo 2)", "1\n"),
-        ("print_and_panic() echo 2", "1\n"),
+        ("add(echo 1, panic, echo 2)", "1\n", panic),
+        ("print_and_panic() echo 2", "1\n", panic),
         // From assertions.
-        ("assert 1 + 1 == 2 echo 1 assert 1 == 2 echo 2", "1\n"),
-        ("echo T(1, 2, 3) == T(1, 2, 3) assert [E] == [T(1, 2, 3)] echo 1", "True\n"),
-        ("let assert 5 as x = 2 + 3 echo x let assert 6 = x echo 7", "5\n"),
-        ("echo 1 let assert \"b\" <> r = \"ab\" echo r", "1\n"),
-        ("let assert [a] = [echo 1, echo 2] echo a", "1\n2\n"),
-        ("let assert [_, ..] = [] echo 1", ""),
-        ("let assert #(1, [b]) = #(1, [2, 3]) echo b", ""),
-        ("let assert E = T(1, 2, 3) echo 1", ""),
-        ("let assert T(1, b, _) = T(echo 2, 2, 3) echo b", "2\n"),
-        ("let assert Error(e) = Ok(echo 10) echo e", "10\n"),
-        ("let assert Ok(T(..)) = Ok(E) echo 1", ""),
+        ("assert 1 + 1 == 2 echo 1 assert 1 == 2 echo 2", "1\n", assert),
+        ("echo T(1, 2, 3) == T(1, 2, 3) assert [E] == [T(1, 2, 3)] echo 1", "True\n", assert),
+        ("let assert 5 as x = 2 + 3 echo x let assert 6 = x echo 7", "5\n", let_assert),
+        ("echo 1 let assert \"b\" <> r = \"ab\" echo r", "1\n", let_assert),
+        ("let assert [a] = [echo 1, echo 2] echo a", "1\n2\n", let_assert),
+        ("let assert [_, ..] = [] echo 1", "", let_assert),
+        ("let assert #(1, [b]) = #(1, [2, 3]) echo b", "", let_assert),
+        ("let assert E = T(1, 2, 3) echo 1", "", let_assert),
+        ("let assert T(1, b, _) = T(echo 2, 2, 3) echo b", "2\n", let_assert),
+        ("let assert Error(e) = Ok(echo 10) echo e", "10\n", let_assert),
+        ("let assert Ok(T(..)) = Ok(E) echo 1", "", let_assert),
+        // The message is printed as it is.
+        ("panic as \"\"", "", ""),
+        ("todo as \"a \\\"b\\\"\\n\\\\ é\"", "", "a \"b\"\n\\ é"),
+        // The message is an expression, which runs first and can panic too.
+        ("panic as { echo 1 let x = \"a\" x <> \"b\" }", "1\n", "ab"),
+        ("panic as { echo 1 panic as \"inner\" }", "1\n", "inner"),
+        ("panic as case echo 1 { 1 -> \"one\" _ -> todo }", "1\n", "one"),
+        ("assert 1 == 2 as message(\"a\")", "\"a\"\n", "message a"),
+        // It only runs when the assertion fails. A `let assert` has it once for each check.
+        ("assert True as message(\"a\") let assert 1 = 1 as message(\"b\") todo", "", todo),
+        ("let assert [1, 2] = [1, 3] as { let x = \"a\" x <> \"b\" }", "", "ab"),
+        // In an anonymous function, with a captured variable.
+        ("let x = \"a\" let f = fn(y) { panic as { x <> y } } f(\"b\")", "", "ab"),
     ] {
         let run = run_gleam(&format!(
             "
@@ -729,9 +747,11 @@ pub type T {{ E T(Int, Int, Int) }}
 pub fn main() {{ {body} }}
 fn add(a, b, c) {{ echo 3 a + b + c }}
 fn print_and_panic() {{ let x = echo 1 panic x }}
+fn message(x) {{ echo x \"message \" <> x }}
 "
         ));
-        let expected = Run { output: output.into(), trap: Some(Trap::UnreachableCodeReached) };
+        let output = format!("{output}panic: {message}\n");
+        let expected = Run { output, trap: Some(Trap::UnreachableCodeReached) };
         assert_eq!(run, expected, "{body}");
     }
 }

@@ -24,7 +24,7 @@ fn add(a: Int, b: Int) -> Int {
     // The last assertion is false.
     let run = run_gleam(src);
     let trap = Some(Trap::UnreachableCodeReached);
-    assert_eq!(run, Run { output: String::new(), trap });
+    assert_eq!(run, Run { output: "panic: Assertion failed.\n".into(), trap });
 }
 
 #[test]

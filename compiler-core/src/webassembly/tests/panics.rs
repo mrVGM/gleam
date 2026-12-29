@@ -17,7 +17,8 @@ pub fn todo_without_reason() {
     assert_wasm!(src);
     let run = run_gleam(src);
     let trap = Some(Trap::UnreachableCodeReached);
-    assert_eq!(run, Run { output: String::new(), trap });
+    let output = "panic: I haven't written this code yet!\n".into();
+    assert_eq!(run, Run { output, trap });
 }
 
 // Simplified from https://tour.gleam.run/advanced-features/panic/
@@ -41,7 +42,11 @@ pub fn print_score(score: Int) {
 "#;
     assert_wasm!(src);
     let run = run_gleam(src);
-    let output = "\"Still working on it\"\n\"High score!\"\n".into();
+    let output = "\"Still working on it\"
+\"High score!\"
+panic: Scores should never be negative!
+"
+    .into();
     let trap = Some(Trap::UnreachableCodeReached);
     assert_eq!(run, Run { output, trap });
 }

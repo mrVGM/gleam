@@ -52,7 +52,10 @@ Decided for now, and may change later:
   `Infinity`, `-Infinity` and `NaN`, which never has a sign. Later it should print the
   shortest digits that are read back as the same number: `2.0`, `0.1`, `-0.0`, with an
   exponent from 1e21 up and below 0.000001, such as `1.0e21` and `1.0e-7`.
-- **Panics** print one line to stderr and then trap, such as `panic: Still working on it`.
+- **Panics** print one line and then trap, such as `panic: Still working on it`. It starts with
+  `panic: ` for `todo`, `assert` and `let assert` too, whose default messages say what they are.
+  It goes through `gleam.print` as well, because that already writes to stderr. The message is
+  printed as it is, so one with line breaks takes more than one line.
 - **Equality** is one runtime function that compares contents. A named function is equal to
   itself everywhere, also between modules. Any other function, such as a closure or a
   constructor used as a value, is only equal if it is the same object. For Floats,
@@ -241,7 +244,8 @@ greatest height minus the number of arguments.
 | `Function` | the body, and at its end `ReleaseBelow { offset: 0, count: 1 }`, only if the height is more than 1. The block that is the body has no end of its own, so everything is released once |
 | `Call` | the arguments in order, then `Call`. The height is then that before the arguments, plus 1 |
 | `Call` with `is_tail` | the arguments, `ReleaseBelow { offset: 0, count: arguments }` if there is anything below them, then `ReturnCall` |
-| `APanic`, `Trap` | `Unreachable`. The message isn't lowered in this stage, because it is a String. So it doesn't run either, and an `echo` in it prints nothing |
+| `APanic` | the message, then `(call $rt.panic)`, which prints it and traps. If the message itself never returns, there is no call |
+| `Trap` | `Unreachable`, without a message, because the type checker proved that it never runs |
 | `AEcho` | the value, then `(call $rt.echo)`, a helper without parameters that prints the newest value and leaves it |
 | `ABinOp` | left, right, then `(call $rt.<kind>)`, such as `$rt.add_int`: a helper without parameters that replaces both operands with the result |
 | `AStringStartsWith` | the string, then `(call $rt.string_starts_with <prefix>)` with the address of the prefix, which is a literal of the module |
@@ -421,6 +425,7 @@ Each stage is a few small commits, and all tests pass after each commit.
    - constants
    - Float, printed with a fixed number of digits
    - bit array expressions
+   - messages of panics
 5. **Whole programs.** Support imports in the lowering, update `link.rs`, and switch
    `module_to_string` to WAT.
 6. **`gleam run --target wasm`** through wasmtime in `compiler-cli`. It needs a larger wasm

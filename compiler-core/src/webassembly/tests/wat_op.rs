@@ -87,6 +87,7 @@ fn every_op() {
             WatOp::CreateSegment { kind: WasmSegmentKind::Utf32, is_little_endian: true },
             WatOp::JoinBitArrays { segments: 6 },
             WatOp::Echo,
+            WatOp::Panic,
             WatOp::Unreachable,
         ],
     };

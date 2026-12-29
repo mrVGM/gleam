@@ -2120,6 +2120,7 @@
 ;;   1944 - 1960   "Internal Function"
 ;;   1968 - 1976   "-Infinity", also for a minus and for "Infinity"
 ;;   1984          "NaN"
+;;   1992          "panic: "
 
 (data (i32.const 1768) "Nil")
 (data (i32.const 1776) "True")
@@ -2137,6 +2138,7 @@
 (data (i32.const 1944) "Internal Function")
 (data (i32.const 1968) "-Infinity")
 (data (i32.const 1984) "NaN")
+(data (i32.const 1992) "panic: ")
 
 ;; Prints the newest value of the program stack and a newline, and leaves the value there.
 ;; It pushes nothing to the program stack, so the caller doesn't have to reserve room.
@@ -2430,3 +2432,20 @@
     (i32.load8_u offset=1856
       (i32.and (local.get $character) (i32.const 15))))
   (call $rt.print (i32.const 1840) (i32.const 8)))
+
+;; ---------------------------------------------------------------------------------------
+;; Panics
+;; ---------------------------------------------------------------------------------------
+
+;; Ends the program with an error. Prints a line with the newest value of the program stack,
+;; which must be a String, and then traps. Unlike in $rt.echo, the text is printed as it is,
+;; without quotes and escapes. Nothing is released, because the program ends here.
+(func $rt.panic
+  (local $message i32)
+  (local.set $message (call $rt.pop_string))
+  (call $rt.print (i32.const 1992) (i32.const 7))
+  (call $rt.print
+    (i32.add (local.get $message) (i32.const 8))
+    (i32.load offset=4 (local.get $message)))
+  (call $rt.print (i32.const 1792) (i32.const 1))
+  (unreachable))
