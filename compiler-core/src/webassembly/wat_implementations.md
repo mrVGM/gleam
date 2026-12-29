@@ -224,7 +224,7 @@ greatest height minus the number of arguments.
 
 | `WasmOp` | Instructions |
 |---|---|
-| `AInt`, `ABool`, `ANil` | `Push` |
+| `AInt`, `AFloat`, `ABool`, `ANil` | `Push` |
 | `AConstString` | `PushString`, which pushes the object that the module created for the literal, retained |
 | `LocalGet` of an argument | `PushCopy` with its position |
 | `LocalGet` of a variable | `PushCopy` with the height before its value was pushed |
@@ -268,15 +268,21 @@ Int operators wrap. Division rounds towards 0, and a remainder has the sign of t
 operand, as on the other targets. `$rt.div_int` gives 0 for `x / 0`, and must handle the
 smallest Int divided by -1, where `i64.div_s` traps. The result wraps to the smallest Int.
 
+Float operators follow IEEE 754, as in JavaScript, with one exception: dividing by 0.0 or
+-0.0 gives 0.0 for every left operand, also for NaN. The bits of a NaN can differ between
+machines, so nothing may depend on them.
+
 `$rt.eq` and `$rt.not_eq` remove both operands, so they release them after comparing. They
-trap for a type that can't be compared yet, which in stage 3 are all but Nil, Int and Bool.
-Stage 4 adds the others. Float is the last one, and also traps inside other values.
+trap for two values of different types, which only a bug in the compiler can cause. Floats
+are compared as numbers and not by their bits, before the check for the same data, which
+would make a NaN equal to itself.
 
 Comparing lists, tuples and records uses the work stack of `$rt.release`, which is empty
 whenever a comparison starts. An item is a pair of objects that still have to be compared:
 their tag, and both addresses in the data. It isn't a Gleam value and holds no references.
 The next cell of a list and the last field are compared last, as in `$rt.release`, so long
-lists need little space. The same address always means equal. Different addresses only mean
+lists need little space. The same address always means equal, also for an object that
+holds a NaN. Different addresses only mean
 different for anonymous functions. Named functions are compared by their names.
 
 A helper can read a fixed object of the module by its address, without a slot or a
@@ -412,9 +418,9 @@ Each stage is a few small commits, and all tests pass after each commit.
 
 Externals (so `gleam_stdlib` too), `case` on bit arrays, `echo ... as`, source locations
 in messages, and Ints beyond 64 bits. Where the lowering meets something not implemented,
-the compiler stops with a clear message instead of writing broken WAT. The exceptions are
-`echo` of a Float and equality of types that the runtime doesn't support yet. `WasmOp` doesn't
-have the type of the value there, so these trap when they run.
+the compiler stops with a clear message instead of writing broken WAT. The exception is
+`echo` of a Float, until the runtime can print it. `WasmOp` doesn't have the type of the value
+there, so it traps when it runs.
 
 ## Verification
 
