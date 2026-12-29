@@ -26,7 +26,7 @@ const OPERATORS: [(&str, fn(i64, i64) -> Value); 11] = [
 ];
 
 /// Like `OPERATORS`, for Floats.
-const FLOAT_OPERATORS: [(&str, fn(f64, f64) -> Value); 8] = [
+const FLOAT_OPERATORS: [(&str, fn(f64, f64) -> Value); 10] = [
     ("add_float", |left, right| float(left + right)),
     ("sub_float", |left, right| float(left - right)),
     ("mult_float", |left, right| float(left * right)),
@@ -35,6 +35,8 @@ const FLOAT_OPERATORS: [(&str, fn(f64, f64) -> Value); 8] = [
     ("lt_eq_float", |left, right| bool(left <= right)),
     ("gt_float", |left, right| bool(left > right)),
     ("gt_eq_float", |left, right| bool(left >= right)),
+    ("eq", |left, right| bool(left == right)),
+    ("not_eq", |left, right| bool(left != right)),
 ];
 
 /// The values below the operands in the tests with numbers. Together with two operands they
@@ -151,7 +153,7 @@ fn is_nan((value_tag, data): Value) -> bool {
     value_tag == tag(WasmValueType::Float) && f64::from_bits(data).is_nan()
 }
 
-/// Equality of Ints is tested with the other operators on them.
+/// Equality of Ints and Floats is tested with the other operators on them.
 #[test]
 fn equality_of_values_in_place() {
     let mut stack = new_stack();
@@ -261,11 +263,8 @@ fn equality_of_a_freed_string() {
 
 /// The data of both operands is the same, so a missing check would give a result.
 #[test]
-fn equality_that_is_not_supported() {
-    let floats = [(tag(WasmValueType::Float), 0); 2];
-    let different_types = [int(0), nil()];
-
-    for operands in [floats, different_types] {
+fn equality_of_different_types() {
+    for operands in [[int(0), nil()], [int(0), float(0.0)]] {
         for operator in ["eq", "not_eq"] {
             let mut stack = new_stack();
             stack.push(&operands);

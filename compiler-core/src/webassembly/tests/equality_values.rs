@@ -5,7 +5,7 @@ use wasmtime::{Trap, TypedFunc};
 
 use super::{
     heap::Random,
-    objects::{Value, empty_list, int, nil, tag},
+    objects::{Value, empty_list, float, int, nil, tag},
     program_stack::{ProgramStack, bool},
 };
 use crate::webassembly::wasm_value::WasmValueType;
@@ -20,6 +20,7 @@ const EXPORTS: &str = r#"
 enum Model {
     Nil,
     Int(i64),
+    Float(f64),
     Bool(bool),
     String(&'static str),
     BitArray(Vec<u8>),
@@ -29,13 +30,14 @@ enum Model {
     Record(u32, Vec<Model>),
 }
 
-use Model::{BitArray, Bool, Int, List, Nil, Record, String, Tuple};
+use Model::{BitArray, Bool, Float, Int, List, Nil, Record, String, Tuple};
 
 /// Builds a value that shares nothing with others, and adds all its objects to `created`.
 fn build(stack: &mut ProgramStack, model: &Model, created: &mut Vec<Value>) -> Value {
     let object = match model {
         Nil => return nil(),
         Int(number) => return int(*number),
+        Float(number) => return float(*number),
         Bool(value) => return bool(*value),
         String(text) => stack.objects.string(text),
         BitArray(bytes) => stack.objects.bit_array(bytes),
@@ -201,6 +203,29 @@ fn equality_of_nested_values() {
             for (index, left) in group.iter().enumerate() {
                 for right in &group[index..] {
                     check(&mut stack, left, right);
+                }
+            }
+        }
+    }
+}
+
+/// Every pair of these numbers, alone and inside other values. No objects are shared, so a NaN is
+/// always different.
+#[test]
+fn equality_of_floats() {
+    let numbers = [0.0, -0.0, 1.5, -1.5, f64::INFINITY, f64::NAN];
+    let wrappers: [fn(Model) -> Model; 5] = [
+        |number| number,
+        |number| List(vec![Float(1.0), number, Float(1.0)]),
+        |number| Tuple(vec![Float(1.0), number, Float(1.0)]),
+        |number| Record(1, vec![number]),
+        |number| List(vec![Tuple(vec![number])]),
+    ];
+    for mut stack in full_stacks() {
+        for wrap in wrappers {
+            for (index, left) in numbers.iter().enumerate() {
+                for right in &numbers[index..] {
+                    check(&mut stack, &wrap(Float(*left)), &wrap(Float(*right)));
                 }
             }
         }
@@ -396,10 +421,11 @@ fn equality_of_named_functions() {
     }
 }
 
-/// An object is equal to itself without being read. Otherwise the Float in it would trap.
+/// An object is equal to itself without being read. Otherwise the NaN in it would make the
+/// object different.
 #[test]
 fn equality_of_the_same_object() {
-    let float = (tag(WasmValueType::Float), 1.5_f64.to_bits());
+    let float = float(f64::NAN);
     for mut stack in ProgramStack::both_with_exports(EXPORTS) {
         let string = stack.objects.string("a");
         let tuple = stack.objects.composite(WasmValueType::Tuple, &[string, float]);
@@ -462,15 +488,14 @@ fn check_eq_traps(stack: &mut ProgramStack, [left, right]: [Value; 2], name: &st
     stack.objects.write(stack.objects.work_stack + 4, &0_u32.to_le_bytes());
 }
 
-/// Floats aren't supported yet. Only a bug in the compiler could cause the others.
+/// Only a bug in the compiler could cause these.
 #[test]
 fn equality_that_traps() {
     let mut stack = ProgramStack::with_exports(EXPORTS, false);
-    let float = (tag(WasmValueType::Float), 0);
     let no_such_type = (tag(WasmValueType::Function) + 1, 0);
     for operands in [
-        [float, float],
         [int(0), nil()],
+        [int(0), float(0.0)],
         [int(0), empty_list()],
         [no_such_type, no_such_type],
     ] {

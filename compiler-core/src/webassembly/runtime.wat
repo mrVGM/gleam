@@ -1179,20 +1179,25 @@
 ;; different. Otherwise returns 1: they are equal, or that isn't known yet and the pair is
 ;; now on the work stack.
 ;;
-;; Traps for Floats, which can't be compared yet. Also traps when the tags are different,
-;; because the type checker gives both operands the same type, and when there is no such tag.
+;; Traps when the tags are different, because the type checker gives both operands the same
+;; type, and when there is no such tag.
 (func $rt.equal_or_push
   (param $left_tag i32) (param $left i64) (param $right_tag i32) (param $right i64)
   (result i32)
   (if (i32.ne (local.get $left_tag) (local.get $right_tag))
     (then (unreachable)))
-  (if (i32.eq (local.get $left_tag) (global.get $rt.tag_float))
-    (then (unreachable)))
   (if (i32.gt_u (local.get $left_tag) (global.get $rt.tag_function))
     (then (unreachable)))
 
+  ;; Before comparing the bits: 0.0 and -0.0 are equal, and NaN isn't equal to itself.
+  (if (i32.eq (local.get $left_tag) (global.get $rt.tag_float))
+    (then
+      (return
+        (f64.eq
+          (f64.reinterpret_i64 (local.get $left))
+          (f64.reinterpret_i64 (local.get $right))))))
   ;; The same value in place, two empty lists, or the same object. An object is equal to
-  ;; itself, so its content doesn't have to be read.
+  ;; itself, also if it holds NaN, so its content doesn't have to be read.
   (if (i64.eq (local.get $left) (local.get $right))
     (then (return (i32.const 1))))
   ;; From here on, the data is different. For values in place, that decides it.
