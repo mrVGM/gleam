@@ -167,7 +167,7 @@ fn feature_that_is_not_implemented() {
 #[test]
 #[should_panic(expected = "functions without a Gleam body")]
 fn function_without_a_body() {
-    let _ = compile_wat("@external(javascript, \"a\", \"b\")\nfn f() -> Int");
+    let _ = compile_wat("@external(webassembly, \"a\", \"b\")\nfn f() -> Int");
 }
 
 #[test]

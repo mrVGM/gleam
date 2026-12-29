@@ -75,10 +75,18 @@ fn no_main_module() {
     assert_eq!(link_app(&[("other", "pub fn main() { 1 }")]), None);
 }
 
+/// Its `main` has no implementation for WebAssembly.
+const USES_ERLANG: &str = r#"
+@external(erlang, "one", "two")
+fn erlang() -> Int
+
+pub fn main() { erlang() }
+"#;
+
 /// The rest of the program is still there, and the file is valid.
 #[test]
 fn no_main_function_that_can_run() {
-    for source in ["pub fn run() { 1 }", "pub fn main(x) { x }", "fn main() { 1 }"] {
+    for source in ["pub fn run() { 1 }", "pub fn main(x) { x }", "fn main() { 1 }", USES_ERLANG] {
         let output = link_app(&[("app", source)]).expect("there is a main module");
         assert_eq!(linked_modules(&output), ["app"]);
         assert_eq!(exports(&output), ["memory"], "{source}");
