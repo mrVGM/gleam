@@ -29,7 +29,7 @@ fn prints_and_makes_tail_calls() {
         (return)))
     (global.set $steps (i32.sub (global.get $steps) (i32.const 1)))
     (return_call $loop))
-  (func (export "main")
+  (func (export "_start")
     (call $print (i32.const 0) (i32.const 6))
     (call $loop)))
 "#,
@@ -51,7 +51,7 @@ fn reports_a_trap_and_what_was_printed_before_it() {
     (if (call $fd_write (i32.const 2) (i32.const 100) (i32.const 1) (i32.const 108))
       (then (unreachable))))
   (data (i32.const 0) "before\nafter\n")
-  (func (export "main")
+  (func (export "_start")
     (call $print (i32.const 0) (i32.const 7))
     (unreachable)
     (call $print (i32.const 7) (i32.const 6))))
@@ -63,9 +63,9 @@ fn reports_a_trap_and_what_was_printed_before_it() {
 
 #[test]
 fn stops_an_endless_loop() {
-    let program = Program::new(r#"(module (func (export "main") (loop $again (br $again))))"#);
+    let program = Program::new(r#"(module (func (export "_start") (loop $again (br $again))))"#);
     let (mut store, instance) = program.start_with_time_limit(1);
-    assert_eq!(call(&mut store, &instance, "main"), Err(Trap::Interrupt));
+    assert_eq!(call(&mut store, &instance, "_start"), Err(Trap::Interrupt));
 }
 
 #[test]

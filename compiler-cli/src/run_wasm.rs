@@ -26,7 +26,7 @@ const THREAD_STACK_SIZE: usize = WASM_STACK_SIZE + 8 * 1024 * 1024;
 /// Whether a program runs in this process, so that Ctrl+C has to end the process.
 pub static IS_RUNNING: AtomicBool = AtomicBool::new(false);
 
-/// Runs `main` of a linked WAT file. Returns the exit code, which is 1 if the program panicked.
+/// Runs a linked WAT file. Returns the exit code, which is 1 if the program panicked.
 pub fn run(path: &Utf8Path) -> Result<i32, Error> {
     let wat = crate::fs::read(path)?;
     IS_RUNNING.store(true, Ordering::SeqCst);
@@ -65,8 +65,8 @@ fn run_main(wat: &str) -> wasmtime::Result<()> {
     let wasi = WasiCtxBuilder::new().inherit_stderr().build_p1();
     let mut store = Store::new(&engine, wasi);
     let instance = linker.instantiate(&mut store, &module)?;
-    let main = instance.get_typed_func::<(), ()>(&mut store, "main")?;
-    main.call(&mut store, ())
+    let start = instance.get_typed_func::<(), ()>(&mut store, "_start")?;
+    start.call(&mut store, ())
 }
 
 #[cfg(test)]
@@ -86,7 +86,7 @@ fn run_with_body(body: &str) -> i32 {
     (if (result i32) (i32.eqz (local.get $n))
       (then (i32.const 0))
       (else (i32.add (i32.const 1) (call $count (i32.sub (local.get $n) (i32.const 1)))))))
-  (func (export "main") {body}))"#
+  (func (export "_start") {body}))"#
     );
     crate::fs::write(&path, &wat).expect("writing the program");
     run(&path).expect("reading the program")

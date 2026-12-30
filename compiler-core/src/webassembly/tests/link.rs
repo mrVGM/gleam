@@ -48,7 +48,7 @@ fn whole_program() {
         ("app", "import app/types\nimport app/b\nimport app/a\npub fn main() { echo a.run(1) + b.run(2, types.Unit) }"),
     ]).expect("there is a main module");
     assert_eq!(linked_modules(&output), ["app/base", "app/a", "app/types", "app/b", "app"]);
-    assert_eq!(exports(&output), ["memory", "main"]);
+    assert_eq!(exports(&output), ["memory", "_start"]);
     assert_eq!(run_wat(&output), Run { output: "23\n".into(), trap: None });
 }
 
@@ -56,8 +56,8 @@ fn whole_program() {
 #[test]
 fn exports_for_externals() {
     for (type_, function, expected) in [
-        ("Int", "add", &["memory", "main"][..]),
-        ("String", "repeat", &["memory", "create_string", "main"]),
+        ("Int", "add", &["memory", "_start"][..]),
+        ("String", "repeat", &["memory", "create_string", "_start"]),
     ] {
         let source = format!(
             "@external(webassembly, \"test\", \"{function}\")

@@ -182,11 +182,11 @@ pub struct Run {
     pub trap: Option<Trap>,
 }
 
-/// Runs the exported `main` of a WAT module that is complete without the runtime. Anything
-/// that fails, other than a trap in `main`, is a mistake in the module and fails the test.
+/// Runs the exported `_start` of a WAT module that is complete without the runtime. Anything
+/// that fails, other than a trap in `_start`, is a mistake in the module and fails the test.
 pub fn run_wat(wat: &str) -> Run {
     let (mut store, instance) = Program::new(wat).start();
-    let trap = call(&mut store, &instance, "main").err();
+    let trap = call(&mut store, &instance, "_start").err();
     Run { output: store.data().output(), trap }
 }
 
@@ -251,7 +251,7 @@ pub fn run_program(main: &str, fragments: &[Fragment]) -> Run {
     run
 }
 
-/// Does what the exported `main` does after the init, and then checks the whole heap.
+/// Does what the exported `_start` does after the init, and then checks the whole heap.
 fn run_checking_heap(mut objects: Objects, expected_blocks: u32) -> Run {
     // With a capacity of 0, `main` gets exactly the space that it reserves, and a value too
     // many overwrites the header of the next block. Otherwise the 16 slots of a new stack would
@@ -270,11 +270,11 @@ fn run_checking_heap(mut objects: Objects, expected_blocks: u32) -> Run {
     Run { output: objects.heap.store.data().output(), trap }
 }
 
-/// Calls the exported `main`, as every host does. The heap can't be checked, because the
+/// Calls the exported `_start`, as every host does. The heap can't be checked, because the
 /// blocks of freed objects stay in use without being counted.
 fn run_keeping_freed(mut heap: Heap, expected_blocks: u32) -> Run {
     heap.set_global("keep_freed", 1);
-    let trap = heap.call("main").err();
+    let trap = heap.call("_start").err();
     if trap.is_none() {
         check_all_released(&mut heap, expected_blocks);
     }

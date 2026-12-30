@@ -42,8 +42,8 @@ pub struct Fragment {
 /// `read_fragments`, because their inits run in the same order.
 ///
 /// `main` is the module with the function `main` to run, which must have no arguments. The
-/// program exports its own `main`, which prepares everything before it calls that one. Without
-/// such a module it exports only the memory.
+/// program exports `_start`, which prepares everything before it calls that one. WASI runtimes
+/// call the function with this name. Without such a module it exports only the memory.
 ///
 /// The external functions are imports, which the host has to provide. If one of them results in a
 /// String, the program also exports `create_string`, because the host needs it to create one.
@@ -64,7 +64,7 @@ pub fn link_program(main: Option<&str>, fragments: &[Fragment]) -> String {
     let main = main.map_or_else(String::new, |main| {
         format!(
             r#"
-(func (export "main")
+(func (export "_start")
  (call $init)
  (call $fn_{main}.main)
  (call $rt.drop))
@@ -82,7 +82,7 @@ pub fn link_program(main: Option<&str>, fragments: &[Fragment]) -> String {
 
 /// The WAT file for the main module and every module it imports, directly or not.
 /// `None` if there is no main module. If that has no function `main` that can run, the file
-/// has everything except the exported `main`.
+/// has everything except `_start`.
 ///
 /// Modules loaded from the cache have no syntax tree, so `read_fragment` gets the
 /// code that was generated for a module when it was compiled.
