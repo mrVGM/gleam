@@ -36,6 +36,8 @@ pub struct WatModule {
     /// it uses. Its code is the function with the same name in `functions`.
     pub constants: Vec<WasmName>,
     pub functions: Vec<WatFunction>,
+    /// The named functions that its code calls or uses as values, also those of other modules.
+    pub used_functions: IndexSet<WasmName>,
 }
 
 impl WatModule {
@@ -221,7 +223,15 @@ enum Pending<'a> {
 /// creates. The globals keep their reference to the value, so it is never freed.
 impl Display for WatModule {
     fn fmt(&self, f: &mut Formatter<'_>) -> Result {
-        let Self { name, strings, fixed_records, function_values, constants, functions } = self;
+        let Self {
+            name,
+            strings,
+            fixed_records,
+            function_values,
+            constants,
+            functions,
+            used_functions: _,
+        } = self;
         // The indices of the named functions, with those of their names.
         let named_functions: Vec<_> = function_values
             .values()

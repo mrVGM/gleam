@@ -17,7 +17,7 @@ use crate::{
     warning::{TypeWarningEmitter, WarningEmitter},
     webassembly::{
         expr::{module_to_fragment, module_to_op_string},
-        link::{Fragment, link_program, read_fragments},
+        link::{Fragment, Links, link_program, read_fragments},
     },
 };
 use heap::{HEAP_EXPORTS, Heap};
@@ -219,7 +219,7 @@ pub fn run_code(code: &str) -> Run {
 
 /// A module without external functions.
 pub fn fragment(module: &str, code: &str) -> Fragment {
-    Fragment { module: module.into(), code: code.into(), externals: vec![] }
+    Fragment { module: module.into(), code: code.into(), links: Links::default() }
 }
 
 /// Runs the function `main` of the module `main`, from the WAT of all modules, which is what

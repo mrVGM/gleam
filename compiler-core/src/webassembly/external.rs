@@ -90,13 +90,20 @@ impl External {
     ///
     /// The names need no escaping, because the type checker allows only a few characters.
     pub fn import(&self) -> String {
-        let Self { gleam_function: _, module, function, arguments, result } = self;
-        let identifier = self.identifier();
-        let parameters: String = arguments.iter().map(|argument| argument.parameters()).collect();
-        let result = result.result();
-        format!(
-            r#"(import "{module}" "{function}" (func {identifier} (param{parameters}) (result{result})))"#
-        )
+        let Self { module, function, .. } = self;
+        format!(r#"(import "{module}" "{function}" (func {}))"#, self.signature())
+    }
+
+    /// A function that takes the place of the import when nothing in the program uses it, so that
+    /// the host doesn't have to provide it. The code of the module still has a call of it.
+    pub fn unused(&self) -> String {
+        format!("(func {} (unreachable))", self.signature())
+    }
+
+    fn signature(&self) -> String {
+        let parameters: String =
+            self.arguments.iter().map(|argument| argument.parameters()).collect();
+        format!("{} (param{parameters}) (result{})", self.identifier(), self.result.result())
     }
 
     /// The WAT name of the function to call.

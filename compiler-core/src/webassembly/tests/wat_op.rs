@@ -133,6 +133,7 @@ fn module_with_strings() {
         .collect(),
         constants: vec![name("my/mod", "limit")],
         functions: vec![limit, main],
+        used_functions: Default::default(),
     };
     insta::assert_snapshot!(module);
 }
@@ -285,6 +286,7 @@ fn module_with_function_values(
         function_values: function_values.iter().cloned().collect(),
         constants: vec![],
         functions,
+        used_functions: Default::default(),
     }
 }
 

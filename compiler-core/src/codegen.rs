@@ -347,19 +347,19 @@ impl<'a> WebAssembly<'a> {
             let fragment = module_to_fragment(&module.ast);
             let wat_path = self.output_directory.join(format!("{}.wat", module.name));
             writer.write(&wat_path, &fragment.code)?;
-            // The linker needs these too, also for modules that are cached by then.
-            let externals = serde_json::to_string(&fragment.externals)
-                .expect("externals can be written as JSON");
-            writer.write(&externals_path(self.output_directory, &module.name), &externals)?;
+            // The linker needs this too, also for modules that are cached by then.
+            let links = serde_json::to_string(&fragment.links)
+                .expect("links can be written as JSON");
+            writer.write(&links_path(self.output_directory, &module.name), &links)?;
         }
 
         Ok(())
     }
 }
 
-/// The file with the external functions of a module. No module can have this name.
-fn externals_path(package_directory: &Utf8Path, module: &EcoString) -> Utf8PathBuf {
-    package_directory.join(format!("{module}.externals.json"))
+/// The file with the `Links` of a module. No module can have this name.
+fn links_path(package_directory: &Utf8Path, module: &EcoString) -> Utf8PathBuf {
+    package_directory.join(format!("{module}.links.json"))
 }
 
 /// Joins the files that `WebAssembly` wrote for each module into a single one for
@@ -385,15 +385,15 @@ impl<'a> WebAssemblyLinker<'a> {
         let linked = link(root_package, modules, |module| {
             let directory = self.build_directory.join(module.package.as_str());
             let code = io.read(&directory.join(format!("{}.wat", module.name)))?;
-            let path = externals_path(&directory, &module.name);
-            let externals =
+            let path = links_path(&directory, &module.name);
+            let links =
                 serde_json::from_str(&io.read(&path)?).map_err(|error| Error::FileIo {
                     kind: FileKind::File,
                     action: FileIoAction::Parse,
                     path,
                     cause: FileIoCause::Other(error.to_string()),
                 })?;
-            Ok(Fragment { module: module.name.clone(), code, externals })
+            Ok(Fragment { module: module.name.clone(), code, links })
         })?;
         match linked {
             Some(output) => io.write(&path, &output),

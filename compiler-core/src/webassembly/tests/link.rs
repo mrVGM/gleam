@@ -70,6 +70,50 @@ pub fn main() {{ external }}"
     }
 }
 
+/// The names of the imports from the module `test`.
+fn test_imports(output: &str) -> Vec<String> {
+    let module = Module::new(&Engine::default(), output).expect("the file is valid");
+    module
+        .imports()
+        .filter(|import| import.module() == "test")
+        .map(|import| import.name().into())
+        .collect()
+}
+
+/// The host doesn't have to provide the others. It is enough that some code uses a function, also
+/// if that code never runs.
+#[test]
+fn imports_only_used_externals() {
+    let library = r#"
+@external(webassembly, "test", "add")
+pub fn add(a: Int, b: Int) -> Int
+
+@external(webassembly, "test", "unknown")
+pub fn unused(text: String, number: Float) -> String
+
+@external(webassembly, "test", "half")
+fn half(number: Float) -> Float
+
+pub fn never_called() { half(1.0) }
+"#;
+    for (main, expected) in [
+        ("pub fn main() { 1 }", &["half"][..]),
+        ("pub fn main() { library.add(1, 2) }", &["add", "half"]),
+        ("pub fn main() { echo library.add(1, 2) }", &["add", "half"]),
+        ("pub fn main() { library.add }", &["add", "half"]),
+        // Constants are always set, also when nothing uses them.
+        ("const add = library.add\npub fn main() { 1 }", &["add", "half"]),
+        ("pub fn main() { fn() { library.add(1, 2) } }", &["add", "half"]),
+    ] {
+        let main = format!("import library\n{main}");
+        let output = link_app(&[("library", library), ("app", &main)]).expect("there is a main module");
+        assert_eq!(test_imports(&output), expected, "{main}");
+        // The host of the tests doesn't have the import `unknown`.
+        assert_eq!(run_wat(&output).trap, None, "{main}");
+        assert_eq!(exports(&output), ["memory", "_start"], "{main}");
+    }
+}
+
 /// So every runtime with WASI preview 1 can run it.
 #[test]
 fn imports_only_wasi() {

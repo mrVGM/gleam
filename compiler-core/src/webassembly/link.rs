@@ -6,16 +6,20 @@
 //! Every function and constant has a name that is unique in the program, so the
 //! code of a module can be used as it is, without changing any reference.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use ecow::EcoString;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     Result,
     build::Target,
     dep_tree::toposort_deps,
     type_::{ModuleInterface, PRELUDE_MODULE_NAME},
-    webassembly::external::{External, ExternalType},
+    webassembly::{
+        external::{External, ExternalType},
+        wasm_op::WasmName,
+    },
 };
 
 /// The allocator, the stack, reference counting, the helpers for the program stack and
@@ -34,8 +38,16 @@ pub struct Fragment {
     /// Its WAT, a list of module fields like the runtime. It must have an init function, as every
     /// `WatModule` does.
     pub code: String,
-    /// The functions that the code calls but doesn't define.
+    pub links: Links,
+}
+
+/// What the linker has to know about the code of a module.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Links {
+    /// The external functions that the module declares.
     pub externals: Vec<External>,
+    /// The named functions that the code calls or uses as values, also those of other modules.
+    pub used_functions: Vec<WasmName>,
 }
 
 /// A program that consists of the runtime and these modules. They must be in the order of
@@ -45,14 +57,23 @@ pub struct Fragment {
 /// program exports `_start`, which prepares everything before it calls that one. WASI runtimes
 /// call the function with this name. Without such a module it exports only the memory.
 ///
-/// The external functions are imports, which the host has to provide. If one of them results in a
-/// String, the program also exports `create_string`, because the host needs it to create one.
+/// The external functions are imports, which the host has to provide. Only those that some function
+/// or constant of these modules uses are imported, also if that one never runs. If one of them
+/// results in a String, the program also exports `create_string`, because the host needs it to
+/// create one.
 ///
 /// The result has no `(module ...)` around it either, so that tests can add more exports.
 pub fn link_program(main: Option<&str>, fragments: &[Fragment]) -> String {
-    let imported = || fragments.iter().flat_map(|fragment| &fragment.externals);
-    let imports: String = imported().map(|external| format!("{}\n", external.import())).collect();
-    let creates_strings = imported().any(|external| external.result == ExternalType::String);
+    let used_functions: HashSet<_> =
+        fragments.iter().flat_map(|fragment| &fragment.links.used_functions).collect();
+    let (imported, unused): (Vec<_>, Vec<_>) = fragments
+        .iter()
+        .flat_map(|fragment| &fragment.links.externals)
+        .partition(|external| used_functions.contains(&external.gleam_function));
+    let imports: String =
+        imported.iter().map(|external| format!("{}\n", external.import())).collect();
+    let unused: String = unused.iter().map(|external| format!("{}\n", external.unused())).collect();
+    let creates_strings = imported.iter().any(|external| external.result == ExternalType::String);
     let create_string = if creates_strings {
         "\n(export \"create_string\" (func $rt.create_string))\n"
     } else {
@@ -73,7 +94,7 @@ pub fn link_program(main: Option<&str>, fragments: &[Fragment]) -> String {
     });
     format!(
         r#"{imports}{RUNTIME}
-{code};; Everything that has to run once, before the main function of the program.
+{unused}{code};; Everything that has to run once, before the main function of the program.
 (func $init
  (call $rt.init){inits})
 {create_string}{main}"#

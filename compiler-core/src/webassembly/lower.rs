@@ -41,7 +41,7 @@ pub fn lower_module(name: &str, ops: &[WasmOp]) -> WatModule {
             functions.push(function.lower(&mut module));
         }
     }
-    let ModuleLowering { strings, fixed_records, function_values, .. } = module;
+    let ModuleLowering { strings, fixed_records, function_values, used_functions, .. } = module;
     WatModule {
         name: name.into(),
         strings,
@@ -49,6 +49,7 @@ pub fn lower_module(name: &str, ops: &[WasmOp]) -> WatModule {
         function_values,
         constants,
         functions,
+        used_functions,
     }
 }
 
@@ -78,6 +79,8 @@ struct ModuleLowering<'a> {
     strings: IndexSet<String>,
     fixed_records: IndexSet<usize>,
     function_values: IndexMap<WasmName, Option<usize>>,
+    /// The named functions that were called or used as values so far.
+    used_functions: IndexSet<WasmName>,
     /// The anonymous functions that were found but not lowered yet. Lowering them inside the
     /// function around them would need recursion, which could overflow the stack.
     waiting_functions: VecDeque<AnonymousFunction<'a>>,
@@ -104,6 +107,7 @@ impl<'a> ModuleLowering<'a> {
     /// The index of this named function in the function values, where it is added if the module
     /// doesn't use it as a value yet.
     fn named_function(&mut self, function: &WasmName) -> usize {
+        let _ = self.used_functions.insert(function.clone());
         // The name identifies the function in the whole program.
         let string = self.string(&function.to_string());
         let (index, _) = self.function_values.insert_full(function.clone(), Some(string));
@@ -381,6 +385,7 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 }
                 Step::Read(op) => self.code.push(op),
                 Step::Call { function, arguments, is_tail: false } => {
+                    let _ = self.module.used_functions.insert(function.clone());
                     self.code.push(WatOp::Call(function.clone()));
                     // The result replaces the arguments. Without arguments it needs a new slot.
                     self.height -= arguments;
@@ -392,6 +397,7 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                     if self.height > arguments {
                         self.code.push(WatOp::ReleaseBelow { offset: 0, count: arguments });
                     }
+                    let _ = self.module.used_functions.insert(function.clone());
                     self.code.push(WatOp::ReturnCall(function.clone()));
                     self.is_reachable = false;
                 }

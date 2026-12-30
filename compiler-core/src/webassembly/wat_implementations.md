@@ -420,7 +420,7 @@ The type checker rejects all other types for now, and external types.
   the functions of WASI, and wasmtime names the one that is missing. WASI functions take
   addresses, so they can't print a String. So for now, externals are only useful with a host
   that provides its own functions.
-- **Cached modules** have no syntax tree, so each module also gets a `<module>.externals.json`
+- **Cached modules** have no syntax tree, so each module also gets a `<module>.links.json`
   for the linker.
 - Functions and constants that can't run on this target are left out, because they need a function
   with only Erlang or JavaScript externals. The type checker makes sure that nothing uses them.
