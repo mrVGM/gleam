@@ -39,6 +39,11 @@ Also decided:
   stderr, as `echo` does on the other targets. WASI reads the text from the memory of the
   program, which `runtime.wat` exports as `memory`. Printing never fails: text that can't be
   written is left out. Preview 2 would need a component around the program.
+- **WASI is only imported when it is needed**, so a simple program runs in any host. That is if
+  its code uses an external function of WASI, or if the `gleam.toml` of the root project has
+  `wasi = true` in the section `[webassembly]`. Otherwise the linker adds a `$rt.fd_write` that
+  always fails, so `echo` prints nothing and a panic only traps. `gleam run` always links with
+  WASI, but only in memory. The built file follows the setting.
 - **External functions** use `@external(webassembly, "<module>", "<function>")`. Each
   one is an import, which the host must already provide. Linking other `.wat` files with
   functions was implemented and then removed on purpose. See "External functions" below.
@@ -64,7 +69,8 @@ Decided for now, and may change later:
 - **Panics** print one line and then trap, such as `panic: Still working on it`. It starts with
   `panic: ` for `todo`, `assert` and `let assert` too, whose default messages say what they are.
   It goes through `$rt.print` as well, because that already writes to stderr. The message is
-  printed as it is, so one with line breaks takes more than one line.
+  printed as it is, so one with line breaks takes more than one line. Without WASI there is only
+  the trap.
 - **Equality** is one runtime function that compares contents. A named function is equal to
   itself everywhere, also between modules. Any other function, such as a closure or a
   constructor used as a value, is only equal if it is the same object. For Floats,
@@ -415,13 +421,14 @@ The type checker rejects all other types for now, and external types.
 - **Lowering:** an external becomes a normal `$fn_<module>.<name>`. It reads its arguments from
   their slots, pushes the result and releases the arguments. So calls, tail calls and function
   values need nothing special. The external is used even if there is a Gleam body too.
-- **Imports** are named `$import_<module>.<name>`, after the Gleam function. A program needs the
-  imports of all modules it contains, also of functions that it never calls. `gleam run` has only
-  the functions of WASI, and wasmtime names the one that is missing. WASI functions take
+- **Imports** are named `$import_<module>.<name>`, after the Gleam function. A program has the
+  imports that some function or constant in its modules uses, also if that one never runs. For
+  any other external, the linker writes a function with the same name that traps, so the code of
+  the module stays the same. `gleam run` has only the functions of WASI, and wasmtime names the one that is missing. WASI functions take
   addresses, so they can't print a String. So for now, externals are only useful with a host
   that provides its own functions.
 - **Cached modules** have no syntax tree, so each module also gets a `<module>.links.json`
-  for the linker.
+  for the linker, with its externals and the functions that its code uses (`Links`).
 - Functions and constants that can't run on this target are left out, because they need a function
   with only Erlang or JavaScript externals. The type checker makes sure that nothing uses them.
 

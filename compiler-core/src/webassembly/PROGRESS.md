@@ -26,12 +26,12 @@ What works:
 - Tests compile one or more Gleam modules to real WAT and run `main` of the last one in wasmtime.
   `assert_run!` checks what it prints, that it releases everything, that it never uses a
   freed object, and that the heap is intact.
-- `gleam build --target wasm` writes the WAT of each module, and one linked file that
-  every runtime with WASI preview 1 can run. It imports `fd_write`, and exports `_start` and
-  `memory`.
+- `gleam build --target wasm` writes the WAT of each module, and one linked file,
+  which exports `_start` and `memory`. It has no imports, unless its code uses external functions
+  or the project has `wasi = true`. With WASI, it imports `fd_write` and can print.
 - `@external(webassembly, ...)` calls functions of the host, with Int, Float, Bool, Nil
   and String.
-- `gleam run --target wasm` runs the linked file in wasmtime, inside the `gleam` process
+- `gleam run --target wasm` links the program with WASI and runs it in wasmtime, inside the `gleam` process
   (`compiler-cli/src/run_wasm.rs`). All output goes to stderr. The exit code is 1 after a
   panic or another trap, and 130 after Ctrl+C.
 - Programs can use all types, and everything in the list "Implemented"
@@ -292,7 +292,10 @@ Not decided yet:
   with `@target` that has no variant for this target.
 - Externals can't have lists, tuples, records, functions, bit arrays or generic types as
   arguments or results, and types can't be external.
-- A program needs the host imports of every module in it, also of functions it never calls.
+- Without WASI, `echo` prints nothing and a panic gives no message, only the trap of the host.
+- A program needs a host import if any function in its modules uses it, also if nothing calls that
+  function.
+- Gleam code can't call most WASI functions, because Int is passed as `i64` and they expect `i32`.
 - Packages without a module named after them get no linked file, and the linked file
   includes functions that nothing calls.
 - `gleam run -m` with another module, `gleam test` and `gleam dev` show an error, because only
