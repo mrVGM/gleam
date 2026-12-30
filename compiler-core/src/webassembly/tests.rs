@@ -37,6 +37,7 @@ mod echo;
 mod echo_values;
 mod equality_programs;
 mod equality_values;
+mod float_text;
 mod function_calls;
 mod function_programs;
 mod function_values;

@@ -50,7 +50,7 @@ pub fn main() {
 }
 "#;
     assert_wasm!(src);
-    assert_run!(src, "1000000\n10000.01000\n15\n15\n15\n70000000.00000\n0.00030\n");
+    assert_run!(src, "1000000\n10000.01\n15\n15\n15\n70000000.0\n0.0003\n");
 }
 
 // https://tour.gleam.run/basics/equality/

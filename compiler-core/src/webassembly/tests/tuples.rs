@@ -17,7 +17,7 @@ pub fn main() {
 }
 "#;
     assert_wasm!(src);
-    assert_run!(src, "Internal Tuple\n1\n2.20000\n");
+    assert_run!(src, "Internal Tuple\n1\n2.2\n");
 }
 
 #[test]

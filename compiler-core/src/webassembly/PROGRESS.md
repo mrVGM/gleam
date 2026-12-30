@@ -42,7 +42,6 @@ What works:
   than on the other targets:
   - `echo` prints only a fixed text for lists, tuples, records and functions, such as
     `Internal List`.
-  - `echo` of a Float prints 5 digits after the point, and not the shortest exact form.
   - Panics print only their message, such as `panic: Still working on it`, and then trap.
     `todo`, `assert` and `let assert` have the same `panic: ` before it.
   - For everything else `lower.rs` panics with the name of the missing feature, which

@@ -32,8 +32,8 @@ pub fn main() {
     assert_wasm!(src);
     assert_run!(
         src,
-        "2.50000\n3.50000\n2.00000\n10.50000\n\
-         True\nFalse\nTrue\nFalse\nTrue\nFalse\n0.00000\n"
+        "2.5\n3.5\n2.0\n10.5\n\
+         True\nFalse\nTrue\nFalse\nTrue\nFalse\n0.0\n"
     );
 }
 

@@ -103,7 +103,7 @@ pub fn main() {
   echo repeat("a", 0) == ""
 }
 "#,
-        "-9223372036854775808\n-2.50000\nFalse\nTrue\nTrue\nNil\n\"añ😀añ😀\"\nTrue\n"
+        "-9223372036854775808\n-2.5\nFalse\nTrue\nTrue\nNil\n\"añ😀añ😀\"\nTrue\n"
     );
 }
 

@@ -2103,8 +2103,7 @@
 ;;
 ;; Prints Nil, Int, Bool and String as they are written in Gleam, with the same text as on the
 ;; other targets. For now, every other type has a fixed text, such as Internal List, which says
-;; nothing about the content of the value. Floats have a simpler text for now, with a fixed
-;; number of digits.
+;; nothing about the content of the value.
 ;;
 ;; All text goes through $rt.print. Nothing is allocated for it.
 ;;
@@ -2114,7 +2113,7 @@
 ;;   1776          "True"
 ;;   1784          "False"
 ;;   1792          a newline
-;;   1800 - 1823   the text of an Int, or a part of that of a Float, while it is printed
+;;   1800 - 1823   the text of an Int, while it is printed
 ;;   1824          a double quote
 ;;   1832 - 1833   a backslash, and the character after it in a short escape such as \n. The
 ;;                 character is written while it is printed.
@@ -2128,11 +2127,12 @@
 ;;   1904          "Internal BitArray"
 ;;   1928          "Internal Tuple"
 ;;   1944 - 1960   "Internal Function"
-;;   1968 - 1976   "-Infinity", also for a minus and for "Infinity"
+;;   1968          "Infinity"
 ;;   1984          "NaN"
 ;;   1992          "panic: "
 ;;   2000 - 2007   the list for $rt.fd_write, with the address and the length of one text
 ;;   2008 - 2011   the number of bytes that $rt.fd_write has written
+;;   2016 - 2647   for Floats, see "Text of Floats"
 
 (data (i32.const 1768) "Nil")
 (data (i32.const 1776) "True")
@@ -2148,7 +2148,7 @@
 (data (i32.const 1904) "Internal BitArray")
 (data (i32.const 1928) "Internal Tuple")
 (data (i32.const 1944) "Internal Function")
-(data (i32.const 1968) "-Infinity")
+(data (i32.const 1968) "Infinity")
 (data (i32.const 1984) "NaN")
 (data (i32.const 1992) "panic: ")
 
@@ -2286,81 +2286,9 @@
     (local.get $start)
     (i32.sub (i32.const 1824) (local.get $start))))
 
-;; Prints a Float with 5 digits after the decimal point, such as 2.50000. From 1e18 up, where
-;; the whole part may not fit in an Int, it has an exponent, such as 7.00000e23.
-;;
-;; This is simple and not exact: small numbers lose their digits, so 1.0e-7 is 0.00000, and
-;; the last digit can be wrong when the rest is very close to a half.
+;; Prints a Float, in the format of $rt.write_float.
 (func $rt.print_float (param $number f64)
-  (local $exponent i64)
-  (local $whole i64)
-  ;; The digits after the point, as a number below 100000.
-  (local $fraction i64)
-  ;; First, because the sign of a NaN can differ between machines.
-  (if (f64.ne (local.get $number) (local.get $number))
-    (then
-      (call $rt.print (i32.const 1984) (i32.const 3))
-      (return)))
-  ;; The sign is the highest bit, also for -0.0.
-  (if (i64.lt_s (i64.reinterpret_f64 (local.get $number)) (i64.const 0))
-    (then
-      (call $rt.print (i32.const 1968) (i32.const 1))
-      (local.set $number (f64.neg (local.get $number)))))
-  (if (f64.eq (local.get $number) (f64.const inf))
-    (then
-      (call $rt.print (i32.const 1969) (i32.const 8))
-      (return)))
-
-  (if (f64.ge (local.get $number) (f64.const 1e18))
-    (then
-      ;; Get one digit before the point. The limit isn't 10, because everything from here on
-      ;; would be rounded up to 10.00000.
-      (loop $next
-        (if (f64.ge (local.get $number) (f64.const 9.999995))
-          (then
-            (local.set $number (f64.div (local.get $number) (f64.const 10)))
-            (local.set $exponent (i64.add (local.get $exponent) (i64.const 1)))
-            (br $next))))))
-
-  (local.set $whole (i64.trunc_f64_u (local.get $number)))
-  (local.set $fraction
-    (i64.trunc_f64_u
-      (f64.nearest
-        (f64.mul
-          (f64.sub (local.get $number) (f64.trunc (local.get $number)))
-          (f64.const 100000)))))
-  (if (i64.eq (local.get $fraction) (i64.const 100000))
-    (then
-      (local.set $whole (i64.add (local.get $whole) (i64.const 1)))
-      (local.set $fraction (i64.const 0))))
-
-  (call $rt.print_int (local.get $whole))
-  (call $rt.print_fraction (i32.wrap_i64 (local.get $fraction)))
-  (if (i64.ne (local.get $exponent) (i64.const 0))
-    (then
-      ;; 101 is the character e.
-      (i32.store8 (i32.const 1800) (i32.const 101))
-      (call $rt.print (i32.const 1800) (i32.const 1))
-      (call $rt.print_int (local.get $exponent)))))
-
-;; Prints a point and then a number below 100000 with 5 digits, so with zeros before it. The
-;; digits are written from the last one at 1805 to the first one at 1801.
-(func $rt.print_fraction (param $number i32)
-  (local $address i32)
-  (local.set $address (i32.const 1805))
-  (loop $next
-    ;; 48 is the character 0.
-    (i32.store8
-      (local.get $address)
-      (i32.add
-        (i32.rem_u (local.get $number) (i32.const 10))
-        (i32.const 48)))
-    (local.set $number (i32.div_u (local.get $number) (i32.const 10)))
-    (local.set $address (i32.sub (local.get $address) (i32.const 1)))
-    (br_if $next (i32.gt_u (local.get $address) (i32.const 1800))))
-  ;; 46 is the point.
-  (i32.store8 (i32.const 1800) (i32.const 46))
-  (call $rt.print (i32.const 1800) (i32.const 6)))
+  (call $rt.print (i32.const 2016) (call $rt.write_float (local.get $number))))
 
 ;; Prints the text of a String object in double quotes, with these characters escaped:
 ;;
@@ -2474,6 +2402,467 @@
     (i32.load8_u offset=1856
       (i32.and (local.get $character) (i32.const 15))))
   (call $rt.print (i32.const 1840) (i32.const 8)))
+
+;; ---------------------------------------------------------------------------------------
+;; Text of Floats
+;; ---------------------------------------------------------------------------------------
+;;
+;; A Float is written with the fewest digits that are read back as the same number, such as 0.1.
+;; If there are several such texts, it is the one that is closest to the number, or the one with an
+;; even last digit if two are equally close.
+;;
+;; These addresses in the first page are used:
+;;
+;;   2016 - 2047   the text, which has at most 25 bytes
+;;   2048 - 2071   the digits, at most 17
+;;   2072 - 2215   \
+;;   2216 - 2359    | the big numbers $r, $s, $m and $high of $rt.shortest_digits
+;;   2360 - 2503    |
+;;   2504 - 2647   /
+
+;; Writes the text of a Float to address 2016, and returns its length in bytes. The format
+;; depends on the size of the number:
+;;
+;;   1e21 and above           1.5e21, 1.0e100
+;;   whole numbers            2.0, 100000000000000000000.0
+;;   0.000001 and above       0.000001, 12.05
+;;   below that               1.0e-7, 5.0e-324
+;;   others                   0.0, -0.0, Infinity, -Infinity, NaN
+;;
+;; There is always a point, except in the last three.
+(func $rt.write_float (param $number f64) (result i32)
+  ;; Where the next character goes.
+  (local $next i32)
+  (local $count i32)
+  (local $point i32)
+  (local $exponent i32)
+  (local.set $next (i32.const 2016))
+  ;; First, because the sign of a NaN can differ between machines.
+  (if (f64.ne (local.get $number) (local.get $number))
+    (then
+      (memory.copy (local.get $next) (i32.const 1984) (i32.const 3))
+      (return (i32.const 3))))
+  ;; The sign is the highest bit, also for -0.0.
+  (if (i64.lt_s (i64.reinterpret_f64 (local.get $number)) (i64.const 0))
+    (then
+      ;; 45 is the character -.
+      (i32.store8 (local.get $next) (i32.const 45))
+      (local.set $next (i32.add (local.get $next) (i32.const 1)))
+      (local.set $number (f64.neg (local.get $number)))))
+  (if (f64.eq (local.get $number) (f64.const inf))
+    (then
+      (memory.copy (local.get $next) (i32.const 1968) (i32.const 8))
+      (return (i32.sub (local.get $next) (i32.const 2008)))))
+
+  (call $rt.float_digits (local.get $number))
+  (local.set $point)
+  (local.set $count)
+
+  ;; With an exponent, the point is after the first digit.
+  (if (i32.or
+        (i32.gt_s (local.get $point) (i32.const 21))
+        (i32.lt_s (local.get $point) (i32.const -5)))
+    (then
+      (local.set $exponent (i32.sub (local.get $point) (i32.const 1)))
+      (local.set $point (i32.const 1))))
+
+  (if (i32.le_s (local.get $point) (i32.const 0))
+    (then
+      ;; 0. and up to 5 zeros, and then all digits. 48 is the character 0, and 46 the point.
+      (memory.fill
+        (local.get $next)
+        (i32.const 48)
+        (i32.sub (i32.const 2) (local.get $point)))
+      (i32.store8 offset=1 (local.get $next) (i32.const 46))
+      (local.set $next
+        (i32.add (local.get $next) (i32.sub (i32.const 2) (local.get $point))))
+      (memory.copy (local.get $next) (i32.const 2048) (local.get $count))
+      (local.set $next (i32.add (local.get $next) (local.get $count))))
+    (else
+      (if (i32.le_s (local.get $count) (local.get $point))
+        (then
+          ;; A whole number: all digits, zeros up to the point, and .0 after it.
+          (memory.copy (local.get $next) (i32.const 2048) (local.get $count))
+          (memory.fill
+            (i32.add (local.get $next) (local.get $count))
+            (i32.const 48)
+            (i32.sub (i32.add (local.get $point) (i32.const 2)) (local.get $count)))
+          (local.set $next (i32.add (local.get $next) (local.get $point)))
+          (i32.store8 (local.get $next) (i32.const 46))
+          (local.set $next (i32.add (local.get $next) (i32.const 2))))
+        (else
+          ;; The point is between the digits.
+          (memory.copy (local.get $next) (i32.const 2048) (local.get $point))
+          (local.set $next (i32.add (local.get $next) (local.get $point)))
+          (i32.store8 (local.get $next) (i32.const 46))
+          (local.set $next (i32.add (local.get $next) (i32.const 1)))
+          (memory.copy
+            (local.get $next)
+            (i32.add (i32.const 2048) (local.get $point))
+            (i32.sub (local.get $count) (local.get $point)))
+          (local.set $next
+            (i32.add
+              (local.get $next)
+              (i32.sub (local.get $count) (local.get $point))))))))
+
+  (if (local.get $exponent)
+    (then
+      ;; 101 is the character e.
+      (i32.store8 (local.get $next) (i32.const 101))
+      (local.set $next (i32.add (local.get $next) (i32.const 1)))
+      (if (i32.lt_s (local.get $exponent) (i32.const 0))
+        (then
+          (i32.store8 (local.get $next) (i32.const 45))
+          (local.set $next (i32.add (local.get $next) (i32.const 1)))
+          (local.set $exponent (i32.sub (i32.const 0) (local.get $exponent)))))
+      (local.set $next
+        (i32.add
+          (local.get $next)
+          (call $rt.write_digits
+            (local.get $next)
+            (i64.extend_i32_u (local.get $exponent)))))))
+  (i32.sub (local.get $next) (i32.const 2016)))
+
+;; Writes the decimal digits of a number to an address, and returns how many there are. 0 has one
+;; digit.
+(func $rt.write_digits (param $address i32) (param $number i64) (result i32)
+  (local $count i32)
+  (local $rest i64)
+  (local.set $rest (local.get $number))
+  (loop $next
+    (local.set $count (i32.add (local.get $count) (i32.const 1)))
+    (local.set $rest (i64.div_u (local.get $rest) (i64.const 10)))
+    (br_if $next (i64.ne (local.get $rest) (i64.const 0))))
+  ;; From the last digit to the first.
+  (local.set $address (i32.add (local.get $address) (local.get $count)))
+  (loop $next
+    (local.set $address (i32.sub (local.get $address) (i32.const 1)))
+    ;; 48 is the character 0.
+    (i64.store8
+      (local.get $address)
+      (i64.add
+        (i64.rem_u (local.get $number) (i64.const 10))
+        (i64.const 48)))
+    (local.set $number (i64.div_u (local.get $number) (i64.const 10)))
+    (br_if $next (i64.ne (local.get $number) (i64.const 0))))
+  (local.get $count))
+
+;; Writes the digits of a Float to address 2048, which must be 0 or above and not infinite.
+;; Returns how many there are, and where the point is, counted from the start of the digits: 12.5
+;; is 125 and 2, and 0.05 is 5 and -1. There can be zeros at the end, but only before the point.
+(func $rt.float_digits (param $number f64) (result i32 i32)
+  (local $count i32)
+  ;; Whole numbers below 1 << 53. The next smaller and larger numbers are at most 1 away, so
+  ;; no digit before the point can be left out.
+  (if (f64.lt (local.get $number) (f64.const 9007199254740992))
+    (then
+      (if (f64.eq (local.get $number) (f64.trunc (local.get $number)))
+        (then
+          (local.set $count
+            (call $rt.write_digits
+              (i32.const 2048)
+              (i64.trunc_f64_u (local.get $number))))
+          (return (local.get $count) (local.get $count))))))
+  (call $rt.shortest_digits (i64.reinterpret_f64 (local.get $number))))
+
+;; Does the work of $rt.float_digits for all other numbers, from the bits of the number.
+;;
+;; This is the algorithm of Steele and White (1990), as improved by Burger and Dybvig (1996). It
+;; is exact, because it only uses whole numbers, which can have more than 1000 bits:
+;;
+;;   $r / $s   the number, and later what is left of it after the digits so far
+;;   $m / $s   half of the distance to the next smaller number. Everything that is closer than
+;;             this is read back as the same number.
+;;
+;; The next larger number has the same distance, except when the number is a power of 2. Then it is
+;; twice as far away. $high is $r plus half of that distance.
+;;
+;; First, $s is multiplied by a power of 10 so that $r / $s is below 1. Then each step multiplies
+;; $r and $m by 10, and the whole part of $r / $s is the next digit. It ends when the digits so far,
+;; or those with the last one increased by 1, are close enough to the number.
+;;
+;; All four numbers have $words words of 32 bits, with the lowest one first.
+(func $rt.shortest_digits (param $bits i64) (result i32 i32)
+  ;; The number is $fraction * 2^$exponent.
+  (local $fraction i64)
+  (local $exponent i32)
+  ;; 1 for a power of 2, where the next larger number is twice as far away.
+  (local $is_uneven i32)
+  ;; 1 if a text that is exactly in the middle between two numbers is read back as this one. That
+  ;; is the one with an even fraction.
+  (local $is_even i32)
+  (local $words i32)
+  (local $point i32)
+  (local $count i32)
+  (local $digit i32)
+  ;; Whether the digits are close enough, and whether they are with the last one increased.
+  (local $low_ends i32)
+  (local $high_ends i32)
+  (local $order i32)
+
+  (local.set $fraction (i64.and (local.get $bits) (i64.const 0xfffffffffffff)))
+  (local.set $exponent
+    (i32.wrap_i64 (i64.shr_u (local.get $bits) (i64.const 52))))
+  (if (local.get $exponent)
+    (then
+      ;; For the smallest exponent, the next smaller number has the same distance.
+      (local.set $is_uneven
+        (i32.and
+          (i64.eqz (local.get $fraction))
+          (i32.gt_u (local.get $exponent) (i32.const 1))))
+      ;; The highest bit isn't stored.
+      (local.set $fraction (i64.or (local.get $fraction) (i64.const 0x10000000000000))))
+    (else
+      ;; The numbers below 2^-1022 don't have that bit, and the same exponent as those above.
+      (local.set $exponent (i32.const 1))))
+  (local.set $exponent (i32.sub (local.get $exponent) (i32.const 1075)))
+  (local.set $is_even (i64.eqz (i64.and (local.get $fraction) (i64.const 1))))
+
+  ;; The largest numbers need 64 bits more than the exponent.
+  (local.set $words
+    (i32.add
+      (i32.shr_u
+        (i32.add
+          (select
+            (local.get $exponent)
+            (i32.sub (i32.const 0) (local.get $exponent))
+            (i32.gt_s (local.get $exponent) (i32.const 0)))
+          (i32.const 64))
+        (i32.const 5))
+      (i32.const 1)))
+
+  ;; Everything is multiplied by 2, or by 4 for a power of 2, so that $m is a whole number.
+  (if (i32.ge_s (local.get $exponent) (i32.const 0))
+    (then
+      (call $rt.big_set
+        (i32.const 2072)
+        (local.get $fraction)
+        (i32.add (local.get $exponent) (i32.add (local.get $is_uneven) (i32.const 1)))
+        (local.get $words))
+      (call $rt.big_set
+        (i32.const 2216)
+        (i64.const 1)
+        (i32.add (local.get $is_uneven) (i32.const 1))
+        (local.get $words))
+      (call $rt.big_set
+        (i32.const 2360)
+        (i64.const 1)
+        (local.get $exponent)
+        (local.get $words)))
+    (else
+      (call $rt.big_set
+        (i32.const 2072)
+        (local.get $fraction)
+        (i32.add (local.get $is_uneven) (i32.const 1))
+        (local.get $words))
+      (call $rt.big_set
+        (i32.const 2216)
+        (i64.const 1)
+        (i32.sub
+          (i32.add (local.get $is_uneven) (i32.const 1))
+          (local.get $exponent))
+        (local.get $words))
+      (call $rt.big_set
+        (i32.const 2360)
+        (i64.const 1)
+        (i32.const 0)
+        (local.get $words))))
+
+  ;; Where the point is, from the highest bit of the number and the logarithm of 2 to the base 10.
+  ;; This is right or 1 too small. The small number makes sure that it is never too large.
+  (local.set $point
+    (i32.trunc_f64_s
+      (f64.ceil
+        (f64.sub
+          (f64.mul
+            (f64.convert_i32_s
+              (i32.add
+                (local.get $exponent)
+                (i32.sub
+                  (i32.const 63)
+                  (i32.wrap_i64 (i64.clz (local.get $fraction))))))
+            (f64.const 0.30102999566398120))
+          (f64.const 1e-10)))))
+  (if (i32.ge_s (local.get $point) (i32.const 0))
+    (then
+      (call $rt.big_multiply_power
+        (i32.const 2216) (local.get $point) (local.get $words)))
+    (else
+      (call $rt.big_multiply_power
+        (i32.const 2072) (i32.sub (i32.const 0) (local.get $point)) (local.get $words))
+      (call $rt.big_multiply_power
+        (i32.const 2360) (i32.sub (i32.const 0) (local.get $point)) (local.get $words))))
+  (if (call $rt.high_ends (local.get $is_uneven) (local.get $is_even) (local.get $words))
+    (then
+      ;; It was 1 too small. $r and $m would be divided by 10 now, and multiplied by it below.
+      (local.set $point (i32.add (local.get $point) (i32.const 1))))
+    (else
+      (call $rt.big_multiply (i32.const 2072) (i32.const 10) (local.get $words))
+      (call $rt.big_multiply (i32.const 2360) (i32.const 10) (local.get $words))))
+
+  (loop $next
+    ;; The digit is $r / $s, and $r becomes the remainder.
+    (local.set $digit (i32.const 0))
+    (loop $subtract
+      (if (i32.ge_s
+            (call $rt.big_compare (i32.const 2072) (i32.const 2216) (local.get $words))
+            (i32.const 0))
+        (then
+          (call $rt.big_subtract (i32.const 2072) (i32.const 2216) (local.get $words))
+          (local.set $digit (i32.add (local.get $digit) (i32.const 1)))
+          (br $subtract))))
+    (local.set $low_ends
+      (i32.lt_s
+        (call $rt.big_compare (i32.const 2072) (i32.const 2360) (local.get $words))
+        (local.get $is_even)))
+    (local.set $high_ends
+      (call $rt.high_ends (local.get $is_uneven) (local.get $is_even) (local.get $words)))
+
+    (if (i32.and (local.get $low_ends) (local.get $high_ends))
+      (then
+        ;; Both are close enough. Take the closer one, which depends on whether the rest is more
+        ;; than a half. $high is 2 * $r here. Exactly at the half, take the even digit, as JavaScript
+        ;; does.
+        (call $rt.big_add
+          (i32.const 2504) (i32.const 2072) (i32.const 2072) (local.get $words))
+        (local.set $high_ends
+          (i32.gt_s
+            (i32.add
+              (call $rt.big_compare (i32.const 2504) (i32.const 2216) (local.get $words))
+              (i32.and (local.get $digit) (i32.const 1)))
+            (i32.const 0)))))
+    ;; An increased digit is never 10, because then it would have ended one digit earlier.
+    ;; 48 is the character 0.
+    (i32.store8
+      (i32.add (i32.const 2048) (local.get $count))
+      (i32.add
+        (i32.add (local.get $digit) (local.get $high_ends))
+        (i32.const 48)))
+    (local.set $count (i32.add (local.get $count) (i32.const 1)))
+    (if (i32.eqz (i32.or (local.get $low_ends) (local.get $high_ends)))
+      (then
+        (call $rt.big_multiply (i32.const 2072) (i32.const 10) (local.get $words))
+        (call $rt.big_multiply (i32.const 2360) (i32.const 10) (local.get $words))
+        (br $next))))
+  (local.get $count)
+  (local.get $point))
+
+;; Whether $r plus half of the distance to the next larger number reaches $s, so that the last
+;; digit can be increased by 1. Writes $high.
+(func $rt.high_ends
+  (param $is_uneven i32) (param $is_even i32) (param $words i32) (result i32)
+  (call $rt.big_add (i32.const 2504) (i32.const 2072) (i32.const 2360) (local.get $words))
+  (if (local.get $is_uneven)
+    (then
+      (call $rt.big_add
+        (i32.const 2504) (i32.const 2504) (i32.const 2360) (local.get $words))))
+  ;; Greater, or also equal if the fraction is even.
+  (i32.gt_s
+    (call $rt.big_compare (i32.const 2504) (i32.const 2216) (local.get $words))
+    (i32.sub (i32.const 0) (local.get $is_even))))
+
+;; Sets a big number to $value << $shift. The value must be below 1 << 57.
+(func $rt.big_set (param $address i32) (param $value i64) (param $shift i32) (param $words i32)
+  (memory.fill
+    (local.get $address)
+    (i32.const 0)
+    (i32.shl (local.get $words) (i32.const 2)))
+  ;; Whole bytes are part of the address.
+  (i64.store
+    (i32.add (local.get $address) (i32.shr_u (local.get $shift) (i32.const 3)))
+    (i64.shl
+      (local.get $value)
+      (i64.extend_i32_u (i32.and (local.get $shift) (i32.const 7))))))
+
+;; Multiplies a big number by 10^$power.
+(func $rt.big_multiply_power (param $address i32) (param $power i32) (param $words i32)
+  (loop $next
+    ;; 10^9 is the largest power that fits in a word.
+    (if (i32.ge_u (local.get $power) (i32.const 9))
+      (then
+        (call $rt.big_multiply
+          (local.get $address) (i32.const 1000000000) (local.get $words))
+        (local.set $power (i32.sub (local.get $power) (i32.const 9)))
+        (br $next)))
+    (if (local.get $power)
+      (then
+        (call $rt.big_multiply (local.get $address) (i32.const 10) (local.get $words))
+        (local.set $power (i32.sub (local.get $power) (i32.const 1)))
+        (br $next)))))
+
+;; Multiplies a big number by a small one. The result must fit.
+(func $rt.big_multiply (param $address i32) (param $factor i32) (param $words i32)
+  (local $end i32)
+  ;; The product of two words, plus what is left from the word before.
+  (local $product i64)
+  (local.set $end
+    (i32.add (local.get $address) (i32.shl (local.get $words) (i32.const 2))))
+  (loop $next
+    (local.set $product
+      (i64.add
+        (i64.mul
+          (i64.load32_u (local.get $address))
+          (i64.extend_i32_u (local.get $factor)))
+        (i64.shr_u (local.get $product) (i64.const 32))))
+    (i64.store32 (local.get $address) (local.get $product))
+    (local.set $address (i32.add (local.get $address) (i32.const 4)))
+    (br_if $next (i32.lt_u (local.get $address) (local.get $end)))))
+
+;; Writes the sum of $left and $right to $target, which can be one of them. It must fit.
+(func $rt.big_add (param $target i32) (param $left i32) (param $right i32) (param $words i32)
+  (local $offset i32)
+  (local $sum i64)
+  (loop $next
+    (local.set $sum
+      (i64.add
+        (i64.add
+          (i64.load32_u (i32.add (local.get $left) (local.get $offset)))
+          (i64.load32_u (i32.add (local.get $right) (local.get $offset))))
+        (i64.shr_u (local.get $sum) (i64.const 32))))
+    (i64.store32 (i32.add (local.get $target) (local.get $offset)) (local.get $sum))
+    (local.set $offset (i32.add (local.get $offset) (i32.const 4)))
+    (br_if $next
+      (i32.lt_u (local.get $offset) (i32.shl (local.get $words) (i32.const 2))))))
+
+;; Subtracts $other from the number at $target, which must not be smaller.
+(func $rt.big_subtract (param $target i32) (param $other i32) (param $words i32)
+  (local $end i32)
+  ;; If it is negative, the highest bits are all 1, and 1 is subtracted from the next word.
+  (local $difference i64)
+  (local.set $end
+    (i32.add (local.get $target) (i32.shl (local.get $words) (i32.const 2))))
+  (loop $next
+    (local.set $difference
+      (i64.add
+        (i64.sub
+          (i64.load32_u (local.get $target))
+          (i64.load32_u (local.get $other)))
+        (i64.shr_s (local.get $difference) (i64.const 32))))
+    (i64.store32 (local.get $target) (local.get $difference))
+    (local.set $target (i32.add (local.get $target) (i32.const 4)))
+    (local.set $other (i32.add (local.get $other) (i32.const 4)))
+    (br_if $next (i32.lt_u (local.get $target) (local.get $end)))))
+
+;; Returns -1 if $left is smaller than $right, 0 if they are equal, and 1 if it is larger.
+(func $rt.big_compare (param $left i32) (param $right i32) (param $words i32) (result i32)
+  (local $offset i32)
+  (local $left_word i32)
+  (local $right_word i32)
+  ;; From the highest word to the lowest.
+  (local.set $offset (i32.shl (local.get $words) (i32.const 2)))
+  (loop $next
+    (local.set $offset (i32.sub (local.get $offset) (i32.const 4)))
+    (local.set $left_word (i32.load (i32.add (local.get $left) (local.get $offset))))
+    (local.set $right_word (i32.load (i32.add (local.get $right) (local.get $offset))))
+    (if (i32.ne (local.get $left_word) (local.get $right_word))
+      (then
+        (return
+          (select
+            (i32.const -1)
+            (i32.const 1)
+            (i32.lt_u (local.get $left_word) (local.get $right_word))))))
+    (br_if $next (local.get $offset)))
+  (i32.const 0))
 
 ;; ---------------------------------------------------------------------------------------
 ;; Library

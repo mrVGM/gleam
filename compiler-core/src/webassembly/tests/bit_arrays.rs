@@ -98,7 +98,7 @@ fn size_that_is_not_possible() {
     let run = run_gleam(
         "pub fn main() { <<{ echo 1.5 }:float-size({ echo 24 + 0 }), { echo 3 }>> }",
     );
-    assert_eq!(run.output, "1.50000\n24\n");
+    assert_eq!(run.output, "1.5\n24\n");
     assert_eq!(run.trap, Some(Trap::UnreachableCodeReached));
 }
 

@@ -77,7 +77,7 @@ fn calculate_total_cost(
 }
 "#;
     assert_wasm!(src);
-    assert_run!(src, "40.00000\n40.00000\n");
+    assert_run!(src, "40.0\n40.0\n");
 }
 
 #[test]

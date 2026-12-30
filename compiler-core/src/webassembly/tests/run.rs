@@ -1968,7 +1968,7 @@ fn finds_a_space_that_is_too_small() {
     );
 }
 
-/// `echo` only prints 5 digits after the point, so the results are compared.
+/// The results are compared, so that this doesn't depend on how `echo` prints them.
 #[test]
 fn float_literals_and_arithmetic() {
     assert_run!(
