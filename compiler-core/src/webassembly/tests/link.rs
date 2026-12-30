@@ -4,7 +4,7 @@
 use crate::webassembly::{
     expr::module_to_fragment,
     link::link,
-    tests::{Run, compile_modules, find_file, host::Program, run_wat},
+    tests::{Run, compile_modules, host::Program, run_wat},
 };
 
 /// Links the module `app`, or `None` if there isn't one.
@@ -16,7 +16,7 @@ fn link_app(sources: &[(&str, &str)]) -> Option<String> {
     link(&"app".into(), &interfaces, |interface| {
         let module = modules.iter().find(|module| module.name == interface.name);
         Ok(module_to_fragment(module.expect("only compiled modules are read")))
-    }, |file| Ok(find_file(sources, file)))
+    })
     .expect("reading a fragment can't fail here")
 }
 
@@ -109,13 +109,4 @@ fn no_main_function_that_can_run() {
         assert_eq!(linked_modules(&output), ["app"]);
         assert_eq!(exports(&output), ["memory"], "{source}");
     }
-}
-
-#[test]
-fn external_file() {
-    let output = link_app(&[
-        ("app.wat", "(func $answer (result i64) (i64.const 42))"),
-        ("app", "@external(webassembly, \"app.wat\", \"answer\")\nfn answer() -> Int\n\npub fn main() { echo answer() }"),
-    ]).expect("there is a main module");
-    assert_eq!(run_wat(&output), Run { output: "42\n".into(), trap: None });
 }

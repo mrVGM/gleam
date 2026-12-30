@@ -38,9 +38,9 @@ Also decided:
   wasmtime's `Linker`. It writes to stderr, as `echo` does on the other targets.
   No WASI needed. The host reads the text from the memory of the program, which
   `runtime.wat` exports as `memory`.
-- **External functions** use `@external(webassembly, "<module>", "<function>")`. A module
-  that ends with `.wat` is a file that is linked into the program, and anything else is an
-  import from the host. See "External functions" below.
+- **External functions** use `@external(webassembly, "<module>", "<function>")`. Each
+  one is an import, which the host must already provide. Linking other `.wat` files with
+  functions was implemented and then removed on purpose. See "External functions" below.
 - **Int** is a wrapping `i64`. `x / 0` and `x % 0` give 0, as in Gleam elsewhere.
 - **Where wasmtime goes:** `compiler-core` is also built for the browser, so there it
   can only be a dev-dependency, for tests. `compiler-cli` gets it as a normal
@@ -392,14 +392,11 @@ may contain an absolute address or table index:
 ### External functions
 
 ```gleam
-@external(webassembly, "./my_ffi.wat", "add")  // relative to this .gleam file
-pub fn add(a: Int, b: Int) -> Int
-
-@external(webassembly, "gleam", "print")       // the import of `gleam run`
+@external(webassembly, "gleam", "print")  // the import of `gleam run`
 pub fn print(text: String) -> Nil
 ```
 
-The other code gets plain wasm types. It sees nothing of the program stack.
+The host gets plain wasm types. It sees nothing of the program stack.
 
 | Gleam | Parameters | Result |
 |---|---|---|
@@ -411,23 +408,16 @@ The other code gets plain wasm types. It sees nothing of the program stack.
 The type checker rejects all other types for now, and external types.
 
 - **Strings:** arguments are borrowed, so they are only valid during the call. A result must be
-  a new object from `$rt.create_string(length)`, with valid UTF-8 from offset 8 on. The caller
-  takes over the only reference to it. A host uses the export `create_string` for this.
+  a new object from the export `create_string(length)`, with valid UTF-8 from offset 8 on. The
+  caller takes over the only reference to it.
 - **Lowering:** an external becomes a normal `$fn_<module>.<name>`. It reads its arguments from
   their slots, pushes the result and releases the arguments. So calls, tail calls and function
   values need nothing special. The external is used even if there is a Gleam body too.
 - **Imports** are named `$import_<module>.<name>`, after the Gleam function. A program needs the
   imports of all modules it contains, also of functions that it never calls. `gleam run` has only
   `gleam.print`, and wasmtime names the one that is missing.
-- **`.wat` files** are lists of module fields without a `(module ...)`, like `runtime.wat`. They
-  can use `$rt.` names. They can't have imports, must refer to things by name and not by number,
-  and must not use fixed memory addresses, because the memory belongs to the allocator.
-- **Linking:** each file is in the program once, so modules that use the same one share its
-  globals. `ffi.rs` puts `ffi_<package>/<file>.` in front of every name in it, except those of the
-  runtime. It also finds what would break the rest of the program, such as a missing
-  parenthesis. Other mistakes in the file are reported by wasmtime when the program starts.
 - **Cached modules** have no syntax tree, so each module also gets a `<module>.externals.json`
-  for the linker. The build copies `.wat` files like the native files of the other targets.
+  for the linker.
 - Functions and constants that can't run on this target are left out, because they need a function
   with only Erlang or JavaScript externals. The type checker makes sure that nothing uses them.
 
@@ -439,7 +429,7 @@ In `compiler-core/src/webassembly/`:
 - `wasm_value.rs`: renumbered type ids
 - `lower.rs`, `wat_op.rs`, `runtime.wat`: new
 - `link.rs`: runtime, inits, start function
-- `external.rs`, `ffi.rs`: external functions, and the `.wat` files with them
+- `external.rs`: external functions
 - `tests/`: `assert_wasm!` keeps its `WasmOp` snapshots, through a new
   `module_to_op_string`. A new `assert_run!` runs a program and checks what it prints.
 

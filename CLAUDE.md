@@ -21,10 +21,11 @@ Focus on step 2 for now.
 
 ## External functions
 
-`@external(webassembly, "<module>", "<function>")` calls a function from a `.wat`
-file or from the host. Only Int, Float, Bool, Nil and String can be passed so
-far, and other types need a decision of the user first. See "External functions"
-in `wat_implementations.md`. Skip the tour lessons "Externals" and "Multi target
+`@external(webassembly, "<module>", "<function>")` calls a function that
+the host, such as wasmtime, already provides. Functions can't come from other
+`.wat` files. Only Int, Float, Bool, Nil and String can be passed so far, and
+other types need a decision of the user first. See "External functions" in
+`wat_implementations.md`. Skip the tour lessons "Externals" and "Multi target
 externals", because they use Erlang and JavaScript code.
 
 ## Development loop

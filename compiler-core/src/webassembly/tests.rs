@@ -17,8 +17,7 @@ use crate::{
     warning::{TypeWarningEmitter, WarningEmitter},
     webassembly::{
         expr::{module_to_fragment, module_to_op_string},
-        external::ExternalFile,
-        link::{Fragment, link_program, read_external_files, read_fragments},
+        link::{Fragment, link_program, read_fragments},
     },
 };
 use heap::{HEAP_EXPORTS, Heap};
@@ -42,7 +41,6 @@ mod function_calls;
 mod function_programs;
 mod function_values;
 mod externals;
-mod ffi;
 mod functions;
 mod guards;
 mod heap;
@@ -128,8 +126,7 @@ macro_rules! assert_run {
 }
 pub(crate) use assert_run;
 
-/// Compiles the modules in order, so each can import the ones before it. This skips the `.wat` files
-/// that `run_modules` allows.
+/// Compiles the modules in order, so each can import the ones before it.
 pub fn compile_modules(sources: &[(&str, &str)]) -> Vec<TypedModule> {
     let ids = UniqueIdGenerator::new();
     let mut importable = imbl::HashMap::new();
@@ -137,7 +134,7 @@ pub fn compile_modules(sources: &[(&str, &str)]) -> Vec<TypedModule> {
     let mut config = PackageConfig::default();
     config.name = "thepackage".into();
 
-    sources.iter().filter(|(name, _)| !name.ends_with(".wat")).map(|(name, src)| {
+    sources.iter().map(|(name, src)| {
         let mut ast =
             crate::parse::parse_module(Utf8PathBuf::from("test/path"), src, &WarningEmitter::null())
                 .expect("syntax error")
@@ -198,8 +195,7 @@ pub fn run_gleam(src: &str) -> Run {
 }
 
 /// Runs `main` of the last module, with the checks of `run_program`. Each module can import the
-/// ones before it, and only those that the last one needs are linked. A source with a name that
-/// ends with `.wat` is a file with external functions.
+/// ones before it, and only those that the last one needs are linked.
 pub fn run_modules(sources: &[(&str, &str)]) -> Run {
     let modules = compile_modules(sources);
     let main = &modules.last().expect("there is a main module").type_info;
@@ -212,16 +208,7 @@ pub fn run_modules(sources: &[(&str, &str)]) -> Run {
         Ok(module_to_fragment(module.expect("only compiled modules are read")))
     })
     .expect("reading a fragment can't fail here");
-    let files = read_external_files(&fragments, |file| Ok(find_file(sources, file)))
-        .expect("the files are valid");
-    run_linked(&main.name, &fragments, &files)
-}
-
-/// The content of a file with external functions among the sources.
-pub fn find_file(sources: &[(&str, &str)], file: &ExternalFile) -> Option<String> {
-    assert_eq!(file.package, "thepackage");
-    let (_, content) = sources.iter().find(|(name, _)| *name == file.path)?;
-    Some((*content).into())
+    run_program(&main.name, &fragments)
 }
 
 /// Runs `main` of the module `my/mod`, from its WAT, with the checks of `run_program`.
@@ -242,12 +229,7 @@ pub fn fragment(module: &str, code: &str) -> Fragment {
 /// the fixed objects of the modules as they were. Only a program that traps can leave some
 /// values, because panics release nothing.
 pub fn run_program(main: &str, fragments: &[Fragment]) -> Run {
-    run_linked(main, fragments, &[])
-}
-
-/// Like `run_program`, with the code of the files with external functions.
-fn run_linked(main: &str, fragments: &[Fragment], files: &[String]) -> Run {
-    let code = link_program(Some(main), fragments, files);
+    let code = link_program(Some(main), fragments);
     // Programs don't export the last three, because only the tests use them from outside.
     let program = Program::new(&format!(
         r#"{code}{HEAP_EXPORTS}{OBJECT_EXPORTS}

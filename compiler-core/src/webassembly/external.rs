@@ -71,111 +71,37 @@ impl ExternalType {
     }
 }
 
-/// Where the implementation of an external function is.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ExternalSource {
-    /// The host provides it, as an import from this module.
-    Host { module: String },
-    /// It is in a file that is linked into the program.
-    File(ExternalFile),
-}
-
-impl ExternalSource {
-    /// `module` is the first string of the attribute, which is in this package and Gleam module.
-    pub fn new(package: &str, gleam_module: &str, module: &str) -> Self {
-        if module.ends_with(".wat") {
-            Self::File(ExternalFile {
-                package: package.into(),
-                path: resolve_path(gleam_module, module),
-            })
-        } else {
-            Self::Host { module: module.into() }
-        }
-    }
-}
-
-impl Display for ExternalSource {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Host { module } => write!(f, "{module}"),
-            Self::File(ExternalFile { package, path }) => write!(f, "{package}/{path}"),
-        }
-    }
-}
-
-/// A `.wat` file with external functions.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct ExternalFile {
-    pub package: String,
-    /// Where it is in the source and in the output of the package. It starts with `..` if it is
-    /// outside of it, which is an error.
-    pub path: String,
-}
-
-impl ExternalFile {
-    pub fn is_outside_of_package(&self) -> bool {
-        self.path.starts_with("..")
-    }
-
-    /// What the linker puts in front of all names in the file. The characters that a path can have
-    /// are the same as those of a WAT name.
-    pub fn name_prefix(&self) -> String {
-        format!("ffi_{}/{}.", self.package, self.path)
-    }
-}
-
-/// The path in an attribute is relative to the file of its Gleam module.
-fn resolve_path(gleam_module: &str, path: &str) -> String {
-    let mut segments: Vec<_> = gleam_module.split('/').collect();
-    let _ = segments.pop();
-    for segment in path.split('/') {
-        match segment {
-            "" | "." => {}
-            ".." if segments.last().is_some_and(|last| *last != "..") => {
-                let _ = segments.pop();
-            }
-            _ => segments.push(segment),
-        }
-    }
-    segments.join("/")
-}
-
 /// The external implementation of a Gleam function.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct External {
     /// The Gleam function.
     pub gleam_function: WasmName,
-    pub source: ExternalSource,
-    /// Its name there.
+    /// The first string of the attribute.
+    pub module: String,
+    /// The second string of the attribute.
     pub function: String,
     pub arguments: Vec<ExternalType>,
     pub result: ExternalType,
 }
 
 impl External {
-    /// The import that the host has to provide. `None` if the function is in a file. Every Gleam function has one of its own, because
+    /// The import that the host has to provide. Every Gleam function has one of its own, because
     /// they can give the same import different types.
     ///
     /// The names need no escaping, because the type checker allows only a few characters.
-    pub fn import(&self) -> Option<String> {
-        let Self { gleam_function: _, source, function, arguments, result } = self;
-        let ExternalSource::Host { module } = source else {
-            return None;
-        };
+    pub fn import(&self) -> String {
+        let Self { gleam_function: _, module, function, arguments, result } = self;
         let identifier = self.identifier();
         let parameters: String = arguments.iter().map(|argument| argument.parameters()).collect();
         let result = result.result();
-        Some(format!(
+        format!(
             r#"(import "{module}" "{function}" (func {identifier} (param{parameters}) (result{result})))"#
-        ))
+        )
     }
 
     /// The WAT name of the function to call.
     fn identifier(&self) -> String {
-        match &self.source {
-            ExternalSource::Host { .. } => format!("$import_{}", self.gleam_function),
-            ExternalSource::File(file) => format!("${}{}", file.name_prefix(), self.function),
-        }
+        format!("$import_{}", self.gleam_function)
     }
 }
 

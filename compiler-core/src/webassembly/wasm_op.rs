@@ -7,7 +7,7 @@ use ecow::EcoString;
 use pretty_arena::{Document, DocumentArena, Documentable, docvec};
 use serde::{Deserialize, Serialize};
 
-use crate::webassembly::{external::ExternalSource, wasm_value::WasmValueType};
+use crate::webassembly::wasm_value::WasmValueType;
 
 #[derive(Debug)]
 pub struct WasmFunctionArg {
@@ -305,8 +305,8 @@ pub enum WasmOp {
         name: WasmName,
         arguments: Vec<WasmFunctionArg>,
         return_type: WasmValueType,
-        source: ExternalSource,
-        /// Its name there.
+        /// The two strings of the attribute.
+        module: String,
         function: String,
     },
 
@@ -534,7 +534,7 @@ impl<'string, 'doc> Documentable<'string, 'doc> for WasmOp {
                             stack.push(Item::ToAssemble(wasm_op));
                             stack.extend(arguments.iter().map(Item::ToProcess));
                         }
-                        WasmOp::ExternalFunction { name, arguments, return_type, source, function } => {
+                        WasmOp::ExternalFunction { name, arguments, return_type, module, function } => {
                             let signature: Vec<_> = signature_to_docs(arena, arguments, *return_type)
                                 .into_iter()
                                 .flat_map(|doc| [arena.break_("", " "), doc])
@@ -545,7 +545,7 @@ impl<'string, 'doc> Documentable<'string, 'doc> for WasmOp {
                                 docvec![
                                     arena,
                                     arena.break_("", " "),
-                                    text(arena, format!["(@external \"{source}\" \"{function}\")"]),
+                                    text(arena, format!["(@external \"{module}\" \"{function}\")"]),
                                     arena.concat(signature),
                                 ].nest(arena, 1),
                                 arena.break_("", ""),

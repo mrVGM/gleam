@@ -125,10 +125,10 @@ where
             .to_path_buf();
 
         // No need to run duplicate native file checks for .gleam files, but we
-        // still need to check for conflicting `.gleam` and `.mjs` or `.wat`
-        // files, so we add a special case for `.gleam`.
+        // still need to check for conflicting `.gleam` and `.mjs` files, so we
+        // add a special case for `.gleam`.
         if extension == "gleam" {
-            self.check_for_conflicting_output_files(&relative_path)?;
+            self.check_for_conflicting_javascript_modules(&relative_path)?;
             self.check_for_conflicting_erlang_modules(&relative_path)?;
 
             return Ok(());
@@ -155,8 +155,8 @@ where
         // Check for JavaScript modules conflicting between each other within
         // the same relative path. We need to do this as '.gleam' files can
         // also cause a conflict, despite not being native files, as they are
-        // compiled to `.mjs`. The same goes for `.wat`.
-        self.check_for_conflicting_output_files(&relative_path)?;
+        // compiled to `.mjs`.
+        self.check_for_conflicting_javascript_modules(&relative_path)?;
 
         // Check for Erlang modules conflicting between each other anywhere in
         // the tree.
@@ -201,36 +201,22 @@ where
         Ok(())
     }
 
-    /// Gleam files are compiled to `.mjs` or `.wat` files, which must not
-    /// conflict with an FFI file with the same name, so we check for this case
-    /// here.
-    fn check_for_conflicting_output_files(
+    /// Gleam files are compiled to `.mjs` files, which must not conflict with
+    /// an FFI `.mjs` file with the same name, so we check for this case here.
+    fn check_for_conflicting_javascript_modules(
         &mut self,
         relative_path: &Utf8PathBuf,
     ) -> Result<(), Error> {
-        match relative_path.extension() {
-            Some("gleam") => {
-                self.check_for_conflicting_output_file(relative_path, "mjs")?;
-                self.check_for_conflicting_output_file(relative_path, "wat")
-            }
-            Some(extension @ ("mjs" | "wat")) => {
-                self.check_for_conflicting_output_file(relative_path, extension)
-            }
-            _ => Ok(()),
-        }
-    }
+        let mjs_path = match relative_path.extension() {
+            Some("gleam") => eco_format!("{}", relative_path.with_extension("mjs")),
+            Some("mjs") => eco_format!("{}", relative_path),
+            _ => return Ok(()),
+        };
 
-    fn check_for_conflicting_output_file(
-        &mut self,
-        relative_path: &Utf8PathBuf,
-        output_extension: &str,
-    ) -> Result<(), Error> {
-        let output_path = eco_format!("{}", relative_path.with_extension(output_extension));
-
-        // Insert the full relative path in `seen_modules` as there is
-        // no conflict if two such files have the same name but are in
+        // Insert the full relative `.mjs` path in `seen_modules` as there is
+        // no conflict if two `.mjs` files have the same name but are in
         // different subpaths, unlike Erlang files.
-        let existing = self.seen_modules.insert(output_path, relative_path.clone());
+        let existing = self.seen_modules.insert(mjs_path, relative_path.clone());
 
         // If there was no already existing one then there's no problem.
         let Some(existing) = existing else {
@@ -251,7 +237,7 @@ where
             });
         }
 
-        // The only way for two native files to clash is by having
+        // The only way for two `.mjs` files to clash is by having
         // the exact same path.
         assert_eq!(&existing, relative_path);
         Err(Error::DuplicateSourceFile {

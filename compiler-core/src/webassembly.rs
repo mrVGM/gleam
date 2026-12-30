@@ -6,7 +6,6 @@ pub mod wasm_op;
 pub mod wat_op;
 pub mod expr;
 pub mod external;
-pub mod ffi;
 pub mod lower;
 pub mod link;
 

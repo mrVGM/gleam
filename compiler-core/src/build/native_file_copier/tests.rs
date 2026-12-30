@@ -4,7 +4,7 @@
 use super::NativeFileCopier;
 use crate::{
     build::package_compiler::CheckModuleConflicts,
-    io::{FileSystemReader, FileSystemWriter, memory::InMemoryFileSystem},
+    io::{FileSystemWriter, memory::InMemoryFileSystem},
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -1313,52 +1313,6 @@ fn conflicting_gleam_and_javascript_modules_result_in_an_error() {
         HashSet::new(),
     );
     assert!(copier.run().is_err());
-}
-
-#[test]
-fn conflicting_gleam_module_and_webassembly_file_result_in_an_error() {
-    for names in [
-        ["wibble.gleam", "wibble.wat"],
-        ["wibble.wat", "wibble.gleam"],
-    ] {
-        let fs = InMemoryFileSystem::new();
-        for name in names {
-            fs.write(&Utf8Path::new("/src").join(name), "1").unwrap();
-        }
-
-        let copier = NativeFileCopier::new(
-            fs.clone(),
-            root(),
-            root_out(),
-            CheckModuleConflicts::Check,
-            HashSet::new(),
-        );
-        assert!(copier.run().is_err());
-    }
-}
-
-#[test]
-fn webassembly_files_are_copied() {
-    let fs = InMemoryFileSystem::new();
-    fs.write(&Utf8Path::new("/src/a/wibble.gleam"), "1")
-        .unwrap();
-    fs.write(&Utf8Path::new("/src/a/wibble_ffi.wat"), "1")
-        .unwrap();
-    fs.write(&Utf8Path::new("/src/wibble.wat"), "2").unwrap();
-
-    let copier = NativeFileCopier::new(
-        fs.clone(),
-        root(),
-        root_out(),
-        CheckModuleConflicts::Check,
-        HashSet::new(),
-    );
-    assert!(copier.run().unwrap().to_compile.is_empty());
-    assert_eq!(
-        fs.read(&root_out().join("a/wibble_ffi.wat")).as_deref(),
-        Ok("1")
-    );
-    assert_eq!(fs.read(&root_out().join("wibble.wat")).as_deref(), Ok("2"));
 }
 
 #[test]
