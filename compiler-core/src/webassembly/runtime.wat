@@ -2378,7 +2378,7 @@
 ;;   No other character has the byte 0xc2.
 ;; - All other bytes belong to characters from 0xc0 on, which are never escaped.
 ;;
-;; The host reads each part as UTF-8, so no part may end inside a character. That can't
+;; A host may read each part as UTF-8, so no part should end inside a character. That can't
 ;; happen, because a part only ends at an escaped character or at the end of the text.
 (func $rt.print_string (param $string i32)
   ;; Where the part starts that isn't printed yet.

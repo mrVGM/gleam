@@ -30,14 +30,15 @@ retained and released.
 | Freeing | Reference counting from the start. Each slot with a pointer counts as one reference |
 | Runtime helpers | Handwritten WAT, embedded in the compiler |
 | Stages | `WasmOp`, then a second tree of real instructions, then text |
-| Compiling and running | The `wasmtime` crate, which also provides printing |
+| Compiling and running | The `wasmtime` crate, with the `wasmtime-wasi` crate for printing |
 
 Also decided:
 
-- **Printing** is one import, `gleam.print(pointer, length)`, defined through
-  wasmtime's `Linker`. It writes to stderr, as `echo` does on the other targets.
-  No WASI needed. The host reads the text from the memory of the program, which
-  `runtime.wat` exports as `memory`.
+- **Printing** is one import, `fd_write` of WASI preview 1 (`wasi_snapshot_preview1`), so
+  every runtime with this version of WASI can run a program. `$rt.print` calls it to write to
+  stderr, as `echo` does on the other targets. WASI reads the text from the memory of the
+  program, which `runtime.wat` exports as `memory`. Printing never fails: text that can't be
+  written is left out. Preview 2 would need a component around the program.
 - **External functions** use `@external(webassembly, "<module>", "<function>")`. Each
   one is an import, which the host must already provide. Linking other `.wat` files with
   functions was implemented and then removed on purpose. See "External functions" below.
@@ -62,7 +63,7 @@ Decided for now, and may change later:
   exponent from 1e21 up and below 0.000001, such as `1.0e21` and `1.0e-7`.
 - **Panics** print one line and then trap, such as `panic: Still working on it`. It starts with
   `panic: ` for `todo`, `assert` and `let assert` too, whose default messages say what they are.
-  It goes through `gleam.print` as well, because that already writes to stderr. The message is
+  It goes through `$rt.print` as well, because that already writes to stderr. The message is
   printed as it is, so one with line breaks takes more than one line.
 - **Equality** is one runtime function that compares contents. A named function is equal to
   itself everywhere, also between modules. Any other function, such as a closure or a
@@ -383,17 +384,18 @@ may contain an absolute address or table index:
   is empty, so the linker can call it without looking at the code.
 - The linker adds the runtime once and writes two functions. `$init` calls `$rt.init`,
   which creates the stacks of the runtime, and then every init in link order. The exported
-  `main` calls `$init`, then the program's `main`, and releases its result. It is left out
+  `_start` calls `$init`, then the program's `main`, and releases its result. WASI runtimes
+  call the function with this name. It is left out
   if the main module has no public `main` without arguments.
 - The linked file is one `(module $<package> ...)`. The files of the modules have no such
   wrapper and aren't valid on their own, because they use the runtime. A program exports only
-  `main` and `memory`, and `create_string` if an import results in a String.
+  `_start` and `memory`, and `create_string` if an import results in a String.
 
 ### External functions
 
 ```gleam
-@external(webassembly, "gleam", "print")  // the import of `gleam run`
-pub fn print(text: String) -> Nil
+@external(webassembly, "my_host", "add")
+pub fn add(a: Int, b: Int) -> Int
 ```
 
 The host gets plain wasm types. It sees nothing of the program stack.
@@ -415,7 +417,9 @@ The type checker rejects all other types for now, and external types.
   values need nothing special. The external is used even if there is a Gleam body too.
 - **Imports** are named `$import_<module>.<name>`, after the Gleam function. A program needs the
   imports of all modules it contains, also of functions that it never calls. `gleam run` has only
-  `gleam.print`, and wasmtime names the one that is missing.
+  the functions of WASI, and wasmtime names the one that is missing. WASI functions take
+  addresses, so they can't print a String. So for now, externals are only useful with a host
+  that provides its own functions.
 - **Cached modules** have no syntax tree, so each module also gets a `<module>.externals.json`
   for the linker.
 - Functions and constants that can't run on this target are left out, because they need a function

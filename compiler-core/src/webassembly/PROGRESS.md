@@ -27,7 +27,8 @@ What works:
   `assert_run!` checks what it prints, that it releases everything, that it never uses a
   freed object, and that the heap is intact.
 - `gleam build --target wasm` writes the WAT of each module, and one linked file that
-  wasmtime can run. It imports `gleam.print`, and exports `main` and `memory`.
+  every runtime with WASI preview 1 can run. It imports `fd_write`, and exports `_start` and
+  `memory`.
 - `@external(webassembly, ...)` calls functions of the host, with Int, Float, Bool, Nil
   and String.
 - `gleam run --target wasm` runs the linked file in wasmtime, inside the `gleam` process
@@ -70,8 +71,7 @@ What works:
   it from `WasmOp`, and `link_program` in `link.rs` joins the runtime and all modules of a
   program. `link` makes the linked file from it. The pseudo code of `WasmOp` is only in the
   snapshots of `assert_wasm!`, from `module_to_op_string`.
-- `$rt.echo` calls `gleam.print` several times for one `echo`, so `gleam run` collects the text
-  and writes whole lines.
+- `$rt.echo` calls `fd_write` several times for one `echo`, and each call is written right away.
 
 Decisions that are not in the design:
 
@@ -298,5 +298,7 @@ Not decided yet:
 - `gleam run -m` with another module, `gleam test` and `gleam dev` show an error, because only
   the module named after the package is linked.
 - Programs can't read the arguments of `gleam run`.
+- Programs can only print to stderr, with `echo` or a panic. Nothing prints to stdout, or prints a
+  String without quotes and escapes.
 - A failed `let assert` doesn't report the value that didn't match, and a failed
   `assert` doesn't report the operands or arguments of its condition.
