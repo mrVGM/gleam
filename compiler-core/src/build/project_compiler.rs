@@ -19,6 +19,7 @@ use crate::{
     uid::UniqueIdGenerator,
     version::COMPILER_VERSION,
     warning::{WarningEmitter, WarningEmitterIO},
+    webassembly::link::Wasi,
 };
 use ecow::EcoString;
 use hexpm::version::Version;
@@ -237,10 +238,16 @@ where
         let build_directory = self
             .paths
             .build_directory_for_target(self.mode(), self.target());
+        let wasi = if self.config.webassembly.wasi {
+            Wasi::Always
+        } else {
+            Wasi::IfUsed
+        };
         codegen::WebAssemblyLinker::new(&build_directory).render(
             &self.io,
             &self.config.name,
             &self.importable_modules,
+            wasi,
         )
     }
 

@@ -202,6 +202,8 @@ pub struct PackageConfig {
     pub erlang: ErlangConfig,
     #[serde(default)]
     pub javascript: JavaScriptConfig,
+    #[serde(default, skip_serializing_if = "WebAssemblyConfig::is_default")]
+    pub webassembly: WebAssemblyConfig,
     #[serde(default = "erlang_target")]
     pub target: Target,
     #[serde(default)]
@@ -751,6 +753,7 @@ impl Default for PackageConfig {
             dependencies: HashMap::new(),
             erlang: ErlangConfig::default(),
             javascript: JavaScriptConfig::default(),
+            webassembly: WebAssemblyConfig::default(),
             repository: None,
             dev_dependencies: HashMap::new(),
             licences: vec![],
@@ -787,6 +790,21 @@ pub struct JavaScriptConfig {
     pub runtime: Runtime,
     #[serde(default, rename = "deno")]
     pub deno: DenoConfig,
+}
+
+#[derive(Deserialize, Serialize, Debug, PartialEq, Eq, Default, Clone, Copy)]
+pub struct WebAssemblyConfig {
+    /// Whether the program always imports WASI, so that `echo` and panics can print. Otherwise it
+    /// only does if its code uses a WASI function.
+    #[serde(default)]
+    pub wasi: bool,
+}
+
+impl WebAssemblyConfig {
+    /// Then the exported JSON doesn't have it.
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 #[derive(Deserialize, Debug, PartialEq, Eq, Clone)]
@@ -1506,6 +1524,24 @@ allow_read = ["./database.sqlite"]
 
     let roundtrip = serde_json::from_str::<PackageConfig>(&json).unwrap();
     assert_eq!(config, roundtrip);
+}
+
+#[test]
+fn webassembly_config() {
+    for (section, expected) in [
+        ("", false),
+        ("[webassembly]", false),
+        ("[webassembly]\nwasi = false", false),
+        ("[webassembly]\nwasi = true", true),
+    ] {
+        let toml = format!("name = \"my_project\"\nversion = \"1.0.0\"\n{section}");
+        let config = toml::from_str::<PackageConfig>(&toml).unwrap();
+        assert_eq!(config.webassembly.wasi, expected, "{section}");
+
+        let json = serde_json::to_string(&config).unwrap();
+        assert_eq!(json.contains("webassembly"), expected, "{section}");
+        assert_eq!(serde_json::from_str::<PackageConfig>(&json).unwrap(), config);
+    }
 }
 
 #[test]

@@ -1,23 +1,15 @@
 ;; The runtime: handwritten functions that every program contains once.
 ;;
 ;; This file is a list of module fields without a (module ...) around them, so that it can
-;; be joined with the compiled modules. WAT allows leaving out the wrapper, so the file is
-;; also a valid module by itself.
+;; be joined with the compiled modules. It only becomes a valid module with
+;; the function $rt.fd_write, which the linker adds.
 ;;
-;; - It must be the first code of a program. Imports have to come before every
-;;   function, memory, table and global. The linker puts those of external functions before
-;;   this file.
+;; - It must be the first code of a program, except for the imports. Those have to come before
+;;   every function, memory, table and global.
 ;; - Everything defined here is called $rt.<name>. Compiled names start with letters and
 ;;   then _, so the two can't clash, whatever a module is called.
 ;; - It may use fixed memory addresses, because it is in a program only once. Compiled
 ;;   modules may not.
-
-;; Writes to a file descriptor. This is a function of WASI preview 1, which reads everything from
-;; the exported memory. The parameters are the descriptor, the address of a list of texts, how
-;; many there are, and the address where it stores the number of written bytes. Each item of the
-;; list is the address of a text and its length in bytes. The result is 0, or an error code.
-(import "wasi_snapshot_preview1" "fd_write"
-  (func $rt.fd_write (param i32 i32 i32 i32) (result i32)))
 
 (memory (export "memory") 1)
 
@@ -2161,7 +2153,12 @@
 (data (i32.const 1992) "panic: ")
 
 ;; Prints text to stderr. The parameters are its address and its length in bytes. If it can't be
-;; written, such as when stderr is closed, the program goes on without it.
+;; written, such as when stderr is closed or the program has no WASI, it goes on without it.
+;;
+;; The linker adds $rt.fd_write. It is a function of WASI preview 1, or one that always fails.
+;; The parameters are a file descriptor, the address of a list of texts, how many there are, and
+;; the address where it stores the number of written bytes. Each item of the list is the address
+;; of a text and its length in bytes. The result is 0, or an error code.
 (func $rt.print (param $text i32) (param $length i32)
   (local $written i32)
   (loop $next

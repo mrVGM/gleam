@@ -26,9 +26,26 @@ use crate::{
 /// printing, and later everything else that compiled code needs at run time.
 ///
 /// It is a list of module fields without a `(module ...)` around it, like the code of a
-/// module. It has to come before the modules, because in WAT imports must come before everything
-/// else, and it has one.
+/// module. It needs `WASI_IMPORT` or `NO_WASI` too.
 pub const RUNTIME: &str = include_str!("runtime.wat");
+
+/// The function that the runtime prints with.
+pub const WASI_IMPORT: &str = r#"(import "wasi_snapshot_preview1" "fd_write"
+ (func $rt.fd_write (param i32 i32 i32 i32) (result i32)))
+"#;
+
+/// Takes the place of `WASI_IMPORT` in a program without WASI, so nothing is printed. It returns
+/// the error `badf`, as WASI does when stderr is closed.
+pub const NO_WASI: &str = "(func $rt.fd_write (param i32 i32 i32 i32) (result i32) (i32.const 8))\n";
+
+/// When a program imports WASI, which it needs to print anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wasi {
+    /// Only if some function or constant uses an external function of WASI. Otherwise `echo`
+    /// prints nothing, and a panic has no message.
+    IfUsed,
+    Always,
+}
 
 /// What a compiled module adds to a program.
 #[derive(Debug, Clone)]
@@ -60,10 +77,10 @@ pub struct Links {
 /// The external functions are imports, which the host has to provide. Only those that some function
 /// or constant of these modules uses are imported, also if that one never runs. If one of them
 /// results in a String, the program also exports `create_string`, because the host needs it to
-/// create one.
+/// create one. The runtime can only print if the program has WASI.
 ///
 /// The result has no `(module ...)` around it either, so that tests can add more exports.
-pub fn link_program(main: Option<&str>, fragments: &[Fragment]) -> String {
+pub fn link_program(main: Option<&str>, fragments: &[Fragment], wasi: Wasi) -> String {
     let used_functions: HashSet<_> =
         fragments.iter().flat_map(|fragment| &fragment.links.used_functions).collect();
     let (imported, unused): (Vec<_>, Vec<_>) = fragments
@@ -74,6 +91,13 @@ pub fn link_program(main: Option<&str>, fragments: &[Fragment]) -> String {
         imported.iter().map(|external| format!("{}\n", external.import())).collect();
     let unused: String = unused.iter().map(|external| format!("{}\n", external.unused())).collect();
     let creates_strings = imported.iter().any(|external| external.result == ExternalType::String);
+    // Imports have to come before everything else.
+    let (wasi_import, no_wasi) =
+        if wasi == Wasi::Always || imported.iter().any(|external| external.is_wasi()) {
+            (WASI_IMPORT, "")
+        } else {
+            ("", NO_WASI)
+        };
     let create_string = if creates_strings {
         "\n(export \"create_string\" (func $rt.create_string))\n"
     } else {
@@ -93,8 +117,8 @@ pub fn link_program(main: Option<&str>, fragments: &[Fragment]) -> String {
         )
     });
     format!(
-        r#"{imports}{RUNTIME}
-{unused}{code};; Everything that has to run once, before the main function of the program.
+        r#"{imports}{wasi_import}{RUNTIME}
+{no_wasi}{unused}{code};; Everything that has to run once, before the main function of the program.
 (func $init
  (call $rt.init){inits})
 {create_string}{main}"#
@@ -110,6 +134,7 @@ pub fn link_program(main: Option<&str>, fragments: &[Fragment]) -> String {
 pub fn link(
     main: &EcoString,
     modules: &imbl::HashMap<EcoString, ModuleInterface>,
+    wasi: Wasi,
     read_fragment: impl Fn(&ModuleInterface) -> Result<Fragment>,
 ) -> Result<Option<String>> {
     let Some(main_module) = modules.get(main) else {
@@ -118,7 +143,7 @@ pub fn link(
 
     let fragments = read_fragments(main_module, modules, read_fragment)?;
     let can_run = main_module.get_main_function(Target::WebAssembly).is_ok();
-    let program = link_program(can_run.then_some(main.as_str()), &fragments);
+    let program = link_program(can_run.then_some(main.as_str()), &fragments, wasi);
     // The name of the module shows up in the backtrace of a trap.
     Ok(Some(format!("(module ${main}\n{program})\n")))
 }

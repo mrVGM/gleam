@@ -6,12 +6,12 @@
 use wasmtime::{Engine, Module, Trap};
 
 use super::heap::{HEAP_START, Heap, MIB, Random};
-use crate::webassembly::link::RUNTIME;
+use crate::webassembly::link::{NO_WASI, RUNTIME, WASI_IMPORT};
 
 #[test]
-fn runtime_is_valid_on_its_own() {
+fn runtime_is_valid_without_modules() {
     let engine = Engine::default();
-    for wat in [RUNTIME.to_string(), format!("(module\n{RUNTIME})")] {
+    for wat in [format!("{WASI_IMPORT}{RUNTIME}"), format!("(module\n{RUNTIME}{NO_WASI})")] {
         let _ = Module::new(&engine, wat).expect("the runtime is valid");
     }
 }

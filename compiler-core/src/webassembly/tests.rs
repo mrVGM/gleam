@@ -17,7 +17,7 @@ use crate::{
     warning::{TypeWarningEmitter, WarningEmitter},
     webassembly::{
         expr::{module_to_fragment, module_to_op_string},
-        link::{Fragment, Links, link_program, read_fragments},
+        link::{Fragment, Links, Wasi, link_program, read_fragments},
     },
 };
 use heap::{HEAP_EXPORTS, Heap};
@@ -230,7 +230,7 @@ pub fn fragment(module: &str, code: &str) -> Fragment {
 /// the fixed objects of the modules as they were. Only a program that traps can leave some
 /// values, because panics release nothing.
 pub fn run_program(main: &str, fragments: &[Fragment]) -> Run {
-    let code = link_program(Some(main), fragments);
+    let code = link_program(Some(main), fragments, Wasi::Always);
     // Programs don't export the last three, because only the tests use them from outside.
     let program = Program::new(&format!(
         r#"{code}{HEAP_EXPORTS}{OBJECT_EXPORTS}

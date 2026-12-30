@@ -8,8 +8,6 @@ use std::{
     thread,
 };
 
-use camino::Utf8Path;
-use gleam_core::error::Error;
 use wasmtime::{Config, Engine, Linker, Module, Store, Trap};
 use wasmtime_wasi::{
     WasiCtxBuilder,
@@ -26,9 +24,8 @@ const THREAD_STACK_SIZE: usize = WASM_STACK_SIZE + 8 * 1024 * 1024;
 /// Whether a program runs in this process, so that Ctrl+C has to end the process.
 pub static IS_RUNNING: AtomicBool = AtomicBool::new(false);
 
-/// Runs a linked WAT file. Returns the exit code, which is 1 if the program panicked.
-pub fn run(path: &Utf8Path) -> Result<i32, Error> {
-    let wat = crate::fs::read(path)?;
+/// Runs the WAT of a linked program. Returns the exit code, which is 1 if the program panicked.
+pub fn run(wat: String) -> i32 {
     IS_RUNNING.store(true, Ordering::SeqCst);
     let result = thread::Builder::new()
         .stack_size(THREAD_STACK_SIZE)
@@ -38,13 +35,13 @@ pub fn run(path: &Utf8Path) -> Result<i32, Error> {
         .expect("Running the program");
 
     match result {
-        Ok(()) => Ok(0),
+        Ok(()) => 0,
         Err(error) => {
             // A panic of the program has already printed its message.
             if error.downcast_ref() != Some(&Trap::UnreachableCodeReached) {
                 eprintln!("error: {error:#}");
             }
-            Ok(1)
+            1
         }
     }
 }
@@ -71,11 +68,7 @@ fn run_main(wat: &str) -> wasmtime::Result<()> {
 
 #[cfg(test)]
 fn run_with_body(body: &str) -> i32 {
-    let directory = tempfile::tempdir().expect("creating a directory");
-    let path = Utf8Path::from_path(directory.path())
-        .expect("a path in UTF-8")
-        .join("program.wat");
-    let wat = format!(
+    run(format!(
         r#"(module
   (import "wasi_snapshot_preview1" "fd_write"
     (func $fd_write (param i32 i32 i32 i32) (result i32)))
@@ -87,9 +80,7 @@ fn run_with_body(body: &str) -> i32 {
       (then (i32.const 0))
       (else (i32.add (i32.const 1) (call $count (i32.sub (local.get $n) (i32.const 1)))))))
   (func (export "_start") {body}))"#
-    );
-    crate::fs::write(&path, &wat).expect("writing the program");
-    run(&path).expect("reading the program")
+    ))
 }
 
 #[test]

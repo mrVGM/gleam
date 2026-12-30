@@ -5,7 +5,7 @@
 
 use wasmtime::{Caller, Engine, Extern, Linker, Module, Store};
 
-use crate::webassembly::link::RUNTIME;
+use crate::webassembly::link::{RUNTIME, WASI_IMPORT};
 
 /// What one call of `fd_write` does.
 #[derive(Clone, Copy)]
@@ -60,7 +60,7 @@ fn fd_write(
 /// Prints "panic: " from the fixed texts of the runtime, which must return without a trap.
 fn print(write: Write, length: u32) -> Host {
     let engine = Engine::default();
-    let module = Module::new(&engine, format!("{RUNTIME}(export \"print\" (func $rt.print))"))
+    let module = Module::new(&engine, format!("{WASI_IMPORT}{RUNTIME}(export \"print\" (func $rt.print))"))
         .expect("the runtime is valid");
     let mut linker = Linker::new(&engine);
     let _ = linker

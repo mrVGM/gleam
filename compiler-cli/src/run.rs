@@ -11,12 +11,14 @@ use gleam_core::{
         Built, Codegen, Compile, ErlangOutput, Mode, NullTelemetry, Options, Runtime, Target,
         Telemetry,
     },
+    codegen::WebAssemblyLinker,
     config::{DenoFlag, PackageConfig},
     error::Error,
     io::{Command, CommandExecutor, Stdio},
     paths::ProjectPaths,
     type_::ModuleFunction,
     version::COMPILER_VERSION,
+    webassembly::link::Wasi,
 };
 use regex::Regex;
 
@@ -145,6 +147,8 @@ pub fn setup(
 
     let built = crate::build::main(paths, options, manifest)?;
 
+    let module_interfaces = built.module_interfaces.clone();
+
     // A module can not be run if it does not exist or does not have a public main function.
     let main_function = get_or_suggest_main_function(built, &module, target)?;
 
@@ -183,11 +187,20 @@ pub fn setup(
                 );
                 std::process::exit(1);
             }
-            let path = paths
-                .build_directory_for_target(Mode::Dev, Target::WebAssembly)
-                .join(format!("{module}.wat"));
+            // The file that was just built may have no WASI, and then `echo` prints nothing. So
+            // the program is linked again, and that file stays as it is.
+            let program = WebAssemblyLinker::new(
+                &paths.build_directory_for_target(Mode::Dev, Target::WebAssembly),
+            )
+            .link(
+                &ProjectIO::new(),
+                &root_config.name,
+                &module_interfaces,
+                Wasi::Always,
+            )?
+            .expect("the main module was just compiled");
             // It runs in this process, so there is no command to return.
-            std::process::exit(run_wasm::run(&path)?);
+            std::process::exit(run_wasm::run(program));
         }
     }
 }

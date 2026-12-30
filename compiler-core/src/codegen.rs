@@ -18,7 +18,7 @@ use crate::{
     type_::ModuleInterface,
     webassembly::{
         expr::module_to_fragment,
-        link::{Fragment, link},
+        link::{Fragment, Wasi, link},
     },
 };
 use ecow::EcoString;
@@ -380,9 +380,27 @@ impl<'a> WebAssemblyLinker<'a> {
         io: &(impl FileSystemReader + FileSystemWriter),
         root_package: &EcoString,
         modules: &imbl::HashMap<EcoString, ModuleInterface>,
+        wasi: Wasi,
     ) -> Result<()> {
         let path = self.build_directory.join(format!("{root_package}.wat"));
-        let linked = link(root_package, modules, |module| {
+        match self.link(io, root_package, modules, wasi)? {
+            Some(output) => io.write(&path, &output),
+            // The main module was removed since the last build.
+            None if io.is_file(&path) => io.delete_file(&path),
+            None => Ok(()),
+        }
+    }
+
+    /// The code of the whole program, or `None` if there is no module with the name of the root
+    /// package.
+    pub fn link(
+        &self,
+        io: &impl FileSystemReader,
+        root_package: &EcoString,
+        modules: &imbl::HashMap<EcoString, ModuleInterface>,
+        wasi: Wasi,
+    ) -> Result<Option<String>> {
+        link(root_package, modules, wasi, |module| {
             let directory = self.build_directory.join(module.package.as_str());
             let code = io.read(&directory.join(format!("{}.wat", module.name)))?;
             let path = links_path(&directory, &module.name);
@@ -394,12 +412,6 @@ impl<'a> WebAssemblyLinker<'a> {
                     cause: FileIoCause::Other(error.to_string()),
                 })?;
             Ok(Fragment { module: module.name.clone(), code, links })
-        })?;
-        match linked {
-            Some(output) => io.write(&path, &output),
-            // The main module was removed since the last build.
-            None if io.is_file(&path) => io.delete_file(&path),
-            None => Ok(()),
-        }
+        })
     }
 }

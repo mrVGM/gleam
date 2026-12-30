@@ -16,7 +16,7 @@ use pretty_assertions::assert_eq;
 use gleam_core::{
     Error,
     build::Runtime,
-    config::{DenoConfig, DenoFlag, Docs, ErlangConfig, JavaScriptConfig},
+    config::{DenoConfig, DenoFlag, Docs, ErlangConfig, JavaScriptConfig, WebAssemblyConfig},
     dependency::PackageFetcher,
     manifest::{Base16Checksum, Manifest, ManifestPackage, ManifestPackageSource},
     paths::ProjectPaths,
@@ -1794,6 +1794,7 @@ fn package_config(
                 location: None,
             },
         },
+        webassembly: WebAssemblyConfig::default(),
         target: Target::Erlang,
         internal_modules: None,
     }

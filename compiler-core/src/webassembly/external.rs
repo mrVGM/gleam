@@ -22,6 +22,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::webassembly::{wasm_op::WasmName, wasm_value::WasmValueType};
 
+/// The module of all functions of WASI preview 1.
+pub const WASI_MODULE: &str = "wasi_snapshot_preview1";
+
 /// A type of which values can be passed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ExternalType {
@@ -98,6 +101,10 @@ impl External {
     /// the host doesn't have to provide it. The code of the module still has a call of it.
     pub fn unused(&self) -> String {
         format!("(func {} (unreachable))", self.signature())
+    }
+
+    pub fn is_wasi(&self) -> bool {
+        self.module == WASI_MODULE
     }
 
     fn signature(&self) -> String {

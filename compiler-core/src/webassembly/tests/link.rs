@@ -1,21 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
-use wasmtime::{Engine, Module};
+use wasmtime::{Engine, Instance, Module, Store, Trap};
 
 use crate::webassembly::{
     expr::module_to_fragment,
-    link::link,
+    external::WASI_MODULE,
+    link::{Wasi, link},
     tests::{Run, compile_modules, host::Program, run_wat},
 };
 
-/// Links the module `app`, or `None` if there isn't one.
+/// Links the module `app` with WASI, or `None` if there isn't one.
 fn link_app(sources: &[(&str, &str)]) -> Option<String> {
+    link_with(Wasi::Always, sources)
+}
+
+fn link_with(wasi: Wasi, sources: &[(&str, &str)]) -> Option<String> {
     let modules = compile_modules(sources);
     let interfaces = modules.iter()
         .map(|module| (module.name.clone(), module.type_info.clone()))
         .collect();
-    link(&"app".into(), &interfaces, |interface| {
+    link(&"app".into(), &interfaces, wasi, |interface| {
         let module = modules.iter().find(|module| module.name == interface.name);
         Ok(module_to_fragment(module.expect("only compiled modules are read")))
     })
@@ -70,12 +75,12 @@ pub fn main() {{ external }}"
     }
 }
 
-/// The names of the imports from the module `test`.
-fn test_imports(output: &str) -> Vec<String> {
+/// The names of the imports from this module.
+fn imports(output: &str, from: &str) -> Vec<String> {
     let module = Module::new(&Engine::default(), output).expect("the file is valid");
     module
         .imports()
-        .filter(|import| import.module() == "test")
+        .filter(|import| import.module() == from)
         .map(|import| import.name().into())
         .collect()
 }
@@ -107,20 +112,61 @@ pub fn never_called() { half(1.0) }
     ] {
         let main = format!("import library\n{main}");
         let output = link_app(&[("library", library), ("app", &main)]).expect("there is a main module");
-        assert_eq!(test_imports(&output), expected, "{main}");
+        assert_eq!(imports(&output, "test"), expected, "{main}");
         // The host of the tests doesn't have the import `unknown`.
         assert_eq!(run_wat(&output).trap, None, "{main}");
         assert_eq!(exports(&output), ["memory", "_start"], "{main}");
     }
 }
 
-/// So every runtime with WASI preview 1 can run it.
+/// Runs `_start` with a host that provides nothing.
+fn run_without_imports(output: &str) -> Result<(), Trap> {
+    let engine = Engine::default();
+    let module = Module::new(&engine, output).expect("the file is valid");
+    let mut store = Store::new(&engine, ());
+    let instance = Instance::new(&mut store, &module, &[]).expect("it has no imports");
+    let start = instance.get_typed_func::<(), ()>(&mut store, "_start").expect("it has a main");
+    start.call(&mut store, ()).map_err(|error| error.downcast().expect("it can only trap"))
+}
+
 #[test]
-fn imports_only_wasi() {
-    let output = link_app(&[("app", "pub fn main() { echo 1 panic }")]).expect("there is a main module");
-    let module = Module::new(&Engine::default(), output).expect("the file is valid");
-    let imports: Vec<_> = module.imports().map(|import| (import.module(), import.name())).collect();
-    assert_eq!(imports, [("wasi_snapshot_preview1", "fd_write")]);
+fn programs_without_wasi() {
+    for (main, expected) in [
+        ("pub fn main() { 1 + 2 }", Ok(())),
+        // It prints nothing, and still results in its value.
+        ("pub fn main() { case echo \"text\" { \"text\" -> Nil _ -> panic } }", Ok(())),
+        ("pub fn main() { panic as { \"a\" <> \"b\" } }", Err(Trap::UnreachableCodeReached)),
+        ("pub fn main() { let assert 1 = echo 2 }", Err(Trap::UnreachableCodeReached)),
+    ] {
+        let sources = [("app", main)];
+        let output = link_with(Wasi::IfUsed, &sources).expect("there is a main module");
+        assert_eq!(run_without_imports(&output), expected, "{main}");
+
+        let output = link_with(Wasi::Always, &sources).expect("there is a main module");
+        assert_eq!(imports(&output, WASI_MODULE), ["fd_write"], "{main}");
+    }
+}
+
+/// Then `echo` prints too.
+#[test]
+fn wasi_is_there_if_it_is_used() {
+    // It has no arguments, and its result fits a Bool.
+    let library = r#"
+@external(webassembly, "wasi_snapshot_preview1", "sched_yield")
+pub fn yield() -> Bool
+"#;
+    for (main, expected) in [
+        ("pub fn main() { echo 1 }", &[][..]),
+        ("pub fn main() { echo library.yield() }", &["sched_yield", "fd_write"]),
+        ("pub fn main() { echo 1 }\npub fn never_called() { library.yield }", &["sched_yield", "fd_write"]),
+    ] {
+        let main = format!("import library\n{main}");
+        let output = link_with(Wasi::IfUsed, &[("library", library), ("app", &main)])
+            .expect("there is a main module");
+        assert_eq!(imports(&output, WASI_MODULE), expected, "{main}");
+        let run = run_wat(&output);
+        assert_eq!((run.output.is_empty(), run.trap), (expected.is_empty(), None), "{main}");
+    }
 }
 
 #[test]

@@ -12,7 +12,7 @@ use super::{
     call,
     host::{Host, Program},
 };
-use crate::webassembly::link::RUNTIME;
+use crate::webassembly::link::{RUNTIME, WASI_IMPORT};
 
 /// What `Heap::start` needs. The runtime doesn't export these, because only the tests call
 /// them from outside.
@@ -56,7 +56,7 @@ impl Heap {
 
     /// `exports` are WAT module fields that export more of the runtime.
     pub fn with_exports(exports: &str) -> Self {
-        Self::start(&Program::new(&format!("{RUNTIME}{HEAP_EXPORTS}{exports}")))
+        Self::start(&Program::new(&format!("{WASI_IMPORT}{RUNTIME}{HEAP_EXPORTS}{exports}")))
     }
 
     /// The heap of a new instance. The program must have the `HEAP_EXPORTS`.
