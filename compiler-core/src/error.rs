@@ -20,6 +20,7 @@ use crate::type_::error::{
 };
 use crate::type_::printer::{Names, Printer};
 use crate::type_::{FieldAccessUsage, error::PatternMatchKind};
+use crate::webassembly::external::{RUNTIME_MODULE, RuntimeFunctionProblem};
 use crate::{ast::BinOp, parse::error::ParseErrorType, type_::Type};
 use crate::{bit_array, diagnostic::Level, type_::UnifyErrorSituation};
 use ecow::{EcoString, eco_format};
@@ -167,6 +168,15 @@ pub enum Error {
         module: Name,
         gleam_file: Utf8PathBuf,
         native_file: Utf8PathBuf,
+    },
+
+    /// An external function of the WebAssembly runtime that doesn't exist or has
+    /// another type.
+    InvalidWebAssemblyRuntimeFunction {
+        /// The Gleam function, with its module.
+        function: EcoString,
+        external: EcoString,
+        problem: RuntimeFunctionProblem,
     },
 
     ImportCycle {
@@ -1986,6 +1996,33 @@ It is defined a second time {}",
                 }]
             }
 
+            Error::InvalidWebAssemblyRuntimeFunction {
+                function,
+                external,
+                problem,
+            } => {
+                let (problem, hint) = match problem {
+                    RuntimeFunctionProblem::Unknown { existing } => (
+                        "does not exist",
+                        format!("These functions exist: {}.", existing.join(", ")),
+                    ),
+                    RuntimeFunctionProblem::WrongType { expected } => (
+                        "has another type",
+                        format!("Its type has to be `{expected}`."),
+                    ),
+                };
+                vec![Diagnostic {
+                    title: "Invalid WebAssembly runtime function".into(),
+                    text: wrap_format!(
+                        "The function `{function}` is declared as the external function \
+`{external}` of `{RUNTIME_MODULE}`, which {problem}."
+                    ),
+                    hint: Some(hint),
+                    level: Level::Error,
+                    location: None,
+                }]
+            }
+
             Error::ClashingGleamModuleAndNativeFileName {
                 module,
                 gleam_file,
@@ -2922,6 +2959,9 @@ not be found in the Hex package repository."
             }
             Error::ClashingGleamModuleAndNativeFileName { module, .. } => {
                 eco_format!("gleam module {module} clashes with native file of same name")
+            }
+            Error::InvalidWebAssemblyRuntimeFunction { external, .. } => {
+                eco_format!("invalid WebAssembly runtime function {external}")
             }
             Error::ImportCycle { .. } => "cyclical module imports".into(),
             Error::PackageCycle { .. } => "cyclical package dependencies".into(),

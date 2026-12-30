@@ -25,6 +25,25 @@ use crate::webassembly::{wasm_op::WasmName, wasm_value::WasmValueType};
 /// The module of all functions of WASI preview 1.
 pub const WASI_MODULE: &str = "wasi_snapshot_preview1";
 
+/// The module of the functions in `runtime.wat` that Gleam code can call. It isn't imported.
+pub const RUNTIME_MODULE: &str = "gleam_runtime";
+
+/// The functions of `RUNTIME_MODULE`, with their arguments and results. The name in `runtime.wat`
+/// is `$rt.lib_<name>`. All of them need WASI.
+const RUNTIME_FUNCTIONS: &[(&str, &[ExternalType], ExternalType)] = &[
+    ("print", &[ExternalType::String], ExternalType::Nil),
+    ("print_error", &[ExternalType::String], ExternalType::Nil),
+];
+
+/// Why a declaration of a runtime function is wrong.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RuntimeFunctionProblem {
+    /// There is no function with this name, but there are these.
+    Unknown { existing: Vec<&'static str> },
+    /// The type has to be this one.
+    WrongType { expected: String },
+}
+
 /// A type of which values can be passed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ExternalType {
@@ -103,8 +122,33 @@ impl External {
         format!("(func {} (unreachable))", self.signature())
     }
 
-    pub fn is_wasi(&self) -> bool {
-        self.module == WASI_MODULE
+    /// Whether a program that uses it has to import WASI.
+    pub fn needs_wasi(&self) -> bool {
+        self.module == WASI_MODULE || self.is_in_runtime()
+    }
+
+    /// Whether `runtime.wat` has it. Then it needs no import.
+    pub fn is_in_runtime(&self) -> bool {
+        self.module == RUNTIME_MODULE
+    }
+
+    /// Whether the declaration fits the function in `runtime.wat`, if it is one of those.
+    pub fn check(&self) -> Result<(), RuntimeFunctionProblem> {
+        if !self.is_in_runtime() {
+            return Ok(());
+        }
+        let function = RUNTIME_FUNCTIONS.iter().find(|(name, _, _)| *name == self.function);
+        let Some((_, arguments, result)) = function else {
+            let existing = RUNTIME_FUNCTIONS.iter().map(|(name, _, _)| *name).collect();
+            return Err(RuntimeFunctionProblem::Unknown { existing });
+        };
+        if self.arguments != *arguments || self.result != *result {
+            // The types have the same names in Gleam.
+            let arguments: Vec<_> = arguments.iter().map(|type_| format!("{type_:?}")).collect();
+            let expected = format!("fn({}) -> {result:?}", arguments.join(", "));
+            return Err(RuntimeFunctionProblem::WrongType { expected });
+        }
+        Ok(())
     }
 
     fn signature(&self) -> String {
@@ -115,7 +159,11 @@ impl External {
 
     /// The WAT name of the function to call.
     fn identifier(&self) -> String {
-        format!("$import_{}", self.gleam_function)
+        if self.is_in_runtime() {
+            format!("$rt.lib_{}", self.function)
+        } else {
+            format!("$import_{}", self.gleam_function)
+        }
     }
 }
 

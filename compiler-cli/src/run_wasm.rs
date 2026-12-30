@@ -58,8 +58,11 @@ fn run_main(wat: &str) -> wasmtime::Result<()> {
     let mut linker = Linker::new(&engine);
     add_to_linker_sync(&mut linker, |wasi: &mut WasiP1Ctx| wasi)?;
 
-    // Programs can only print, which goes to stderr. They get no files, arguments or environment.
-    let wasi = WasiCtxBuilder::new().inherit_stderr().build_p1();
+    // Programs can only print. They get no files, arguments, input or environment.
+    let wasi = WasiCtxBuilder::new()
+        .inherit_stdout()
+        .inherit_stderr()
+        .build_p1();
     let mut store = Store::new(&engine, wasi);
     let instance = linker.instantiate(&mut store, &module)?;
     let start = instance.get_typed_func::<(), ()>(&mut store, "_start")?;

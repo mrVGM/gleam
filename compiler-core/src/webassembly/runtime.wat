@@ -2152,22 +2152,26 @@
 (data (i32.const 1984) "NaN")
 (data (i32.const 1992) "panic: ")
 
-;; Prints text to stderr. The parameters are its address and its length in bytes. If it can't be
-;; written, such as when stderr is closed or the program has no WASI, it goes on without it.
+;; Prints text to stderr. The parameters are its address and its length in bytes.
+(func $rt.print (param $text i32) (param $length i32)
+  (call $rt.write (i32.const 2) (local.get $text) (local.get $length)))
+
+;; Writes text to a file descriptor, which is 1 for stdout and 2 for stderr. The other parameters
+;; are the address of the text and its length in bytes. If it can't be written, such as when stdout
+;; is closed or the program has no WASI, the program goes on without it.
 ;;
 ;; The linker adds $rt.fd_write. It is a function of WASI preview 1, or one that always fails.
 ;; The parameters are a file descriptor, the address of a list of texts, how many there are, and
 ;; the address where it stores the number of written bytes. Each item of the list is the address
 ;; of a text and its length in bytes. The result is 0, or an error code.
-(func $rt.print (param $text i32) (param $length i32)
+(func $rt.write (param $descriptor i32) (param $text i32) (param $length i32)
   (local $written i32)
   (loop $next
     (if (i32.eqz (local.get $length))
       (then (return)))
     (i32.store (i32.const 2000) (local.get $text))
     (i32.store (i32.const 2004) (local.get $length))
-    ;; 2 is stderr.
-    (if (call $rt.fd_write (i32.const 2) (i32.const 2000) (i32.const 1) (i32.const 2008))
+    (if (call $rt.fd_write (local.get $descriptor) (i32.const 2000) (i32.const 1) (i32.const 2008))
       (then (return)))
     ;; It may have written only a part of the text. If that is nothing, trying again could go on
     ;; forever.
@@ -2470,6 +2474,22 @@
     (i32.load8_u offset=1856
       (i32.and (local.get $character) (i32.const 15))))
   (call $rt.print (i32.const 1840) (i32.const 8)))
+
+;; ---------------------------------------------------------------------------------------
+;; Library
+;; ---------------------------------------------------------------------------------------
+;;
+;; The functions that Gleam code can call as externals of the module gleam_runtime. The list in
+;; external.rs has their Gleam types. They get and return values as a function of the host does, so
+;; a String is the address of its bytes and their number, and is only valid during the call.
+
+;; Prints text to stdout, as it is.
+(func $rt.lib_print (param $text i32) (param $length i32)
+  (call $rt.write (i32.const 1) (local.get $text) (local.get $length)))
+
+;; Prints text to stderr, as it is.
+(func $rt.lib_print_error (param $text i32) (param $length i32)
+  (call $rt.write (i32.const 2) (local.get $text) (local.get $length)))
 
 ;; ---------------------------------------------------------------------------------------
 ;; Panics

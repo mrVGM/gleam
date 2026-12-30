@@ -12,7 +12,7 @@ use ecow::EcoString;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Result,
+    Error, Result,
     build::Target,
     dep_tree::toposort_deps,
     type_::{ModuleInterface, PRELUDE_MODULE_NAME},
@@ -41,8 +41,8 @@ pub const NO_WASI: &str = "(func $rt.fd_write (param i32 i32 i32 i32) (result i3
 /// When a program imports WASI, which it needs to print anything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wasi {
-    /// Only if some function or constant uses an external function of WASI. Otherwise `echo`
-    /// prints nothing, and a panic has no message.
+    /// Only if some function or constant uses an external function of WASI, or one of the runtime
+    /// that needs it. Otherwise `echo` prints nothing, and a panic has no message.
     IfUsed,
     Always,
 }
@@ -74,7 +74,8 @@ pub struct Links {
 /// program exports `_start`, which prepares everything before it calls that one. WASI runtimes
 /// call the function with this name. Without such a module it exports only the memory.
 ///
-/// The external functions are imports, which the host has to provide. Only those that some function
+/// The external functions are imports, which the host has to provide, except for those of the
+/// runtime. Their declarations must have been checked. Only those that some function
 /// or constant of these modules uses are imported, also if that one never runs. If one of them
 /// results in a String, the program also exports `create_string`, because the host needs it to
 /// create one. The runtime can only print if the program has WASI.
@@ -83,17 +84,22 @@ pub struct Links {
 pub fn link_program(main: Option<&str>, fragments: &[Fragment], wasi: Wasi) -> String {
     let used_functions: HashSet<_> =
         fragments.iter().flat_map(|fragment| &fragment.links.used_functions).collect();
-    let (imported, unused): (Vec<_>, Vec<_>) = fragments
+    let (used, unused) = fragments
         .iter()
         .flat_map(|fragment| &fragment.links.externals)
-        .partition(|external| used_functions.contains(&external.gleam_function));
-    let imports: String =
-        imported.iter().map(|external| format!("{}\n", external.import())).collect();
-    let unused: String = unused.iter().map(|external| format!("{}\n", external.unused())).collect();
-    let creates_strings = imported.iter().any(|external| external.result == ExternalType::String);
+        .partition::<Vec<_>, _>(|external| used_functions.contains(&external.gleam_function));
+    // The runtime already has its own functions.
+    let imported = || used.iter().filter(|external| !external.is_in_runtime());
+    let imports: String = imported().map(|external| format!("{}\n", external.import())).collect();
+    let unused: String = unused
+        .iter()
+        .filter(|external| !external.is_in_runtime())
+        .map(|external| format!("{}\n", external.unused()))
+        .collect();
+    let creates_strings = imported().any(|external| external.result == ExternalType::String);
     // Imports have to come before everything else.
     let (wasi_import, no_wasi) =
-        if wasi == Wasi::Always || imported.iter().any(|external| external.is_wasi()) {
+        if wasi == Wasi::Always || used.iter().any(|external| external.needs_wasi()) {
             (WASI_IMPORT, "")
         } else {
             ("", NO_WASI)
@@ -142,10 +148,24 @@ pub fn link(
     };
 
     let fragments = read_fragments(main_module, modules, read_fragment)?;
+    check_externals(&fragments)?;
     let can_run = main_module.get_main_function(Target::WebAssembly).is_ok();
     let program = link_program(can_run.then_some(main.as_str()), &fragments, wasi);
     // The name of the module shows up in the backtrace of a trap.
     Ok(Some(format!("(module ${main}\n{program})\n")))
+}
+
+/// Checks the declarations of runtime functions, also of those that nothing uses, because the code
+/// of the module calls them.
+fn check_externals(fragments: &[Fragment]) -> Result<()> {
+    for external in fragments.iter().flat_map(|fragment| &fragment.links.externals) {
+        external.check().map_err(|problem| Error::InvalidWebAssemblyRuntimeFunction {
+            function: external.gleam_function.to_string().into(),
+            external: external.function.clone().into(),
+            problem,
+        })?;
+    }
+    Ok(())
 }
 
 /// The fragments of the main module and of every module it imports, directly or not.

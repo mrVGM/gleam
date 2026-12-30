@@ -1,0 +1,84 @@
+---
+source: compiler-core/src/webassembly/tests/link.rs
+expression: "errors.join(\"\\n----------\\n\\n\")"
+---
+@external(webassembly, "gleam_runtime", "unknown")
+fn a() -> Nil
+pub fn main() { 1 }
+
+error: Invalid WebAssembly runtime function
+
+The function `app.a` is declared as the external function `unknown` of
+`gleam_runtime`, which does not exist.
+
+Hint: These functions exist: print, print_error.
+
+
+----------
+
+@external(webassembly, "gleam_runtime", "alloc")
+fn a(size: Int) -> Int
+pub fn main() { 1 }
+
+error: Invalid WebAssembly runtime function
+
+The function `app.a` is declared as the external function `alloc` of
+`gleam_runtime`, which does not exist.
+
+Hint: These functions exist: print, print_error.
+
+
+----------
+
+@external(webassembly, "gleam_runtime", "print")
+fn a() -> Nil
+pub fn main() { 1 }
+
+error: Invalid WebAssembly runtime function
+
+The function `app.a` is declared as the external function `print` of
+`gleam_runtime`, which has another type.
+
+Hint: Its type has to be `fn(String) -> Nil`.
+
+
+----------
+
+@external(webassembly, "gleam_runtime", "print")
+fn a(text: Int) -> Nil
+pub fn main() { 1 }
+
+error: Invalid WebAssembly runtime function
+
+The function `app.a` is declared as the external function `print` of
+`gleam_runtime`, which has another type.
+
+Hint: Its type has to be `fn(String) -> Nil`.
+
+
+----------
+
+@external(webassembly, "gleam_runtime", "print_error")
+fn a(text: String, other: String) -> Nil
+pub fn main() { 1 }
+
+error: Invalid WebAssembly runtime function
+
+The function `app.a` is declared as the external function `print_error` of
+`gleam_runtime`, which has another type.
+
+Hint: Its type has to be `fn(String) -> Nil`.
+
+
+----------
+
+@external(webassembly, "gleam_runtime", "print")
+fn a(text: String) -> Int
+pub fn main() { 1 }
+
+error: Invalid WebAssembly runtime function
+
+The function `app.a` is declared as the external function `print` of
+`gleam_runtime`, which has another type.
+
+Hint: Its type has to be `fn(String) -> Nil`.

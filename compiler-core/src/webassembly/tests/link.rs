@@ -3,11 +3,14 @@
 
 use wasmtime::{Engine, Instance, Module, Store, Trap};
 
-use crate::webassembly::{
-    expr::module_to_fragment,
-    external::WASI_MODULE,
-    link::{Wasi, link},
-    tests::{Run, compile_modules, host::Program, run_wat},
+use crate::{
+    Error,
+    webassembly::{
+        expr::module_to_fragment,
+        external::WASI_MODULE,
+        link::{Wasi, link},
+        tests::{Run, compile_modules, host::Program, run_wat},
+    },
 };
 
 /// Links the module `app` with WASI, or `None` if there isn't one.
@@ -16,6 +19,10 @@ fn link_app(sources: &[(&str, &str)]) -> Option<String> {
 }
 
 fn link_with(wasi: Wasi, sources: &[(&str, &str)]) -> Option<String> {
+    try_link(wasi, sources).expect("the externals are correct")
+}
+
+fn try_link(wasi: Wasi, sources: &[(&str, &str)]) -> Result<Option<String>, Error> {
     let modules = compile_modules(sources);
     let interfaces = modules.iter()
         .map(|module| (module.name.clone(), module.type_info.clone()))
@@ -24,7 +31,6 @@ fn link_with(wasi: Wasi, sources: &[(&str, &str)]) -> Option<String> {
         let module = modules.iter().find(|module| module.name == interface.name);
         Ok(module_to_fragment(module.expect("only compiled modules are read")))
     })
-    .expect("reading a fragment can't fail here")
 }
 
 /// The names of the linked modules, in the order of their inits.
@@ -167,6 +173,47 @@ pub fn yield() -> Bool
         let run = run_wat(&output);
         assert_eq!((run.output.is_empty(), run.trap), (expected.is_empty(), None), "{main}");
     }
+}
+
+/// The host needs nothing but WASI for them, and only if they are used.
+#[test]
+fn runtime_functions() {
+    let print = r#"@external(webassembly, "gleam_runtime", "print")
+fn print(text: String) -> Nil
+"#;
+    for (main, expected) in [
+        ("pub fn main() { print(\"a\") }", &["fd_write"][..]),
+        ("pub fn main() { print }", &["fd_write"]),
+        ("pub fn main() { 1 }", &[]),
+    ] {
+        let source = format!("{print}\n{main}");
+        let output = link_with(Wasi::IfUsed, &[("app", &source)]).expect("there is a main module");
+        let module = Module::new(&Engine::default(), &output).expect("the file is valid");
+        let imports: Vec<_> = module.imports().map(|import| import.name()).collect();
+        assert_eq!(imports, expected, "{main}");
+    }
+}
+
+/// The declarations are checked even if nothing uses them.
+#[test]
+fn wrong_runtime_functions() {
+    let errors: Vec<_> = [
+        r#""unknown")\nfn a() -> Nil"#,
+        r#""alloc")\nfn a(size: Int) -> Int"#,
+        r#""print")\nfn a() -> Nil"#,
+        r#""print")\nfn a(text: Int) -> Nil"#,
+        r#""print_error")\nfn a(text: String, other: String) -> Nil"#,
+        r#""print")\nfn a(text: String) -> Int"#,
+    ]
+    .iter()
+    .map(|declaration| {
+        let source = format!("@external(webassembly, \"gleam_runtime\", {declaration}\npub fn main() {{ 1 }}")
+            .replace("\\n", "\n");
+        let error = try_link(Wasi::Always, &[("app", &source)]).expect_err("it is wrong");
+        format!("{source}\n\n{}", error.pretty_string())
+    })
+    .collect();
+    insta::assert_snapshot!(errors.join("\n----------\n\n"));
 }
 
 #[test]

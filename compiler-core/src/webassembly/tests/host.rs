@@ -47,16 +47,27 @@ static ENGINE: LazyLock<Engine> = LazyLock::new(|| {
 /// What the host keeps for each running module.
 pub struct Host {
     wasi: WasiP1Ctx,
-    /// What the module writes to stderr. The context has a clone, which shares its content.
+    /// What the module writes to stdout and stderr. The context has clones, which share their
+    /// content.
+    stdout: MemoryOutputPipe,
     stderr: MemoryOutputPipe,
     limits: StoreLimits,
 }
 
 impl Host {
-    /// Everything the module printed so far.
+    /// Everything the module printed to stderr so far, which is where `echo` and panics print.
     pub fn output(&self) -> String {
-        String::from_utf8(self.stderr.contents().into()).expect("only UTF-8 is printed")
+        text(&self.stderr)
     }
+
+    /// Everything the module printed to stdout so far.
+    pub fn stdout(&self) -> String {
+        text(&self.stdout)
+    }
+}
+
+fn text(pipe: &MemoryOutputPipe) -> String {
+    String::from_utf8(pipe.contents().into()).expect("only UTF-8 is printed")
 }
 
 /// A compiled module. Compiling takes much longer than starting it, so a test that needs
@@ -87,9 +98,11 @@ impl Program {
     /// second can be shorter, because it ends with the current epoch.
     pub fn start_with_time_limit(&self, seconds: u64) -> (Store<Host>, Instance) {
         let limits = StoreLimitsBuilder::new().memory_size(MEMORY_LIMIT).build();
+        let stdout = MemoryOutputPipe::new(OUTPUT_LIMIT);
         let stderr = MemoryOutputPipe::new(OUTPUT_LIMIT);
-        let wasi = WasiCtxBuilder::new().stderr(stderr.clone()).build_p1();
-        let host = Host { wasi, stderr, limits };
+        let wasi =
+            WasiCtxBuilder::new().stdout(stdout.clone()).stderr(stderr.clone()).build_p1();
+        let host = Host { wasi, stdout, stderr, limits };
         let mut store = Store::new(&ENGINE, host);
         store.limiter(|host| &mut host.limits);
         store.set_epoch_deadline(seconds);

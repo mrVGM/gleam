@@ -198,6 +198,11 @@ pub fn run_gleam(src: &str) -> Run {
 /// Runs `main` of the last module, with the checks of `run_program`. Each module can import the
 /// ones before it, and only those that the last one needs are linked.
 pub fn run_modules(sources: &[(&str, &str)]) -> Run {
+    without_stdout(run_modules_with_stdout(sources))
+}
+
+/// Like `run_modules`, and also returns what the program printed to stdout.
+pub fn run_modules_with_stdout(sources: &[(&str, &str)]) -> (Run, String) {
     let modules = compile_modules(sources);
     let main = &modules.last().expect("there is a main module").type_info;
     let interfaces = modules
@@ -209,7 +214,13 @@ pub fn run_modules(sources: &[(&str, &str)]) -> Run {
         Ok(module_to_fragment(module.expect("only compiled modules are read")))
     })
     .expect("reading a fragment can't fail here");
-    run_program(&main.name, &fragments)
+    run_program_with_stdout(&main.name, &fragments)
+}
+
+/// Only the programs that test it print to stdout.
+fn without_stdout((run, stdout): (Run, String)) -> Run {
+    assert_eq!(stdout, "", "the program printed to stdout");
+    run
 }
 
 /// Runs `main` of the module `my/mod`, from its WAT, with the checks of `run_program`.
@@ -230,6 +241,10 @@ pub fn fragment(module: &str, code: &str) -> Fragment {
 /// the fixed objects of the modules as they were. Only a program that traps can leave some
 /// values, because panics release nothing.
 pub fn run_program(main: &str, fragments: &[Fragment]) -> Run {
+    without_stdout(run_program_with_stdout(main, fragments))
+}
+
+fn run_program_with_stdout(main: &str, fragments: &[Fragment]) -> (Run, String) {
     let code = link_program(Some(main), fragments, Wasi::Always);
     // Programs don't export the last three, because only the tests use them from outside.
     let program = Program::new(&format!(
@@ -252,7 +267,7 @@ pub fn run_program(main: &str, fragments: &[Fragment]) -> Run {
 }
 
 /// Does what the exported `_start` does after the init, and then checks the whole heap.
-fn run_checking_heap(mut objects: Objects, expected_blocks: u32) -> Run {
+fn run_checking_heap(mut objects: Objects, expected_blocks: u32) -> (Run, String) {
     // With a capacity of 0, `main` gets exactly the space that it reserves, and a value too
     // many overwrites the header of the next block. Otherwise the 16 slots of a new stack would
     // hide most mistakes.
@@ -267,18 +282,20 @@ fn run_checking_heap(mut objects: Objects, expected_blocks: u32) -> Run {
         check_all_released(&mut objects.heap, expected_blocks);
         objects.check();
     }
-    Run { output: objects.heap.store.data().output(), trap }
+    let host = objects.heap.store.data();
+    (Run { output: host.output(), trap }, host.stdout())
 }
 
 /// Calls the exported `_start`, as every host does. The heap can't be checked, because the
 /// blocks of freed objects stay in use without being counted.
-fn run_keeping_freed(mut heap: Heap, expected_blocks: u32) -> Run {
+fn run_keeping_freed(mut heap: Heap, expected_blocks: u32) -> (Run, String) {
     heap.set_global("keep_freed", 1);
     let trap = heap.call("_start").err();
     if trap.is_none() {
         check_all_released(&mut heap, expected_blocks);
     }
-    Run { output: heap.store.data().output(), trap }
+    let host = heap.store.data();
+    (Run { output: host.output(), trap }, host.stdout())
 }
 
 fn check_all_released(heap: &mut Heap, expected_blocks: u32) {

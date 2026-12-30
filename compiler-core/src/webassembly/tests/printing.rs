@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
-//! Tests of `$rt.print` with hosts that don't write everything at once.
+//! Tests of printing to stdout and stderr with hosts that don't write everything at once.
 
 use wasmtime::{Caller, Engine, Extern, Linker, Module, Store};
 
@@ -18,6 +18,8 @@ enum Write {
 
 struct Host {
     write: Write,
+    /// The file descriptor that every call has to use.
+    descriptor: i32,
     /// The text of each call, before it is cut.
     calls: Vec<String>,
     output: Vec<u8>,
@@ -30,7 +32,7 @@ fn fd_write(
     count: u32,
     written: u32,
 ) -> i32 {
-    assert_eq!((descriptor, count), (2, 1));
+    assert_eq!((descriptor, count), (caller.data().descriptor, 1));
     let Some(Extern::Memory(memory)) = caller.get_export("memory") else {
         panic!("the runtime exports its memory");
     };
@@ -57,16 +59,26 @@ fn fd_write(
     }
 }
 
-/// Prints "panic: " from the fixed texts of the runtime, which must return without a trap.
+/// Prints "panic: " from the fixed texts of the runtime with each of the functions, which must do
+/// the same and return without a trap.
 fn print(write: Write, length: u32) -> Host {
+    let host = print_with("$rt.print", 2, write, length);
+    for (function, descriptor) in [("$rt.lib_print", 1), ("$rt.lib_print_error", 2)] {
+        let other = print_with(function, descriptor, write, length);
+        assert_eq!((&other.calls, &other.output), (&host.calls, &host.output), "{function}");
+    }
+    host
+}
+
+fn print_with(function: &str, descriptor: i32, write: Write, length: u32) -> Host {
     let engine = Engine::default();
-    let module = Module::new(&engine, format!("{WASI_IMPORT}{RUNTIME}(export \"print\" (func $rt.print))"))
+    let module = Module::new(&engine, format!("{WASI_IMPORT}{RUNTIME}(export \"print\" (func {function}))"))
         .expect("the runtime is valid");
     let mut linker = Linker::new(&engine);
     let _ = linker
         .func_wrap("wasi_snapshot_preview1", "fd_write", fd_write)
         .expect("the import is defined once");
-    let mut store = Store::new(&engine, Host { write, calls: vec![], output: vec![] });
+    let mut store = Store::new(&engine, Host { write, descriptor, calls: vec![], output: vec![] });
     let instance = linker.instantiate(&mut store, &module).expect("it is the only import");
     instance
         .get_typed_func::<(u32, u32), ()>(&mut store, "print")
@@ -98,7 +110,7 @@ fn nothing_is_written() {
 
 #[test]
 fn errors_are_ignored() {
-    // The code of `badf`, which means that stderr is closed.
+    // The code of `badf`, which means that the stream is closed.
     assert_eq!(print(Write::Error(8), 7).calls, ["panic: "]);
 }
 
