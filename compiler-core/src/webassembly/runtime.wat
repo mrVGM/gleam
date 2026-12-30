@@ -12,9 +12,12 @@
 ;; - It may use fixed memory addresses, because it is in a program only once. Compiled
 ;;   modules may not.
 
-;; Prints text. The parameters are its address and its length in bytes. The host reads it from
-;; the exported memory, as UTF-8.
-(import "gleam" "print" (func $rt.print (param i32 i32)))
+;; Writes to a file descriptor. This is a function of WASI preview 1, which reads everything from
+;; the exported memory. The parameters are the descriptor, the address of a list of texts, how
+;; many there are, and the address where it stores the number of written bytes. Each item of the
+;; list is the address of a text and its length in bytes. The result is 0, or an error code.
+(import "wasi_snapshot_preview1" "fd_write"
+  (func $rt.fd_write (param i32 i32 i32 i32) (result i32)))
 
 (memory (export "memory") 1)
 
@@ -2136,6 +2139,8 @@
 ;;   1968 - 1976   "-Infinity", also for a minus and for "Infinity"
 ;;   1984          "NaN"
 ;;   1992          "panic: "
+;;   2000 - 2007   the list for $rt.fd_write, with the address and the length of one text
+;;   2008 - 2011   the number of bytes that $rt.fd_write has written
 
 (data (i32.const 1768) "Nil")
 (data (i32.const 1776) "True")
@@ -2154,6 +2159,27 @@
 (data (i32.const 1968) "-Infinity")
 (data (i32.const 1984) "NaN")
 (data (i32.const 1992) "panic: ")
+
+;; Prints text to stderr. The parameters are its address and its length in bytes. If it can't be
+;; written, such as when stderr is closed, the program goes on without it.
+(func $rt.print (param $text i32) (param $length i32)
+  (local $written i32)
+  (loop $next
+    (if (i32.eqz (local.get $length))
+      (then (return)))
+    (i32.store (i32.const 2000) (local.get $text))
+    (i32.store (i32.const 2004) (local.get $length))
+    ;; 2 is stderr.
+    (if (call $rt.fd_write (i32.const 2) (i32.const 2000) (i32.const 1) (i32.const 2008))
+      (then (return)))
+    ;; It may have written only a part of the text. If that is nothing, trying again could go on
+    ;; forever.
+    (local.set $written (i32.load (i32.const 2008)))
+    (if (i32.eqz (local.get $written))
+      (then (return)))
+    (local.set $text (i32.add (local.get $text) (local.get $written)))
+    (local.set $length (i32.sub (local.get $length) (local.get $written)))
+    (br $next)))
 
 ;; Prints the newest value of the program stack and a newline, and leaves the value there.
 ;; It pushes nothing to the program stack, so the caller doesn't have to reserve room.

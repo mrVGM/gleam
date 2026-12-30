@@ -4,20 +4,23 @@
 //! Runs a program of the WebAssembly target in wasmtime, inside this process.
 
 use std::{
-    io::{LineWriter, Stderr, Write},
     sync::atomic::{AtomicBool, Ordering},
     thread,
 };
 
 use camino::Utf8Path;
 use gleam_core::error::Error;
-use wasmtime::{Caller, Config, Engine, Extern, Linker, Module, Store, Trap};
+use wasmtime::{Config, Engine, Linker, Module, Store, Trap};
+use wasmtime_wasi::{
+    WasiCtxBuilder,
+    p1::{WasiP1Ctx, add_to_linker_sync},
+};
 
 /// In bytes. A simple recursive function needs about 48 of them for each level, so this is enough
 /// for a million levels.
 const WASM_STACK_SIZE: usize = 64 * 1024 * 1024;
 
-/// The stack of the thread also has to hold what wasmtime and `print` need.
+/// The stack of the thread also has to hold what wasmtime and WASI need.
 const THREAD_STACK_SIZE: usize = WASM_STACK_SIZE + 8 * 1024 * 1024;
 
 /// Whether a program runs in this process, so that Ctrl+C has to end the process.
@@ -56,32 +59,14 @@ fn run_main(wat: &str) -> wasmtime::Result<()> {
     let engine = Engine::new(&config)?;
     let module = Module::new(&engine, wat)?;
     let mut linker = Linker::new(&engine);
-    let _ = linker.func_wrap("gleam", "print", print)?;
+    add_to_linker_sync(&mut linker, |wasi: &mut WasiP1Ctx| wasi)?;
 
-    // One line is several calls of `print`, so it is only written when it is complete.
-    let mut store = Store::new(&engine, LineWriter::new(std::io::stderr()));
+    // Programs can only print, which goes to stderr. They get no files, arguments or environment.
+    let wasi = WasiCtxBuilder::new().inherit_stderr().build_p1();
+    let mut store = Store::new(&engine, wasi);
     let instance = linker.instantiate(&mut store, &module)?;
     let main = instance.get_typed_func::<(), ()>(&mut store, "main")?;
-    let result = main.call(&mut store, ());
-    store.data_mut().flush()?;
-    result
-}
-
-/// The import `gleam.print(pointer, length)`, which writes text to stderr.
-fn print(
-    mut caller: Caller<'_, LineWriter<Stderr>>,
-    pointer: u32,
-    length: u32,
-) -> wasmtime::Result<()> {
-    let Some(Extern::Memory(memory)) = caller.get_export("memory") else {
-        return Err(wasmtime::Error::msg(
-            "the program doesn't export its memory",
-        ));
-    };
-    let mut text = vec![0; length as usize];
-    memory.read(&caller, pointer as usize, &mut text)?;
-    caller.data_mut().write_all(&text)?;
-    Ok(())
+    main.call(&mut store, ())
 }
 
 #[cfg(test)]
@@ -92,9 +77,11 @@ fn run_with_body(body: &str) -> i32 {
         .join("program.wat");
     let wat = format!(
         r#"(module
-  (import "gleam" "print" (func $print (param i32 i32)))
+  (import "wasi_snapshot_preview1" "fd_write"
+    (func $fd_write (param i32 i32 i32 i32) (result i32)))
   (memory (export "memory") 1)
   (data (i32.const 0) "hello\n")
+  (data (i32.const 8) "\00\00\00\00\06\00\00\00")
   (func $count (param $n i32) (result i32)
     (if (result i32) (i32.eqz (local.get $n))
       (then (i32.const 0))
@@ -108,7 +95,11 @@ fn run_with_body(body: &str) -> i32 {
 #[test]
 fn exit_code_of_a_program() {
     assert_eq!(
-        run_with_body("(call $print (i32.const 0) (i32.const 6))"),
+        run_with_body(
+            // It traps if WASI reports an error.
+            "(if (call $fd_write (i32.const 2) (i32.const 8) (i32.const 1) (i32.const 16))
+              (then (unreachable)))"
+        ),
         0
     );
 }

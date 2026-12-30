@@ -20,8 +20,8 @@ fn echo(stack: &mut ProgramStack) -> Result<(), Trap> {
 }
 
 /// Everything that was printed so far.
-fn output(stack: &ProgramStack) -> &str {
-    &stack.objects.heap.store.data().output
+fn output(stack: &ProgramStack) -> String {
+    stack.objects.heap.store.data().output()
 }
 
 #[test]

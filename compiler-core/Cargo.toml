@@ -96,3 +96,5 @@ wasmtime = { version = "48", default-features = false, features = [
   "std",
   "wat",
 ] }
+# The WASI functions that these programs import
+wasmtime-wasi = { version = "48", default-features = false, features = ["p1"] }

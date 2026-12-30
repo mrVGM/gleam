@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
+use wasmtime::{Engine, Module};
+
 use crate::webassembly::{
     expr::module_to_fragment,
     link::link,
@@ -66,6 +68,15 @@ pub fn main() {{ external }}"
         let output = link_app(&[("app", &source)]).expect("there is a main module");
         assert_eq!(exports(&output), expected);
     }
+}
+
+/// So every runtime with WASI preview 1 can run it.
+#[test]
+fn imports_only_wasi() {
+    let output = link_app(&[("app", "pub fn main() { echo 1 panic }")]).expect("there is a main module");
+    let module = Module::new(&Engine::default(), output).expect("the file is valid");
+    let imports: Vec<_> = module.imports().map(|import| (import.module(), import.name())).collect();
+    assert_eq!(imports, [("wasi_snapshot_preview1", "fd_write")]);
 }
 
 #[test]

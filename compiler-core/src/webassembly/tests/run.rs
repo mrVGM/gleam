@@ -12,8 +12,14 @@ fn prints_and_makes_tail_calls() {
     let run = run_wat(
         r#"
 (module
-  (import "gleam" "print" (func $print (param i32 i32)))
+  (import "wasi_snapshot_preview1" "fd_write"
+    (func $fd_write (param i32 i32 i32 i32) (result i32)))
   (memory (export "memory") 1)
+  (func $print (param $text i32) (param $length i32)
+    (i32.store (i32.const 100) (local.get $text))
+    (i32.store (i32.const 104) (local.get $length))
+    (if (call $fd_write (i32.const 2) (i32.const 100) (i32.const 1) (i32.const 108))
+      (then (unreachable))))
   (data (i32.const 0) "start\ndone\n")
   (global $steps (mut i32) (i32.const 1000000))
   (func $loop
@@ -36,8 +42,14 @@ fn reports_a_trap_and_what_was_printed_before_it() {
     let run = run_wat(
         r#"
 (module
-  (import "gleam" "print" (func $print (param i32 i32)))
+  (import "wasi_snapshot_preview1" "fd_write"
+    (func $fd_write (param i32 i32 i32 i32) (result i32)))
   (memory (export "memory") 1)
+  (func $print (param $text i32) (param $length i32)
+    (i32.store (i32.const 100) (local.get $text))
+    (i32.store (i32.const 104) (local.get $length))
+    (if (call $fd_write (i32.const 2) (i32.const 100) (i32.const 1) (i32.const 108))
+      (then (unreachable))))
   (data (i32.const 0) "before\nafter\n")
   (func (export "main")
     (call $print (i32.const 0) (i32.const 7))

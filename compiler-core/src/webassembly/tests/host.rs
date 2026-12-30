@@ -10,9 +10,17 @@ use wasmtime::{
     AsContextMut, Caller, Config, Engine, Extern, Instance, Linker, Memory, Module, Store, StoreLimits,
     StoreLimitsBuilder,
 };
+use wasmtime_wasi::{
+    WasiCtxBuilder,
+    p1::{WasiP1Ctx, add_to_linker_sync},
+    p2::pipe::MemoryOutputPipe,
+};
 
 /// In bytes. A module that needs more can't grow its memory.
 const MEMORY_LIMIT: usize = 256 * 1024 * 1024;
+
+/// In bytes. A module that prints more traps.
+const OUTPUT_LIMIT: usize = 64 * 1024 * 1024;
 
 /// In seconds, from the start of an instance. The slowest tests need a few seconds,
 /// and the rest is for slow machines.
@@ -38,9 +46,17 @@ static ENGINE: LazyLock<Engine> = LazyLock::new(|| {
 
 /// What the host keeps for each running module.
 pub struct Host {
-    /// Everything the module printed.
-    pub output: String,
+    wasi: WasiP1Ctx,
+    /// What the module writes to stderr. The context has a clone, which shares its content.
+    stderr: MemoryOutputPipe,
     limits: StoreLimits,
+}
+
+impl Host {
+    /// Everything the module printed so far.
+    pub fn output(&self) -> String {
+        String::from_utf8(self.stderr.contents().into()).expect("only UTF-8 is printed")
+    }
 }
 
 /// A compiled module. Compiling takes much longer than starting it, so a test that needs
@@ -56,9 +72,8 @@ impl Program {
         let module =
             Module::new(&ENGINE, wat).unwrap_or_else(|error| panic!("invalid WAT: {error:?}"));
         let mut linker = Linker::new(&ENGINE);
-        let _ = linker
-            .func_wrap("gleam", "print", print)
-            .expect("the import is defined once");
+        add_to_linker_sync(&mut linker, |host: &mut Host| &mut host.wasi)
+            .expect("the imports are defined once");
         define_test_imports(&mut linker).expect("the imports are defined once");
         Self { module, linker }
     }
@@ -72,7 +87,9 @@ impl Program {
     /// second can be shorter, because it ends with the current epoch.
     pub fn start_with_time_limit(&self, seconds: u64) -> (Store<Host>, Instance) {
         let limits = StoreLimitsBuilder::new().memory_size(MEMORY_LIMIT).build();
-        let host = Host { output: String::new(), limits };
+        let stderr = MemoryOutputPipe::new(OUTPUT_LIMIT);
+        let wasi = WasiCtxBuilder::new().stderr(stderr.clone()).build_p1();
+        let host = Host { wasi, stderr, limits };
         let mut store = Store::new(&ENGINE, host);
         store.limiter(|host| &mut host.limits);
         store.set_epoch_deadline(seconds);
@@ -82,13 +99,6 @@ impl Program {
             .unwrap_or_else(|error| panic!("the module can't be started: {error:?}"));
         (store, instance)
     }
-}
-
-/// The import `gleam.print(pointer, length)`, which here collects the text.
-fn print(mut caller: Caller<'_, Host>, pointer: u32, length: u32) -> wasmtime::Result<()> {
-    let text = read_text(&mut caller, pointer, length)?;
-    caller.data_mut().output.push_str(&text);
-    Ok(())
 }
 
 fn memory(caller: &mut Caller<'_, Host>) -> wasmtime::Result<Memory> {
@@ -108,9 +118,18 @@ fn define_test_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
         .func_wrap("test", "two", || 2)?
         .func_wrap("test", "nothing", || {})?
         .func_wrap("test", "length", |_pointer: u32, length: u32| i64::from(length))?
+        .func_wrap("test", "check", check)?
         .func_wrap("test", "repeat", repeat)?
         .func_wrap("test", "describe", describe)?;
     Ok(())
+}
+
+/// Traps if the text isn't `aééé`. It has a String as an argument, but no result.
+fn check(mut caller: Caller<'_, Host>, pointer: u32, length: u32) -> wasmtime::Result<()> {
+    match read_text(&mut caller, pointer, length)?.as_str() {
+        "aééé" => Ok(()),
+        text => Err(wasmtime::Error::msg(format!("the wrong text: {text}"))),
+    }
 }
 
 fn repeat(mut caller: Caller<'_, Host>, pointer: u32, length: u32, times: i64) -> wasmtime::Result<u32> {

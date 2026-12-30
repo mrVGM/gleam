@@ -62,6 +62,7 @@ mod operator_values;
 mod operators;
 mod panics;
 mod pipelines;
+mod printing;
 mod program_stack;
 mod record_values;
 mod records;
@@ -186,7 +187,7 @@ pub struct Run {
 pub fn run_wat(wat: &str) -> Run {
     let (mut store, instance) = Program::new(wat).start();
     let trap = call(&mut store, &instance, "main").err();
-    Run { output: store.into_data().output, trap }
+    Run { output: store.data().output(), trap }
 }
 
 /// Runs `main` of a Gleam module, with the checks of `run_program`.
@@ -266,7 +267,7 @@ fn run_checking_heap(mut objects: Objects, expected_blocks: u32) -> Run {
         check_all_released(&mut objects.heap, expected_blocks);
         objects.check();
     }
-    Run { output: objects.heap.store.into_data().output, trap }
+    Run { output: objects.heap.store.data().output(), trap }
 }
 
 /// Calls the exported `main`, as every host does. The heap can't be checked, because the
@@ -277,7 +278,7 @@ fn run_keeping_freed(mut heap: Heap, expected_blocks: u32) -> Run {
     if trap.is_none() {
         check_all_released(&mut heap, expected_blocks);
     }
-    Run { output: heap.store.into_data().output, trap }
+    Run { output: heap.store.data().output(), trap }
 }
 
 fn check_all_released(heap: &mut Heap, expected_blocks: u32) {

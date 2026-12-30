@@ -118,20 +118,20 @@ fn length(text: String) -> Int
 @external(webassembly, "test", "repeat")
 fn repeat(text: String, times: Int) -> String
 
-@external(webassembly, "gleam", "print")
-fn print(text: String) -> Nil
+@external(webassembly, "test", "check")
+fn check(text: String) -> Nil
 
 pub fn main() {
   let text = "a" <> repeat("é", 3)
   echo length(text)
   echo length("")
   echo length(repeat("ab", 100_000))
-  print(text <> "\n")
-  print(repeat(text, 2))
+  check(text)
+  echo check("a" <> repeat("é", 3))
   echo text
 }
 "#,
-        "7\n0\n200000\naééé\naéééaééé\"aééé\"\n"
+        "7\n0\n200000\nNil\n\"aééé\"\n"
     );
 }
 
