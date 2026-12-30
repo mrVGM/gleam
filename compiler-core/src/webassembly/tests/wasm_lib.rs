@@ -77,6 +77,36 @@ pub fn main() {
 }
 
 #[test]
+fn float_to_string() {
+    assert_prints(
+        r#"
+import wasm_lib.{float_to_string, println}
+
+fn count(n: Int) -> String {
+  case n {
+    0 -> float_to_string(-1.5e300)
+    _ -> {
+      let _ = float_to_string(0.1)
+      count(n - 1)
+    }
+  }
+}
+
+pub fn main() {
+  println(float_to_string(2.0))
+  println("pi is " <> float_to_string(3.14159) <> ".")
+  let text = float_to_string(0.1 +. 0.2)
+  println(text)
+  echo text == "0.30000000000000004"
+  println(count(10_000))
+}
+"#,
+        "2.0\npi is 3.14159.\n0.30000000000000004\n-1.5e300\n",
+        "True\n",
+    );
+}
+
+#[test]
 fn print_as_a_value_and_in_a_tail_call() {
     assert_prints(
         r#"

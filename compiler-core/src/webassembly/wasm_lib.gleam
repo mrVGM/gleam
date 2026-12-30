@@ -17,6 +17,11 @@ pub fn print(text: String) -> Nil
 @external(webassembly, "gleam_runtime", "print_error")
 pub fn print_error(text: String) -> Nil
 
+/// Returns the shortest text that stands for exactly this number, such as `2.0`,
+/// `0.1` or `1.0e-7`. It is the same text that `echo` prints.
+@external(webassembly, "gleam_runtime", "float_to_string")
+pub fn float_to_string(number: Float) -> String
+
 /// Prints text to stdout, with a newline after it.
 pub fn println(text: String) -> Nil {
   print(text <> "\n")

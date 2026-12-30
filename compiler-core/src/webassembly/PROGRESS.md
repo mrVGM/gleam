@@ -33,7 +33,7 @@ What works:
 - `@external(webassembly, ...)` calls functions of the host, with Int, Float, Bool, Nil
   and String.
 - `wasm_lib.gleam` can be copied into a project. It has `print` and `println` for stdout, and
-  `print_error` and `println_error` for stderr.
+  `print_error` and `println_error` for stderr, and `float_to_string`.
 - `gleam run --target wasm` links the program with WASI and runs it in wasmtime, inside the `gleam` process
   (`compiler-cli/src/run_wasm.rs`). `echo` and panics print to stderr. The exit code is 1 after a
   panic or another trap, and 130 after Ctrl+C.

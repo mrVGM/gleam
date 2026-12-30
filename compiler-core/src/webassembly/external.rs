@@ -28,11 +28,33 @@ pub const WASI_MODULE: &str = "wasi_snapshot_preview1";
 /// The module of the functions in `runtime.wat` that Gleam code can call. It isn't imported.
 pub const RUNTIME_MODULE: &str = "gleam_runtime";
 
-/// The functions of `RUNTIME_MODULE`, with their arguments and results. The name in `runtime.wat`
-/// is `$rt.lib_<name>`. All of them need WASI.
-const RUNTIME_FUNCTIONS: &[(&str, &[ExternalType], ExternalType)] = &[
-    ("print", &[ExternalType::String], ExternalType::Nil),
-    ("print_error", &[ExternalType::String], ExternalType::Nil),
+/// A function of `RUNTIME_MODULE`. Its name in `runtime.wat` is `$rt.lib_<name>`.
+struct RuntimeFunction {
+    name: &'static str,
+    arguments: &'static [ExternalType],
+    result: ExternalType,
+    needs_wasi: bool,
+}
+
+const RUNTIME_FUNCTIONS: &[RuntimeFunction] = &[
+    RuntimeFunction {
+        name: "print",
+        arguments: &[ExternalType::String],
+        result: ExternalType::Nil,
+        needs_wasi: true,
+    },
+    RuntimeFunction {
+        name: "print_error",
+        arguments: &[ExternalType::String],
+        result: ExternalType::Nil,
+        needs_wasi: true,
+    },
+    RuntimeFunction {
+        name: "float_to_string",
+        arguments: &[ExternalType::Float],
+        result: ExternalType::String,
+        needs_wasi: false,
+    },
 ];
 
 /// Why a declaration of a runtime function is wrong.
@@ -124,7 +146,15 @@ impl External {
 
     /// Whether a program that uses it has to import WASI.
     pub fn needs_wasi(&self) -> bool {
-        self.module == WASI_MODULE || self.is_in_runtime()
+        self.module == WASI_MODULE
+            || self.runtime_function().is_some_and(|function| function.needs_wasi)
+    }
+
+    /// The function in `runtime.wat`, if it is one of those and exists.
+    fn runtime_function(&self) -> Option<&'static RuntimeFunction> {
+        RUNTIME_FUNCTIONS
+            .iter()
+            .find(|function| self.is_in_runtime() && function.name == self.function)
     }
 
     /// Whether `runtime.wat` has it. Then it needs no import.
@@ -137,9 +167,8 @@ impl External {
         if !self.is_in_runtime() {
             return Ok(());
         }
-        let function = RUNTIME_FUNCTIONS.iter().find(|(name, _, _)| *name == self.function);
-        let Some((_, arguments, result)) = function else {
-            let existing = RUNTIME_FUNCTIONS.iter().map(|(name, _, _)| *name).collect();
+        let Some(RuntimeFunction { arguments, result, .. }) = self.runtime_function() else {
+            let existing = RUNTIME_FUNCTIONS.iter().map(|function| function.name).collect();
             return Err(RuntimeFunctionProblem::Unknown { existing });
         };
         if self.arguments != *arguments || self.result != *result {

@@ -175,14 +175,18 @@ pub fn yield() -> Bool
     }
 }
 
-/// The host needs nothing but WASI for them, and only if they are used.
+/// The host needs nothing but WASI for them, and only if one that prints is used.
 #[test]
 fn runtime_functions() {
     let print = r#"@external(webassembly, "gleam_runtime", "print")
 fn print(text: String) -> Nil
+
+@external(webassembly, "gleam_runtime", "float_to_string")
+fn float_to_string(number: Float) -> String
 "#;
     for (main, expected) in [
-        ("pub fn main() { print(\"a\") }", &["fd_write"][..]),
+        ("pub fn main() { float_to_string(1.5) }", &[][..]),
+        ("pub fn main() { print(\"a\") }", &["fd_write"]),
         ("pub fn main() { print }", &["fd_write"]),
         ("pub fn main() { 1 }", &[]),
     ] {

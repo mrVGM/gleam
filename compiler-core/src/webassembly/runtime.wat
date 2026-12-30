@@ -2880,6 +2880,18 @@
 (func $rt.lib_print_error (param $text i32) (param $length i32)
   (call $rt.write (i32.const 2) (local.get $text) (local.get $length)))
 
+;; Returns a new String with the text of a Float, as echo prints it.
+(func $rt.lib_float_to_string (param $number f64) (result i32)
+  (local $length i32)
+  (local $string i32)
+  (local.set $length (call $rt.write_float (local.get $number)))
+  (local.set $string (call $rt.create_string (local.get $length)))
+  (memory.copy
+    (i32.add (local.get $string) (i32.const 8))
+    (i32.const 2016)
+    (local.get $length))
+  (local.get $string))
+
 ;; ---------------------------------------------------------------------------------------
 ;; Panics
 ;; ---------------------------------------------------------------------------------------

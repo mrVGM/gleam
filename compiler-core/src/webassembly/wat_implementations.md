@@ -435,7 +435,9 @@ The type checker rejects all other types for now, and external types.
   have no import, and the call goes to `$rt.lib_<name>` in `runtime.wat`. They handle memory
   themselves, so Gleam code never sees an address. Only functions from the list in `external.rs`
   can be declared, with exactly the types there. Anything else is an error when linking, also if
-  nothing uses the declaration. A new function needs an entry in that list, its code in
+  nothing uses the declaration. The list also says which ones need WASI: `float_to_string`
+  doesn't, but a program that imports `wasm_lib` always does, because `println` in it counts as
+  used. A new function needs an entry in that list, its code in
   `runtime.wat` and a declaration in `wasm_lib.gleam`.
 - **`wasm_lib.gleam`** has these declarations, and functions that are built on them, such as
   `println`. Users copy it into their project.

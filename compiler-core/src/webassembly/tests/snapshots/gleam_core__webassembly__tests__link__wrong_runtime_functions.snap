@@ -11,7 +11,7 @@ error: Invalid WebAssembly runtime function
 The function `app.a` is declared as the external function `unknown` of
 `gleam_runtime`, which does not exist.
 
-Hint: These functions exist: print, print_error.
+Hint: These functions exist: print, print_error, float_to_string.
 
 
 ----------
@@ -25,7 +25,7 @@ error: Invalid WebAssembly runtime function
 The function `app.a` is declared as the external function `alloc` of
 `gleam_runtime`, which does not exist.
 
-Hint: These functions exist: print, print_error.
+Hint: These functions exist: print, print_error, float_to_string.
 
 
 ----------
