@@ -49,6 +49,8 @@ sourcemap = "9"
 indexmap = "2.12.1"
 # ANSI terminal output and escaping
 anstream = "1"
+# Converting WebAssembly text to the binary format
+wat = "1"
 
 src-span.workspace = true
 num-bigint.workspace = true

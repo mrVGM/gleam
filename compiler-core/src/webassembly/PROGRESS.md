@@ -26,9 +26,10 @@ What works:
 - Tests compile one or more Gleam modules to real WAT and run `main` of the last one in wasmtime.
   `assert_run!` checks what it prints, that it releases everything, that it never uses a
   freed object, and that the heap is intact.
-- `gleam build --target wasm` writes the WAT of each module, and one linked file,
-  which exports `_start` and `memory`. It has no imports, unless its code uses external functions
-  or the project has `wasi = true`. With WASI, it imports `fd_write` and can print.
+- `gleam build --target wasm` writes the WAT of each module, and the linked program as
+  `<package>.wat` and `<package>.wasm`. It exports `_start` and
+  `memory`. It has no imports, unless its code uses external functions or the project has
+  `wasi = true`. With WASI, it imports `fd_write` and can print.
 - `@external(webassembly, ...)` calls functions of the host, with Int, Float, Bool, Nil
   and String.
 - `wasm_lib.gleam` can be copied into a project. It has `print` and `println` for stdout, and
@@ -45,8 +46,8 @@ What works:
   - Panics print only their message, such as `panic: Still working on it`, and then trap.
     `todo`, `assert` and `let assert` have the same `panic: ` before it.
   - For everything else `lower.rs` panics with the name of the missing feature, which
-    `gleam build` shows as a bug of the compiler. The linked file of an earlier build stays
-    as it was. This also happens in constants and functions that nothing uses and branches
+    `gleam build` shows as a bug of the compiler. The linked files of an earlier build stay
+    as they were. This also happens in constants and functions that nothing uses and branches
     that never run. Only code after an op that never returns is skipped.
 - The tour samples that need nothing else run in the tests too, with `assert_run!` next to
   `assert_wasm!`.
@@ -137,7 +138,8 @@ Not decided yet:
 - Imports of modules, with qualified, aliased and unqualified functions, constants
   and constructors
 - External functions of the host
-- One file for the whole program, `build/dev/webassembly/<package>.wat`
+- One program from all modules, `build/dev/webassembly/<package>.wat`, and the same in the binary
+  format, `<package>.wasm`, which browsers, node and bun can load
 
 ## Tour lessons used
 

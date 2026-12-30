@@ -393,6 +393,9 @@ may contain an absolute address or table index:
   `_start` calls `$init`, then the program's `main`, and releases its result. WASI runtimes
   call the function with this name. It is left out
   if the main module has no public `main` without arguments.
+- The build also converts the linked file to the binary format, `<package>.wasm`, with the crate
+  `wat`. Names of functions are kept for backtraces. Text that can't be converted is a bug of the
+  compiler, so it panics before it writes either file.
 - The linked file is one `(module $<package> ...)`. The files of the modules have no such
   wrapper and aren't valid on their own, because they use the runtime. A program exports only
   `_start` and `memory`, and `create_string` if an import results in a String.
@@ -456,6 +459,8 @@ In `compiler-core/src/webassembly/`:
 **Outside the directories Claude may edit.** Each needs approval before its stage starts:
 
 - `compiler-core/Cargo.toml`: `wasmtime` dev-dependency (stage 1)
+- `compiler-core/Cargo.toml`: `wat` dependency, for the `.wasm` file
+- `compiler-core/src/codegen.rs`: writes the linked files
 - `compiler-cli/Cargo.toml`: `wasmtime` dependency (stage 6)
 - `compiler-cli/src/run.rs`: replace the panic for this target (stage 6)
 - `Cargo.lock`, and `deny.toml` if wasmtime's license isn't on its allowed list

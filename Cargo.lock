@@ -1911,6 +1911,7 @@ dependencies = [
  "vec1",
  "wasmtime",
  "wasmtime-wasi",
+ "wat",
  "xxhash-rust",
 ]
 

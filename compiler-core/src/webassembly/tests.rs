@@ -62,6 +62,7 @@ mod operator_values;
 mod operators;
 mod panics;
 mod pipelines;
+mod output_files;
 mod printing;
 mod program_stack;
 mod record_values;

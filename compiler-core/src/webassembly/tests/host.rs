@@ -78,10 +78,10 @@ pub struct Program {
 }
 
 impl Program {
-    /// Panics if the WAT is invalid.
-    pub fn new(wat: &str) -> Self {
+    /// Takes WAT or the binary format, and panics if it is invalid.
+    pub fn new(code: impl AsRef<[u8]>) -> Self {
         let module =
-            Module::new(&ENGINE, wat).unwrap_or_else(|error| panic!("invalid WAT: {error:?}"));
+            Module::new(&ENGINE, code).unwrap_or_else(|error| panic!("invalid code: {error:?}"));
         let mut linker = Linker::new(&ENGINE);
         add_to_linker_sync(&mut linker, |host: &mut Host| &mut host.wasi)
             .expect("the imports are defined once");

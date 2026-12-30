@@ -18,7 +18,7 @@ use crate::{
     type_::ModuleInterface,
     webassembly::{
         expr::module_to_fragment,
-        link::{Fragment, Wasi, link},
+        link::{Fragment, Wasi, link, to_binary},
     },
 };
 use ecow::EcoString;
@@ -362,8 +362,7 @@ fn links_path(package_directory: &Utf8Path, module: &EcoString) -> Utf8PathBuf {
     package_directory.join(format!("{module}.links.json"))
 }
 
-/// Joins the files that `WebAssembly` wrote for each module into a single one for
-/// the whole program.
+/// Joins the files that `WebAssembly` wrote for each module into a single program.
 #[derive(Debug)]
 pub struct WebAssemblyLinker<'a> {
     /// The directory that holds the output of every package.
@@ -375,6 +374,7 @@ impl<'a> WebAssemblyLinker<'a> {
         Self { build_directory }
     }
 
+    /// Writes the program as text and in the binary format, which is what most hosts need.
     pub fn render(
         &self,
         io: &(impl FileSystemReader + FileSystemWriter),
@@ -382,13 +382,21 @@ impl<'a> WebAssemblyLinker<'a> {
         modules: &imbl::HashMap<EcoString, ModuleInterface>,
         wasi: Wasi,
     ) -> Result<()> {
-        let path = self.build_directory.join(format!("{root_package}.wat"));
-        match self.link(io, root_package, modules, wasi)? {
-            Some(output) => io.write(&path, &output),
-            // The main module was removed since the last build.
-            None if io.is_file(&path) => io.delete_file(&path),
-            None => Ok(()),
+        let text_path = self.build_directory.join(format!("{root_package}.wat"));
+        let binary_path = self.build_directory.join(format!("{root_package}.wasm"));
+        if let Some(text) = self.link(io, root_package, modules, wasi)? {
+            // If this fails, both files of the last build stay as they are.
+            let binary = to_binary(&text);
+            io.write(&text_path, &text)?;
+            return io.write_bytes(&binary_path, &binary);
         }
+        // The main module may have been removed since the last build.
+        for path in [text_path, binary_path] {
+            if io.is_file(&path) {
+                io.delete_file(&path)?;
+            }
+        }
+        Ok(())
     }
 
     /// The code of the whole program, or `None` if there is no module with the name of the root

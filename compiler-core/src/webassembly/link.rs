@@ -155,6 +155,15 @@ pub fn link(
     Ok(Some(format!("(module ${main}\n{program})\n")))
 }
 
+/// Converts the text of a linked program to the binary format, which keeps the names of functions.
+///
+/// It checks the syntax and the names, but not the types. Panics if they are wrong, because only a
+/// bug of the compiler can cause that.
+pub fn to_binary(wat: &str) -> Vec<u8> {
+    wat::parse_str(wat)
+        .unwrap_or_else(|error| panic!("The compiler generated invalid WebAssembly: {error}"))
+}
+
 /// Checks the declarations of runtime functions, also of those that nothing uses, because the code
 /// of the module calls them.
 fn check_externals(fragments: &[Fragment]) -> Result<()> {
