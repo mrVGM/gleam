@@ -35,17 +35,17 @@ retained and released.
 Also decided:
 
 - **Printing** is one import, `fd_write` of WASI preview 1 (`wasi_snapshot_preview1`), so
-  every runtime with this version of WASI can run a program. `$rt.print` calls it to write to
-  stderr, as `echo` does on the other targets. WASI reads the text from the memory of the
+  every runtime with this version of WASI can run a program. `echo` writes to stderr with it, as
+  on the other targets, and Gleam code can print to stdout and stderr with `wasm_lib.gleam`. WASI reads the text from the memory of the
   program, which `runtime.wat` exports as `memory`. Printing never fails: text that can't be
   written is left out. Preview 2 would need a component around the program.
 - **WASI is only imported when it is needed**, so a simple program runs in any host. That is if
-  its code uses an external function of WASI, or if the `gleam.toml` of the root project has
+  its code uses an external function of WASI or a function that prints, or if the `gleam.toml` of the root project has
   `wasi = true` in the section `[webassembly]`. Otherwise the linker adds a `$rt.fd_write` that
   always fails, so `echo` prints nothing and a panic only traps. `gleam run` always links with
   WASI, but only in memory. The built file follows the setting.
 - **External functions** use `@external(webassembly, "<module>", "<function>")`. Each
-  one is an import, which the host must already provide. Linking other `.wat` files with
+  one is an import, which the host must already provide, except for those of `gleam_runtime`. Linking other `.wat` files with
   functions was implemented and then removed on purpose. See "External functions" below.
 - **Int** is a wrapping `i64`. `x / 0` and `x % 0` give 0, as in Gleam elsewhere.
 - **Where wasmtime goes:** `compiler-core` is also built for the browser, so there it
@@ -427,6 +427,14 @@ The type checker rejects all other types for now, and external types.
   the module stays the same. `gleam run` has only the functions of WASI, and wasmtime names the one that is missing. WASI functions take
   addresses, so they can't print a String. So for now, externals are only useful with a host
   that provides its own functions.
+- **Runtime functions** are externals of the reserved module `gleam_runtime`, such as `print`. They
+  have no import, and the call goes to `$rt.lib_<name>` in `runtime.wat`. They handle memory
+  themselves, so Gleam code never sees an address. Only functions from the list in `external.rs`
+  can be declared, with exactly the types there. Anything else is an error when linking, also if
+  nothing uses the declaration. A new function needs an entry in that list, its code in
+  `runtime.wat` and a declaration in `wasm_lib.gleam`.
+- **`wasm_lib.gleam`** has these declarations, and functions that are built on them, such as
+  `println`. Users copy it into their project.
 - **Cached modules** have no syntax tree, so each module also gets a `<module>.links.json`
   for the linker, with its externals and the functions that its code uses (`Links`).
 - Functions and constants that can't run on this target are left out, because they need a function
@@ -440,7 +448,8 @@ In `compiler-core/src/webassembly/`:
 - `wasm_value.rs`: renumbered type ids
 - `lower.rs`, `wat_op.rs`, `runtime.wat`: new
 - `link.rs`: runtime, inits, start function
-- `external.rs`: external functions
+- `external.rs`: external functions, and the list of runtime functions
+- `wasm_lib.gleam`: the runtime functions for users, to copy into a project
 - `tests/`: `assert_wasm!` keeps its `WasmOp` snapshots, through a new
   `module_to_op_string`. A new `assert_run!` runs a program and checks what it prints.
 

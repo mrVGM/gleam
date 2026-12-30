@@ -31,8 +31,10 @@ What works:
   or the project has `wasi = true`. With WASI, it imports `fd_write` and can print.
 - `@external(webassembly, ...)` calls functions of the host, with Int, Float, Bool, Nil
   and String.
+- `wasm_lib.gleam` can be copied into a project. It has `print` and `println` for stdout, and
+  `print_error` and `println_error` for stderr.
 - `gleam run --target wasm` links the program with WASI and runs it in wasmtime, inside the `gleam` process
-  (`compiler-cli/src/run_wasm.rs`). All output goes to stderr. The exit code is 1 after a
+  (`compiler-cli/src/run_wasm.rs`). `echo` and panics print to stderr. The exit code is 1 after a
   panic or another trap, and 130 after Ctrl+C.
 - Programs can use all types, and everything in the list "Implemented"
   below except UTF codepoints in bit arrays. These are still missing or simpler
@@ -301,7 +303,7 @@ Not decided yet:
 - `gleam run -m` with another module, `gleam test` and `gleam dev` show an error, because only
   the module named after the package is linked.
 - Programs can't read the arguments of `gleam run`.
-- Programs can only print to stderr, with `echo` or a panic. Nothing prints to stdout, or prints a
-  String without quotes and escapes.
+- A project with `wasm_lib.gleam` in it only compiles for WebAssembly, because its functions have no
+  implementation for the other targets. A program that imports it always needs WASI.
 - A failed `let assert` doesn't report the value that didn't match, and a failed
   `assert` doesn't report the operands or arguments of its condition.

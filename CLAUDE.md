@@ -23,10 +23,13 @@ Focus on step 2 for now.
 
 `@external(webassembly, "<module>", "<function>")` calls a function that
 the host, such as wasmtime, already provides. Functions can't come from other
-`.wat` files. Only Int, Float, Bool, Nil and String can be passed so far, and
-other types need a decision of the user first. See "External functions" in
-`wat_implementations.md`. Skip the tour lessons "Externals" and "Multi target
-externals", because they use Erlang and JavaScript code.
+`.wat` files. Only the module name `gleam_runtime` is different: it stands for a
+fixed list of functions in `runtime.wat`, such as `print`, which
+`wasm_lib.gleam` declares for users. Only Int, Float, Bool, Nil and String can
+be passed so far, and other types need a decision of the user first. See
+"External functions" in `wat_implementations.md`. Skip the tour lessons
+"Externals" and "Multi target externals", because they use Erlang and JavaScript
+code.
 
 ## Development loop
 
