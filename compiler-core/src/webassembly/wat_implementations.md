@@ -57,9 +57,10 @@ Decided for now, and may change later:
 - **Variants without fields** are fixed objects of each module that uses them, created at
   start, so using `None` doesn't allocate. Without a name, an object holds only its variant
   index, so a module needs one for each index and not for each variant.
-- **`echo` prints only a fixed text** for a list (`Internal List`), and in the same way
-  `Internal Record`, `Internal Tuple`, `Internal BitArray` and `Internal Function`. Printing
-  their content comes later. Until then the names of variants aren't stored, and the pointer
+- **`echo` prints the same as on JavaScript**, such as `#([1, 2], <<3:size(4)>>)`, except that a list
+  of Ints is always a list, and never `charlist.from_string("Hi")`. That is only useful on Erlang.
+- **`echo` prints only a fixed text** for a record (`Internal Record`) and a function
+  (`Internal Function`). Printing their content comes later. Until then the names of variants aren't stored, and the pointer
   to the name is 0.
 - **`echo` of a Float** prints the shortest digits that are read back as the same number:
   `2.0`, `0.1`, `-0.0`, with an exponent from 1e21 up and below 0.000001, such as `1.0e21` and

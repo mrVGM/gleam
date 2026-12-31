@@ -2101,9 +2101,9 @@
 ;; Echo
 ;; ---------------------------------------------------------------------------------------
 ;;
-;; Prints Nil, Int, Bool and String as they are written in Gleam, with the same text as on the
-;; other targets. For now, every other type has a fixed text, such as Internal List, which says
-;; nothing about the content of the value.
+;; Prints values as they are written in Gleam, with the same text as on the other targets, except
+;; that a list of Ints is always printed as a list and never as a charlist. For now, records and
+;; functions have a fixed text, such as Internal Record, which says nothing about their content.
 ;;
 ;; All text goes through $rt.print, which collects it in a buffer, because each call of
 ;; $rt.fd_write is slow. $rt.flush writes it at the end of each echo and panic.
@@ -2123,10 +2123,15 @@
 ;;   1848 - 1852   the letters of the short escapes for the characters 9 to 13, with 0 in the
 ;;                 place of 11, which has none
 ;;   1856 - 1871   the hexadecimal digits
-;;   1872          "Internal List"
+;;   1872          a comma and a space
+;;   1876          "["
+;;   1880          "]"
+;;   1884          "#("
 ;;   1888          "Internal Record"
-;;   1904          "Internal BitArray"
-;;   1928          "Internal Tuple"
+;;   1904          ")"
+;;   1908          "<<"
+;;   1912          ">>"
+;;   1920          ":size("
 ;;   1944 - 1960   "Internal Function"
 ;;   1968          "Infinity"
 ;;   1984          "NaN"
@@ -2145,10 +2150,15 @@
 (data (i32.const 1840) "\\u{0000}")
 (data (i32.const 1848) "tn\00fr")
 (data (i32.const 1856) "0123456789ABCDEF")
-(data (i32.const 1872) "Internal List")
+(data (i32.const 1872) ", ")
+(data (i32.const 1876) "[")
+(data (i32.const 1880) "]")
+(data (i32.const 1884) "#(")
 (data (i32.const 1888) "Internal Record")
-(data (i32.const 1904) "Internal BitArray")
-(data (i32.const 1928) "Internal Tuple")
+(data (i32.const 1904) ")")
+(data (i32.const 1908) "<<")
+(data (i32.const 1912) ">>")
+(data (i32.const 1920) ":size(")
 (data (i32.const 1944) "Internal Function")
 (data (i32.const 1968) "Infinity")
 (data (i32.const 1984) "NaN")
@@ -2232,7 +2242,92 @@
   (call $rt.flush))
 
 ;; Prints a value without a newline. Traps for a tag that doesn't exist.
+;;
+;; Recursion could overflow the wasm stack when values are nested deeply. So this uses the work
+;; stack of $rt.release, which is empty before and after. It has one item for each list and tuple
+;; that is opened but not closed yet, with the innermost one on top. A list needs only one,
+;; however long it is.
+;;
+;; An item isn't a Gleam value, but says where to go on: the tag, and as data an address in the
+;; lower 4 bytes and a position in the upper 4 bytes. It doesn't count as a reference.
+;;
+;;   List    the address of the next cell, or 0 at the end, and 0 before the first element or 1
+;;           after it
+;;   Tuple   the address of the object, and the index of the next field
+;;
+;; While something is on the work stack, nothing may be released. So the host must not call the
+;; program from its fd_write.
 (func $rt.print_value (param $tag i32) (param $data i64)
+  (call $rt.print_start (local.get $tag) (local.get $data))
+  (loop $next
+    (if (i32.eqz (i32.load offset=4 (global.get $rt.work_stack)))
+      (then (return)))
+    (call $rt.stack_pop (global.get $rt.work_stack))
+    (local.set $data)
+    (local.set $tag)
+    (if (i32.eq (local.get $tag) (global.get $rt.tag_list))
+      (then
+        (call $rt.print_next_element
+          (i32.wrap_i64 (local.get $data))
+          (i32.wrap_i64 (i64.shr_u (local.get $data) (i64.const 32)))))
+      (else
+        (call $rt.print_next_field
+          (local.get $tag)
+          (i32.wrap_i64 (local.get $data))
+          (i32.wrap_i64 (i64.shr_u (local.get $data) (i64.const 32))))))
+    (br $next)))
+
+;; Pushes an item for $rt.print_value to the work stack.
+(func $rt.print_later (param $tag i32) (param $address i32) (param $position i32)
+  (call $rt.stack_push
+    (global.get $rt.work_stack)
+    (local.get $tag)
+    (i64.or
+      (i64.extend_i32_u (local.get $address))
+      (i64.shl (i64.extend_i32_u (local.get $position)) (i64.const 32)))))
+
+;; Prints the next element of a list, or the end of the list. $cell is the cell of the element, or
+;; 0, and $position is 0 for the first one. An element that holds other values is only started.
+(func $rt.print_next_element (param $cell i32) (param $position i32)
+  (if (i32.eqz (local.get $cell))
+    (then
+      (call $rt.print (i32.const 1880) (i32.const 1))
+      (return)))
+  (if (local.get $position)
+    (then (call $rt.print (i32.const 1872) (i32.const 2))))
+  ;; Before the element, whose own item has to be above this one.
+  (call $rt.print_later
+    (global.get $rt.tag_list)
+    (i32.load offset=4 (local.get $cell))
+    (i32.const 1))
+  (call $rt.print_start
+    (i32.load offset=8 (local.get $cell))
+    (i64.load offset=16 (local.get $cell))))
+
+;; Prints the field of a tuple at this index, or the end after the last one. A field that holds
+;; other values is only started.
+(func $rt.print_next_field (param $tag i32) (param $object i32) (param $index i32)
+  (local $slot i32)
+  (if (i32.eq (local.get $index) (i32.load offset=8 (local.get $object)))
+    (then
+      (call $rt.print (i32.const 1904) (i32.const 1))
+      (return)))
+  (if (local.get $index)
+    (then (call $rt.print (i32.const 1872) (i32.const 2))))
+  (call $rt.print_later
+    (local.get $tag)
+    (local.get $object)
+    (i32.add (local.get $index) (i32.const 1)))
+  ;; The slots start at offset 16, which is added when loading.
+  (local.set $slot
+    (i32.add (local.get $object) (i32.shl (local.get $index) (i32.const 4))))
+  (call $rt.print_start
+    (i32.load offset=16 (local.get $slot))
+    (i64.load offset=24 (local.get $slot))))
+
+;; Prints a value, if it holds no other values. Otherwise it prints only the beginning, and
+;; pushes an item for the rest to the work stack.
+(func $rt.print_start (param $tag i32) (param $data i64)
   (if (i32.eq (local.get $tag) (global.get $rt.tag_nil))
     (then
       (call $rt.print (i32.const 1768) (i32.const 3))
@@ -2255,22 +2350,30 @@
     (then
       (call $rt.print_string (i32.wrap_i64 (local.get $data)))
       (return)))
-  ;; The fixed texts. They only need the tag, so the objects aren't read.
-  (if (i32.eq (local.get $tag) (global.get $rt.tag_list))
-    (then
-      (call $rt.print (i32.const 1872) (i32.const 13))
-      (return)))
-  (if (i32.eq (local.get $tag) (global.get $rt.tag_record))
-    (then
-      (call $rt.print (i32.const 1888) (i32.const 15))
-      (return)))
   (if (i32.eq (local.get $tag) (global.get $rt.tag_bit_array))
     (then
-      (call $rt.print (i32.const 1904) (i32.const 17))
+      (call $rt.print_bit_array (i32.wrap_i64 (local.get $data)))
+      (return)))
+  (if (i32.eq (local.get $tag) (global.get $rt.tag_list))
+    (then
+      (call $rt.print (i32.const 1876) (i32.const 1))
+      (call $rt.print_later
+        (local.get $tag)
+        (i32.wrap_i64 (local.get $data))
+        (i32.const 0))
       (return)))
   (if (i32.eq (local.get $tag) (global.get $rt.tag_tuple))
     (then
-      (call $rt.print (i32.const 1928) (i32.const 14))
+      (call $rt.print (i32.const 1884) (i32.const 2))
+      (call $rt.print_later
+        (local.get $tag)
+        (i32.wrap_i64 (local.get $data))
+        (i32.const 0))
+      (return)))
+  ;; The fixed texts. They only need the tag, so the objects aren't read.
+  (if (i32.eq (local.get $tag) (global.get $rt.tag_record))
+    (then
+      (call $rt.print (i32.const 1888) (i32.const 15))
       (return)))
   (if (i32.eq (local.get $tag) (global.get $rt.tag_function))
     (then
@@ -2314,6 +2417,38 @@
   (call $rt.print
     (local.get $start)
     (i32.sub (i32.const 1824) (local.get $start))))
+
+;; Prints a BitArray object as whole bytes, such as <<1, 255>>. If its last byte has fewer than 8
+;; bits, they are printed as a number with their size: <<1, 3:size(4)>>.
+(func $rt.print_bit_array (param $bit_array i32)
+  ;; The number of bits that are left, and the address of the next byte.
+  (local $bits i32)
+  (local $next i32)
+  (local.set $bits (i32.load offset=4 (local.get $bit_array)))
+  (local.set $next (i32.add (local.get $bit_array) (i32.const 8)))
+  (call $rt.print (i32.const 1908) (i32.const 2))
+  (block $end
+    (loop $bytes
+      (br_if $end (i32.eqz (local.get $bits)))
+      (if (i32.lt_u (local.get $bits) (i32.const 8))
+        (then
+          ;; The bits are the highest ones of the byte.
+          (call $rt.print_int
+            (i64.extend_i32_u
+              (i32.shr_u
+                (i32.load8_u (local.get $next))
+                (i32.sub (i32.const 8) (local.get $bits)))))
+          (call $rt.print (i32.const 1920) (i32.const 6))
+          (call $rt.print_int (i64.extend_i32_u (local.get $bits)))
+          (call $rt.print (i32.const 1904) (i32.const 1))
+          (br $end)))
+      (call $rt.print_int (i64.load8_u (local.get $next)))
+      (local.set $next (i32.add (local.get $next) (i32.const 1)))
+      (local.set $bits (i32.sub (local.get $bits) (i32.const 8)))
+      (if (local.get $bits)
+        (then (call $rt.print (i32.const 1872) (i32.const 2))))
+      (br $bytes)))
+  (call $rt.print (i32.const 1912) (i32.const 2)))
 
 ;; Prints a Float, in the format of $rt.write_float.
 (func $rt.print_float (param $number f64)

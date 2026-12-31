@@ -20,7 +20,7 @@ pub fn main() {
 }
 "#;
     assert_wasm!(src);
-    assert_run!(src, "Internal List\nTrue\nInternal List\nTrue\n");
+    assert_run!(src, "[1, 2, 3]\nTrue\n[1.1, 2.2, 3.3]\nTrue\n");
 }
 
 #[test]

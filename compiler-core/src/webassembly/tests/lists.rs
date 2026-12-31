@@ -23,7 +23,7 @@ pub fn main() {
 }
 "#;
     assert_wasm!(src);
-    assert_run!(src, "Internal List\nInternal List\nInternal List\n");
+    assert_run!(src, "[1, 2, 3]\n[-1, 0, 1, 2, 3]\n[1, 2, 3]\n");
 }
 
 #[test]

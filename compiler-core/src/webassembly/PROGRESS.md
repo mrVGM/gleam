@@ -42,8 +42,7 @@ What works:
 - Programs can use all types, and everything in the list "Implemented"
   below except UTF codepoints in bit arrays. These are still missing or simpler
   than on the other targets:
-  - `echo` prints only a fixed text for lists, tuples, records and functions, such as
-    `Internal List`.
+  - `echo` prints only a fixed text for records and functions, such as `Internal Record`.
   - Panics print only their message, such as `panic: Still working on it`, and then trap.
     `todo`, `assert` and `let assert` have the same `panic: ` before it.
   - For everything else `lower.rs` panics with the name of the missing feature, which
@@ -65,8 +64,7 @@ What works:
   - bit array expressions: `$rt.join_bit_arrays`, and a helper for each kind of segment
   - creating and reading lists, tuples and records, such as `$rt.create_list` and
     `$rt.get_field`
-  - printing Nil, Bool, Int, Float and String, and a fixed text for all other types:
-    `$rt.echo`. The line with the source location, colours and
+  - printing all values, but records and functions with a fixed text: `$rt.echo`. The line with the source location, colours and
     the message of `echo ... as` are missing.
   - printing the message of a panic: `$rt.panic`
 
@@ -100,11 +98,9 @@ Decisions that are not in the design:
 
 Not decided yet:
 
-- How `echo` prints the content of nested values, which was put off: whether a list of
-  printable Ints is a charlist, as on the other targets, whether a record has field labels,
-  and whether a bit array with valid UTF-8 is a string. The other targets differ for the last
-  two. Printing the names of variants needs them as fixed strings. In a prototype, that made
-  the init of a module with 4,000 variants take 8 s more to compile, so measure it.
+- How `echo` prints records. Printing the names of variants needs them as fixed strings. In a
+  prototype, that made the init of a module with 4,000 variants take 8 s more to compile, so
+  measure it.
 
 ## Implemented
 

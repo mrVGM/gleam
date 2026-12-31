@@ -171,7 +171,7 @@ fn get_first_non_empty(lists: List(List(t))) -> List(t) {
 }
 "#;
     assert_wasm!(src);
-    assert_run!(src, "Internal List\nInternal List\nInternal List\n");
+    assert_run!(src, "[1, 2, 3]\n[1, 2]\n[]\n");
 }
 
 // Simplified from https://tour.gleam.run/flow-control/multiple-subjects/

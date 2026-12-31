@@ -194,7 +194,7 @@ fn echo_nothing() {
 /// Each value is the newest one of a full stack. Neither it nor the String in the list may
 /// change.
 #[test]
-fn echo_without_content() {
+fn echo_objects() {
     let mut stack = new_stack();
     let string = stack.objects.string("a");
     let list = stack.objects.cell(string, empty_list());
@@ -207,11 +207,11 @@ fn echo_without_content() {
     stack.push(&[int(9); 15]);
     let mut expected = String::new();
     for (value, text) in [
-        (empty_list(), "Internal List\n"),
-        (list, "Internal List\n"),
+        (empty_list(), "[]\n"),
+        (list, "[\"a\"]\n"),
         (record, "Internal Record\n"),
-        (bit_array, "Internal BitArray\n"),
-        (tuple, "Internal Tuple\n"),
+        (bit_array, "<<97, 98, 99>>\n"),
+        (tuple, "#(1)\n"),
         (function, "Internal Function\n"),
     ] {
         // The test keeps a reference of its own, so dropping the value doesn't free it.
@@ -231,10 +231,94 @@ fn echo_without_content() {
     }
 }
 
+/// Also inside of a list, where a part is already in the buffer.
 #[test]
 fn echo_a_tag_that_no_type_has() {
     let mut stack = new_stack();
-    stack.push(&[(10, 0)]);
-    assert_eq!(echo(&mut stack), Err(Trap::UnreachableCodeReached));
-    assert_eq!(output(&stack), "");
+    let list = stack.objects.cell((10, 0), empty_list());
+    for value in [(10, 0), list] {
+        stack.push(&[value]);
+        assert_eq!(echo(&mut stack), Err(Trap::UnreachableCodeReached));
+        assert_eq!(output(&stack), "");
+    }
+}
+
+/// What `echo` prints for a value that the test creates, without the newline.
+fn printed(create: impl FnOnce(&mut ProgramStack) -> Value) -> String {
+    let mut stack = new_stack();
+    let value = create(&mut stack);
+    stack.push(&[value]);
+    echo(&mut stack).expect("the value can be printed");
+    let output = output(&stack);
+    output.strip_suffix('\n').expect("a newline comes last").into()
+}
+
+#[test]
+fn echo_bit_arrays() {
+    for (bits, bytes, expected) in [
+        (0, &[][..], "<<>>"),
+        (8, &[0], "<<0>>"),
+        (24, &[1, 255, 16], "<<1, 255, 16>>"),
+        (1, &[0b1000_0000], "<<1:size(1)>>"),
+        (4, &[0b0011_0000], "<<3:size(4)>>"),
+        (7, &[0b1111_1110], "<<127:size(7)>>"),
+        (15, &[7, 0b0000_0010], "<<7, 1:size(7)>>"),
+        (19, &[1, 2, 0], "<<1, 2, 0:size(3)>>"),
+    ] {
+        let output = printed(|stack| {
+            let bit_array = stack.objects.bit_array(bytes);
+            stack.objects.write(bit_array.1 as u32 + 4, &u32::to_le_bytes(bits));
+            bit_array
+        });
+        assert_eq!(output, expected);
+    }
+}
+
+/// Each kind of value is the first, a middle and the last one, and the inner values end at the
+/// same time as the outer ones.
+#[test]
+fn echo_nested_values() {
+    let output = printed(|stack| {
+        let objects = &mut stack.objects;
+        let string = objects.string("a, [b]");
+        let bit_array = objects.bit_array(&[1, 2]);
+        let empty_tuple = objects.composite(WasmValueType::Tuple, &[]);
+        let last = objects.cell(empty_list(), empty_list());
+        let list = objects.cell(empty_list(), last);
+        let inner = objects.composite(WasmValueType::Tuple, &[list, bit_array, list]);
+        let outer = objects.composite(
+            WasmValueType::Tuple,
+            &[inner, nil(), bool(true), empty_tuple, float(-0.5), string, inner],
+        );
+        let end = objects.cell(outer, empty_list());
+        objects.cell(empty_tuple, end)
+    });
+    let inner = "#([[], []], <<1, 2>>, [[], []])";
+    assert_eq!(output, format!(r##"[#(), #({inner}, Nil, True, #(), -0.5, "a, [b]", {inner})]"##));
+}
+
+/// The buffer is written many times in between.
+#[test]
+fn echo_a_long_list() {
+    const LENGTH: i64 = 1_000_000;
+    let numbers: Vec<_> = (0..LENGTH).map(|number| number.to_string()).collect();
+    let output = printed(|stack| {
+        (0..LENGTH).rev().fold(empty_list(), |list, number| stack.objects.cell(int(number), list))
+    });
+    // Not `assert_eq!`, because it would print both texts.
+    assert!(output == format!("[{}]", numbers.join(", ")), "an element is printed wrong");
+}
+
+/// Recursion would overflow the stack of wasm.
+#[test]
+fn echo_deeply_nested_values() {
+    const LEVELS: usize = 100_000;
+    let output = printed(|stack| {
+        (0..LEVELS).fold(int(5), |value, _| {
+            let tuple = stack.objects.composite(WasmValueType::Tuple, &[value, nil()]);
+            stack.objects.cell(tuple, empty_list())
+        })
+    });
+    let expected = format!("{}5{}", "[#(".repeat(LEVELS), ", Nil)]".repeat(LEVELS));
+    assert!(output == expected, "a level is printed wrong");
 }

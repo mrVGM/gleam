@@ -129,9 +129,9 @@ pub fn main() {
     );
 }
 
-/// For now, these types have a fixed text. `echo` still results in the whole value.
+/// `echo` results in the whole value. For now, records have a fixed text.
 #[test]
-fn echo_without_content() {
+fn echo_values_with_content() {
     assert_run!(
         r#"
 pub type T {
@@ -151,10 +151,10 @@ pub fn main() {
   echo Ok(list)
 }
 "#,
-        r#"Internal List
-Internal List
-Internal Tuple
-Internal Tuple
+        r#"["ab", "c"]
+[]
+#(["ab", "c"], 1)
+#()
 "ab"
 Internal Record
 Internal Record

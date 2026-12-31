@@ -25,7 +25,12 @@ pub fn main() {
 }
 "#;
     assert_wasm!(src);
-    assert_run!(src, "Internal List\nInternal List\n");
+    assert_run!(
+        src,
+        r#"[5, 4, 3, 2, 1]
+["e", "d", "c", "b", "a"]
+"#
+    );
 }
 
 /// A package can have such functions, as long as the program doesn't use them.

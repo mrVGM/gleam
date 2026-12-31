@@ -29,7 +29,12 @@ pub fn main() {
     assert_wasm!(src);
     assert_run!(
         src,
-        "Internal BitArray\nTrue\nInternal BitArray\nInternal BitArray\nInternal BitArray\n"
+        "<<3>>
+True
+<<24, 3>>
+<<72, 101, 108, 108, 111, 44, 32, 74, 111, 101, 33>>
+<<4, 2>>
+"
     );
 }
 

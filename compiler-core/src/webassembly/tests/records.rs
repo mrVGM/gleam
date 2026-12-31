@@ -50,7 +50,7 @@ pub fn main() {
 }
 "#;
     assert_wasm!(src);
-    assert_run!(src, "Internal List\n");
+    assert_run!(src, "[Internal Record, Internal Record, Internal Record]\n");
 }
 
 // https://tour.gleam.run/data-types/record-accessors/
