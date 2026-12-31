@@ -12,8 +12,9 @@ use super::{
     fragment, run_program,
 };
 use crate::webassembly::{
+    description::Descriptions,
     wasm_op::{ABinOpKind, WasmName, WasmSegmentKind},
-    wat_op::{WatConstant, WatFunction, WatModule, WatOp},
+    wat_op::{FixedRecord, WatConstant, WatFunction, WatModule, WatOp},
 };
 
 fn name(module: &str, name: &str) -> WasmName {
@@ -79,7 +80,7 @@ fn every_op() {
             WatOp::CreateTuple { fields: 2 },
             WatOp::TupleGet { index: 1 },
             WatOp::PushFixedRecord { index: 11 },
-            WatOp::CreateRecord { variant: 5, fields: 2 },
+            WatOp::CreateRecord { variant: 5, fields: 2, description: 20 },
             WatOp::RecordIsVariant { variant: 5 },
             WatOp::RecordGet { index: 1 },
             WatOp::CreateSegment { kind: WasmSegmentKind::Int, is_little_endian: false },
@@ -120,10 +121,17 @@ fn module_with_strings() {
             WatOp::SetConstant(name("my/mod", "limit")),
         ],
     };
+    let mut descriptions = Descriptions::default();
+    let four = descriptions.variant("Four", &[]);
+    let zero = descriptions.variant("Zero", &[None, Some("label".into())]);
     let module = WatModule {
         name: "my/mod".into(),
         strings: texts.map(String::from).into_iter().collect(),
-        fixed_records: [4, 0].into_iter().collect(),
+        descriptions,
+        fixed_records: [(4, four), (0, zero)]
+            .map(|(variant, description)| FixedRecord { variant, description })
+            .into_iter()
+            .collect(),
         function_values: [
             (name("my/mod", "main"), Some(8)),
             (name("my/mod", "main$1"), None),
@@ -282,6 +290,7 @@ fn module_with_function_values(
     WatModule {
         name: module.into(),
         strings: strings.iter().copied().map(String::from).collect(),
+        descriptions: Default::default(),
         fixed_records: [].into_iter().collect(),
         function_values: function_values.iter().cloned().collect(),
         constants: vec![],

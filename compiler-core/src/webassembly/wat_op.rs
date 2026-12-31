@@ -12,6 +12,7 @@ use std::fmt::{Display, Formatter, Result, Write};
 use indexmap::{IndexMap, IndexSet};
 
 use crate::webassembly::{
+    description::Descriptions,
     external::External,
     wasm_op::{ABinOpKind, WasmName, WasmSegmentKind},
     wasm_value::WasmValueType,
@@ -24,10 +25,11 @@ pub struct WatModule {
     /// The content of its string literals, including the prefixes in patterns. Each one is there
     /// once, in the order of first use.
     pub strings: IndexSet<String>,
-    /// The variant indices of the records without fields that it creates, in the order of first
-    /// use. Each index is there once, also when variants of several types have it. Such a record
-    /// holds nothing but its index, and the type checker keeps the types apart.
-    pub fixed_records: IndexSet<usize>,
+    /// What `echo` needs to print the records that it creates.
+    pub descriptions: Descriptions,
+    /// The records without fields that it creates, in the order of first use. Each one is there
+    /// once.
+    pub fixed_records: IndexSet<FixedRecord>,
     /// The functions that it uses as values, in the order of their entries in the table. A named
     /// one has the index in `strings` of its name, and a fixed object. It can also be a function
     /// of another module. An anonymous one has `None`, because each evaluation creates an object.
@@ -38,6 +40,16 @@ pub struct WatModule {
     pub functions: Vec<WatFunction>,
     /// The named functions that its code calls or uses as values, also those of other modules.
     pub used_functions: IndexSet<WasmName>,
+}
+
+/// A record without fields. Variants of several types share it if they have the same index and
+/// name, because the type checker keeps the types apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FixedRecord {
+    /// The position of its variant in the custom type.
+    pub variant: usize,
+    /// Where the description of the variant starts in `WatModule::descriptions`.
+    pub description: u32,
 }
 
 impl WatModule {
@@ -135,8 +147,10 @@ pub enum WatOp {
     /// retains it. The module is that of the function.
     PushFixedRecord { index: usize },
     /// Replaces the newest values, which are this many fields, with a record of them. There is
-    /// at least one. `variant` is the position of its variant in the custom type.
-    CreateRecord { variant: usize, fields: u32 },
+    /// at least one. `variant` is the position of its variant in the custom type, and
+    /// `description` is where that of the variant starts in `WatModule::descriptions`. The module
+    /// is that of the function.
+    CreateRecord { variant: usize, fields: u32, description: u32 },
     /// Replaces the newest value, a record, with a Bool: whether it is of the variant with this
     /// index.
     RecordIsVariant { variant: usize },
@@ -210,6 +224,9 @@ enum Pending<'a> {
 /// creates a String object, fills it from the segment, and keeps its address in the global.
 /// This is the module's own reference to the object, so the literal is never freed.
 ///
+/// The descriptions are one more data segment and global, if there are any. The init copies them
+/// to a block of memory, which is never freed either.
+///
 /// Each fixed record also has a global, and the init moves the only reference to the record there.
 /// It creates them on the program stack, one at a time. It reserves no space for that, because
 /// `$rt.init` runs first and makes a stack with 16 slots.
@@ -226,6 +243,7 @@ impl Display for WatModule {
         let Self {
             name,
             strings,
+            descriptions,
             fixed_records,
             function_values,
             constants,
@@ -241,9 +259,15 @@ impl Display for WatModule {
 
         for (index, text) in strings.iter().enumerate() {
             write!(f, "(data $string_{name}.{index} \"")?;
-            write_escaped(f, text)?;
+            write_escaped(f, text.bytes())?;
             writeln!(f, "\")")?;
             writeln!(f, "(global $string_{name}.{index} (mut i32) (i32.const 0))\n")?;
+        }
+        if descriptions.size() > 0 {
+            write!(f, "(data $descriptions_{name} \"")?;
+            write_escaped(f, descriptions.bytes())?;
+            writeln!(f, "\")")?;
+            writeln!(f, "(global $descriptions_{name} (mut i32) (i32.const 0))\n")?;
         }
         for index in 0..fixed_records.len() {
             writeln!(f, "(global $record_{name}.{index} (mut i32) (i32.const 0))\n")?;
@@ -275,11 +299,21 @@ impl Display for WatModule {
                 " (memory.init {string} (i32.add (global.get {string}) (i32.const 8)) (i32.const 0) (i32.const {length}))"
             )?;
         }
-        let record_tag = tag(WasmValueType::Record);
-        for (index, variant) in fixed_records.iter().enumerate() {
+        if descriptions.size() > 0 {
+            let segment = format!("$descriptions_{name}");
+            let size = descriptions.size();
+            writeln!(f, " (global.set {segment} (call $rt.alloc (i32.const {size})))")?;
             writeln!(
                 f,
-                " (call $rt.create_composite (i32.const {record_tag}) (i32.const {variant}) (i32.const 0) (i32.const 0))"
+                " (memory.init {segment} (global.get {segment}) (i32.const 0) (i32.const {size}))"
+            )?;
+        }
+        let record_tag = tag(WasmValueType::Record);
+        for (index, FixedRecord { variant, description }) in fixed_records.iter().enumerate() {
+            let description = description_address(name, *description);
+            writeln!(
+                f,
+                " (call $rt.create_composite (i32.const {record_tag}) (i32.const {variant}) (i32.const 0) {description})"
             )?;
             writeln!(
                 f,
@@ -321,6 +355,12 @@ impl Display for WatModule {
     }
 }
 
+/// The WAT expression for the address of the description that starts at this offset in
+/// `WatModule::descriptions`.
+fn description_address(module: &str, offset: u32) -> String {
+    format!("(i32.add (global.get $descriptions_{module}) (i32.const {offset}))")
+}
+
 /// The call that replaces the newest values, which are this many captures, with a Function object.
 /// The index is that of the function in `WatModule::function_values`, and `name` is the WAT
 /// expression for the address of its name.
@@ -334,12 +374,12 @@ fn create_function(module: &str, index: usize, captures: u32, name: &str) -> Str
     )
 }
 
-/// Prints the content of a WAT string. Only printable ASCII is written as it is, and every
+/// Prints the content of a data segment as a WAT string. Only printable ASCII is written as it is, and every
 /// other byte with its number. WAT also allows other characters, but wasmtime rejects some of
 /// them, such as those that change the direction of the text. And a line break would get the
 /// indentation that `link` adds to each line.
-fn write_escaped(f: &mut Formatter<'_>, text: &str) -> Result {
-    for byte in text.bytes() {
+fn write_escaped(f: &mut Formatter<'_>, bytes: impl Iterator<Item = u8>) -> Result {
+    for byte in bytes {
         match byte {
             b'"' | b'\\' => write!(f, "\\{}", char::from(byte))?,
             b' '..=b'~' => f.write_char(char::from(byte))?,
@@ -458,7 +498,7 @@ impl Display for WatFunction {
                 Pending::Op(WatOp::ListRest) => writeln!(f, "(call $rt.list_rest)")?,
                 Pending::Op(WatOp::CreateTuple { fields }) => {
                     let tag = tag(WasmValueType::Tuple);
-                    // A tuple has no variants, so their index and the name are 0.
+                    // A tuple has no variants, so their index and the description are 0.
                     writeln!(
                         f,
                         "(call $rt.create_composite (i32.const {tag}) (i32.const 0) (i32.const {fields}) (i32.const 0))"
@@ -476,12 +516,12 @@ impl Display for WatFunction {
                         "(call $rt.push_object (i32.const {tag}) (global.get $record_{module}.{index}))"
                     )?;
                 }
-                Pending::Op(WatOp::CreateRecord { variant, fields }) => {
+                Pending::Op(WatOp::CreateRecord { variant, fields, description }) => {
                     let tag = tag(WasmValueType::Record);
-                    // Nothing prints the name of the variant yet, so it is 0.
+                    let description = description_address(&name.module, *description);
                     writeln!(
                         f,
-                        "(call $rt.create_composite (i32.const {tag}) (i32.const {variant}) (i32.const {fields}) (i32.const 0))"
+                        "(call $rt.create_composite (i32.const {tag}) (i32.const {variant}) (i32.const {fields}) {description})"
                     )?;
                 }
                 Pending::Op(WatOp::RecordIsVariant { variant }) => {

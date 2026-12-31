@@ -55,13 +55,11 @@ Also decided:
 Decided for now, and may change later:
 
 - **Variants without fields** are fixed objects of each module that uses them, created at
-  start, so using `None` doesn't allocate. Without a name, an object holds only its variant
-  index, so a module needs one for each index and not for each variant.
-- **`echo` prints the same as on JavaScript**, such as `#([1, 2], <<3:size(4)>>)`, except that a list
+  start, so using `None` doesn't allocate. Types share them if their
+  variants have the same index and name.
+- **`echo` prints the same as on JavaScript**, such as `User(name: "Bob", ids: [1, 2])`, except that a list
   of Ints is always a list, and never `charlist.from_string("Hi")`. That is only useful on Erlang.
-- **`echo` prints only a fixed text** for a record (`Internal Record`) and a function
-  (`Internal Function`). Printing their content comes later. Until then the names of variants aren't stored, and the pointer
-  to the name is 0.
+- **`echo` prints only a fixed text** for a function (`Internal Function`).
 - **`echo` of a Float** prints the shortest digits that are read back as the same number:
   `2.0`, `0.1`, `-0.0`, with an exponent from 1e21 up and below 0.000001, such as `1.0e21` and
   `1.0e-7`. The digits are the same as in JavaScript. The others are `Infinity`, `-Infinity` and
@@ -117,7 +115,7 @@ the values that point to the object, so the object doesn't repeat it.
 | String | length in bytes, UTF-8 bytes |
 | BitArray | length in bits, bytes |
 | List cell | pointer to the next cell or 0, first element (a slot) |
-| Composite (Tuple, Record) | variant index, number of fields, pointer to the variant name (for `echo`), fields (slots) |
+| Composite (Tuple, Record) | variant index, number of fields, pointer to the description of the variant (for `echo`), fields (slots) |
 | Function | table index, number of captures, pointer to the name (a String) or 0, captures (slots) |
 
 Strings store their length because `"a\u{0000}b"` is a valid Gleam string, which a
@@ -128,7 +126,8 @@ is enough.
 
 Tuples and records share the Composite layout, so they also share the code for creating,
 reading, comparing and freeing them. They keep separate tags, which tell `echo` how to
-print them. A tuple has no variant name, so its pointer is 0, and its variant index is 0.
+print them. A tuple has no variant, so its pointer and its variant index are 0. A description has the
+name of the variant and the labels of its fields. `description.rs` explains the layout.
 
 A Function has the same layout, so it is created in the same way. Its name is
 `<module>.<name>`, which is unique in the program, or 0 for an anonymous function. The

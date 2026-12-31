@@ -5,6 +5,9 @@ expression: "compile_wat(\"\npub type P {\n  P(Int)\n  Q\n}\n\nconst a = P\n\nco
 (data $string_my/mod.0 "my/mod.f")
 (global $string_my/mod.0 (mut i32) (i32.const 0))
 
+(data $descriptions_my/mod "\10\00\00\00\01\00\00\00\11\00\00\00\00\00\00\00P\00\00\00\08\00\00\00\01\00\00\00Q\00\00\00")
+(global $descriptions_my/mod (mut i32) (i32.const 0))
+
 (global $record_my/mod.0 (mut i32) (i32.const 0))
 
 (elem $functions_my/mod func $fn_my/mod.a$1 $fn_my/mod.f)
@@ -30,7 +33,9 @@ expression: "compile_wat(\"\npub type P {\n  P(Int)\n  Q\n}\n\nconst a = P\n\nco
 (func $init_my/mod
  (global.set $string_my/mod.0 (call $rt.create_string (i32.const 8)))
  (memory.init $string_my/mod.0 (i32.add (global.get $string_my/mod.0) (i32.const 8)) (i32.const 0) (i32.const 8))
- (call $rt.create_composite (i32.const 8) (i32.const 1) (i32.const 0) (i32.const 0))
+ (global.set $descriptions_my/mod (call $rt.alloc (i32.const 32)))
+ (memory.init $descriptions_my/mod (global.get $descriptions_my/mod) (i32.const 0) (i32.const 32))
+ (call $rt.create_composite (i32.const 8) (i32.const 1) (i32.const 0) (i32.add (global.get $descriptions_my/mod) (i32.const 20)))
  (global.set $record_my/mod.0 (call $rt.pop_object (i32.const 8)))
  (global.set $functions_my/mod (table.grow $rt.functions (ref.null func) (i32.const 2)))
  (table.init $rt.functions $functions_my/mod (global.get $functions_my/mod) (i32.const 0) (i32.const 2))
@@ -56,7 +61,7 @@ expression: "compile_wat(\"\npub type P {\n  P(Int)\n  Q\n}\n\nconst a = P\n\nco
  (local $start i32)
  (local.set $start (call $rt.enter (i32.const 0) (i32.const 2)))
  (call $rt.push (i32.const 1) (i64.const 1))
- (call $rt.create_composite (i32.const 8) (i32.const 0) (i32.const 1) (i32.const 0))
+ (call $rt.create_composite (i32.const 8) (i32.const 0) (i32.const 1) (i32.add (global.get $descriptions_my/mod) (i32.const 0)))
  (call $rt.push (i32.const 6) (i64.const 0))
  (call $rt.create_list (i32.const 1))
  (call $rt.stack_pop (global.get $rt.program_stack))
@@ -88,7 +93,7 @@ expression: "compile_wat(\"\npub type P {\n  P(Int)\n  Q\n}\n\nconst a = P\n\nco
  (local $start i32)
  (local.set $start (call $rt.enter (i32.const 1) (i32.const 1)))
  (call $rt.push_copy (local.get $start) (i32.const 0))
- (call $rt.create_composite (i32.const 8) (i32.const 0) (i32.const 1) (i32.const 0))
+ (call $rt.create_composite (i32.const 8) (i32.const 0) (i32.const 1) (i32.add (global.get $descriptions_my/mod) (i32.const 0)))
  (call $rt.release_below (local.get $start) (i32.const 0) (i32.const 1))
 )
 

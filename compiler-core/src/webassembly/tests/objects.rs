@@ -171,15 +171,24 @@ impl Objects {
         self.object(WasmValueType::List, &[1, next.1 as u32], &slots(&[element]))
     }
 
+    /// A record with a description, which is no reference and must exist as long as the record.
+    pub fn described_record(&mut self, description: u32, fields: &[Value]) -> Value {
+        let words = [1, 0, fields.len() as u32, description];
+        self.object(WasmValueType::Record, &words, &slots(fields))
+    }
+
     /// A tuple, a record or a function with these fields or captures. The variant or table
     /// index is 3, which the runtime must not use for anything here.
     pub fn composite(&mut self, value_type: WasmValueType, values: &[Value]) -> Value {
-        self.object(value_type, &[1, 3, values.len() as u32, 0], &slots(values))
+        // A function has the address of its name there, or 0.
+        let description =
+            if matches!(value_type, WasmValueType::Function) { 0 } else { NO_DESCRIPTION };
+        self.object(value_type, &[1, 3, values.len() as u32, description], &slots(values))
     }
 
     /// A record of the variant with this index.
     pub fn record(&mut self, variant: u32, fields: &[Value]) -> Value {
-        let words = [1, variant, fields.len() as u32, 0];
+        let words = [1, variant, fields.len() as u32, NO_DESCRIPTION];
         self.object(WasmValueType::Record, &words, &slots(fields))
     }
 
@@ -286,6 +295,10 @@ impl Objects {
         }
     }
 }
+
+/// The address of a description in which every text is empty. Nothing uses this part of the first
+/// page, so it is all 0.
+const NO_DESCRIPTION: u32 = 60_000;
 
 pub fn tag(value_type: WasmValueType) -> u32 {
     value_type.get_value_type_id().expect("the type isn't generic").into()

@@ -2,10 +2,15 @@
 source: compiler-core/src/webassembly/tests/lower.rs
 expression: "compile_wat(\"\npub type T {\n  T(Int, Int)\n}\n\npub fn main(a: Int) {\n  let b = 2\n  let f = fn(c) {\n    let d = c\n    fn() { a + d }\n  }\n  let g = fn(a) { a + b }\n  g(f(3)())\n}\n\nfn other() {\n  #(T, fn() { Nil })\n}\n\")"
 ---
+(data $descriptions_my/mod "\18\00\00\00\01\00\00\00\19\00\00\00\00\00\00\00\19\00\00\00\00\00\00\00T\00\00\00")
+(global $descriptions_my/mod (mut i32) (i32.const 0))
+
 (elem $functions_my/mod func $fn_my/mod.main$1 $fn_my/mod.main$2 $fn_my/mod.main$3 $fn_my/mod.other$1 $fn_my/mod.other$2)
 (global $functions_my/mod (mut i32) (i32.const 0))
 
 (func $init_my/mod
+ (global.set $descriptions_my/mod (call $rt.alloc (i32.const 28)))
+ (memory.init $descriptions_my/mod (global.get $descriptions_my/mod) (i32.const 0) (i32.const 28))
  (global.set $functions_my/mod (table.grow $rt.functions (ref.null func) (i32.const 5)))
  (table.init $rt.functions $functions_my/mod (global.get $functions_my/mod) (i32.const 0) (i32.const 5))
 )
@@ -68,7 +73,7 @@ expression: "compile_wat(\"\npub type T {\n  T(Int, Int)\n}\n\npub fn main(a: In
  (local.set $start (call $rt.enter (i32.const 2) (i32.const 2)))
  (call $rt.push_copy (local.get $start) (i32.const 0))
  (call $rt.push_copy (local.get $start) (i32.const 1))
- (call $rt.create_composite (i32.const 8) (i32.const 0) (i32.const 2) (i32.const 0))
+ (call $rt.create_composite (i32.const 8) (i32.const 0) (i32.const 2) (i32.add (global.get $descriptions_my/mod) (i32.const 0)))
  (call $rt.release_below (local.get $start) (i32.const 0) (i32.const 1))
 )
 

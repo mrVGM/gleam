@@ -9,7 +9,7 @@ use super::{
     objects::{Value, empty_list, float, int, nil},
     program_stack::{ProgramStack, bool},
 };
-use crate::webassembly::wasm_value::WasmValueType;
+use crate::webassembly::{description::Descriptions, wasm_value::WasmValueType};
 
 fn new_stack() -> ProgramStack {
     ProgramStack::with_exports(r#"(export "echo" (func $rt.echo))"#, false)
@@ -209,7 +209,7 @@ fn echo_objects() {
     for (value, text) in [
         (empty_list(), "[]\n"),
         (list, "[\"a\"]\n"),
-        (record, "Internal Record\n"),
+        (record, "(1)\n"),
         (bit_array, "<<97, 98, 99>>\n"),
         (tuple, "#(1)\n"),
         (function, "Internal Function\n"),
@@ -297,6 +297,37 @@ fn echo_nested_values() {
     assert_eq!(output, format!(r##"[#(), #({inner}, Nil, True, #(), -0.5, "a, [b]", {inner})]"##));
 }
 
+#[test]
+fn echo_records() {
+    let long = "l".repeat(5000);
+    let output = printed(|stack| {
+        let mut descriptions = Descriptions::default();
+        let mut variant = |name: &str, labels: &[Option<&str>]| {
+            let labels: Vec<_> = labels.iter().map(|label| label.map(String::from)).collect();
+            descriptions.variant(name, &labels)
+        };
+        let empty = variant("Empty", &[]);
+        let one = variant("One", &[None]);
+        let mixed = variant("Mixed", &[None, Some("b"), Some("name_2")]);
+        let large = variant("Large", &[Some(&long)]);
+        assert_eq!(variant("One", &[None]), one);
+
+        let bytes: Vec<_> = descriptions.bytes().collect();
+        assert_eq!(bytes.len() as u32, descriptions.size());
+        // Another part of the first page that nothing uses.
+        let block = 20_000;
+        stack.objects.write(block, &bytes);
+
+        let objects = &mut stack.objects;
+        let empty = objects.described_record(block + empty, &[]);
+        let one = objects.described_record(block + one, &[empty]);
+        let list = objects.cell(one, empty_list());
+        let mixed = objects.described_record(block + mixed, &[int(1), list, empty]);
+        objects.described_record(block + large, &[mixed])
+    });
+    assert_eq!(output, format!("Large({long}: Mixed(1, b: [One(Empty)], name_2: Empty))"));
+}
+
 /// The buffer is written many times in between.
 #[test]
 fn echo_a_long_list() {
@@ -316,9 +347,10 @@ fn echo_deeply_nested_values() {
     let output = printed(|stack| {
         (0..LEVELS).fold(int(5), |value, _| {
             let tuple = stack.objects.composite(WasmValueType::Tuple, &[value, nil()]);
-            stack.objects.cell(tuple, empty_list())
+            let record = stack.objects.composite(WasmValueType::Record, &[tuple]);
+            stack.objects.cell(record, empty_list())
         })
     });
-    let expected = format!("{}5{}", "[#(".repeat(LEVELS), ", Nil)]".repeat(LEVELS));
+    let expected = format!("{}5{}", "[(#(".repeat(LEVELS), ", Nil))]".repeat(LEVELS));
     assert!(output == expected, "a level is printed wrong");
 }

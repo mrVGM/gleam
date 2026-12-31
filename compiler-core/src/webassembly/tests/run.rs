@@ -129,7 +129,7 @@ pub fn main() {
     );
 }
 
-/// `echo` results in the whole value. For now, records have a fixed text.
+/// `echo` results in the whole value.
 #[test]
 fn echo_values_with_content() {
     assert_run!(
@@ -156,9 +156,9 @@ pub fn main() {
 #(["ab", "c"], 1)
 #()
 "ab"
-Internal Record
-Internal Record
-Internal Record
+B(1)
+A
+Ok(["ab", "c"])
 "#
     );
 }

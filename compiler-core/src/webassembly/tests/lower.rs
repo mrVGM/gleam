@@ -66,7 +66,7 @@ fn tuple_get(tuple: WasmOp) -> WasmOp {
 
 /// The variant of all records that are made by hand.
 fn variant() -> WasmVariant {
-    WasmVariant { name: "V".into(), index: 1 }
+    WasmVariant { name: "V".into(), index: 1, labels: vec![None] }
 }
 
 fn record(fields: Vec<WasmOp>) -> WasmOp {
@@ -938,7 +938,7 @@ fn deeply_nested_arguments_of_function_values() {
 }
 
 /// It only needs a slot. The code after the panic isn't compiled, so the module doesn't have
-/// its record, and a pattern needs none. `B` and `D` have the same index, so they share one.
+/// its record, and a pattern needs none. `B` and `D` have the same index, but not the same name.
 #[test]
 fn variants_without_fields() {
     let function = lower_main(record(vec![]));
@@ -966,7 +966,11 @@ pub fn is_a(x) {
 ",
     )]);
     let module = lower_module("my/mod", &module_to_ops(&modules[0]));
-    assert_eq!(module.fixed_records.into_iter().collect::<Vec<_>>(), [2, 1]);
+    let variants: Vec<_> = module.fixed_records.iter().map(|record| record.variant).collect();
+    assert_eq!(variants, [2, 1, 1]);
+    let descriptions: Vec<_> = module.fixed_records.iter().map(|record| record.description).collect();
+    // Each one has two numbers of 4 bytes, and a name that takes 4 bytes too.
+    assert_eq!(descriptions, [0, 12, 24]);
 }
 
 /// The bits have to be the same, also the sign of -0.0. The first number is the smallest one above

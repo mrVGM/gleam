@@ -34,6 +34,7 @@ mod case;
 mod closures;
 mod constants;
 mod echo;
+mod echo_programs;
 mod echo_values;
 mod equality_programs;
 mod equality_values;

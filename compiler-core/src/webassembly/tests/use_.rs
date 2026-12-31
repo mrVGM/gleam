@@ -57,7 +57,7 @@ fn log_in(_username: String, _password: String) -> Result(String, Nil) {
 }
 "#;
     assert_wasm!(src);
-    assert_run!(src, "Internal Record\nInternal Record\n");
+    assert_run!(src, "Ok(\"Welcome, alice\")\nOk(\"Welcome, alice\")\n");
 }
 
 #[test]

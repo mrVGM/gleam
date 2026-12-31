@@ -50,7 +50,11 @@ pub fn main() {
 }
 "#;
     assert_wasm!(src);
-    assert_run!(src, "[Internal Record, Internal Record, Internal Record]\n");
+    assert_run!(
+        src,
+        r#"[Person(name: "Amy", age: 26, needs_glasses: True), Person(name: "Jared", age: 31, needs_glasses: True), Person(name: "Tom", age: 28, needs_glasses: False)]
+"#
+    );
 }
 
 // https://tour.gleam.run/data-types/record-accessors/
@@ -94,7 +98,12 @@ pub fn main() {
 }
 "#;
     assert_wasm!(src);
-    assert_run!(src, "Internal Record\nInternal Record\n");
+    assert_run!(
+        src,
+        r#"Teacher(name: "Mr Dodd", subject: "ICT", floor: 2, room: 2)
+Teacher(name: "Mr Dodd", subject: "PE", floor: 2, room: 6)
+"#
+    );
 }
 
 // https://tour.gleam.run/data-types/generic-custom-types/
@@ -115,7 +124,7 @@ pub const level: Option(Int) = Some(10)
     assert_wasm!(src);
     assert_run!(
         &format!("{src}\npub fn main() {{ echo name echo level == Some(10) }}"),
-        "Internal Record\nTrue\n"
+        "Some(\"Annah\")\nTrue\n"
     );
 }
 
@@ -183,7 +192,7 @@ fn buy_pastry(money: Int, luck: Int) -> Result(Int, PurchaseError) {
 }
 "#;
     assert_wasm!(src);
-    assert_run!(src, "Internal Record\nInternal Record\n");
+    assert_run!(src, "Ok(5)\nError(NotEnoughMoney(required: 5))\n");
 }
 
 #[test]

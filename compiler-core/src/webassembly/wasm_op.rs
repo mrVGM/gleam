@@ -143,6 +143,9 @@ pub struct WasmVariant {
     /// The position among the variants of the type, counted from 0. It tells them
     /// apart, and the name is for printing.
     pub index: usize,
+    /// The labels of its fields in order, which are for printing too. In a check for the variant
+    /// this is empty.
+    pub labels: Vec<Option<String>>,
 }
 
 impl<'string, 'doc> Documentable<'string, 'doc> for &WasmVariant {

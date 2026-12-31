@@ -15,11 +15,13 @@ use std::{
 use indexmap::{IndexMap, IndexSet};
 
 use crate::webassembly::{
+    description::Descriptions,
     external::{External, ExternalType},
     wasm_op::{
         ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp, WasmSegment, WasmSegmentKind,
+        WasmVariant,
     },
-    wat_op::{WatConstant, WatFunction, WatModule, WatOp},
+    wat_op::{FixedRecord, WatConstant, WatFunction, WatModule, WatOp},
 };
 
 /// Lowers the module with this name, from its constants and functions.
@@ -41,10 +43,11 @@ pub fn lower_module(name: &str, ops: &[WasmOp]) -> WatModule {
             functions.push(function.lower(&mut module));
         }
     }
-    let ModuleLowering { strings, fixed_records, function_values, used_functions, .. } = module;
+    let ModuleLowering { strings, descriptions, fixed_records, function_values, used_functions, .. } = module;
     WatModule {
         name: name.into(),
         strings,
+        descriptions,
         fixed_records,
         function_values,
         constants,
@@ -77,7 +80,8 @@ impl<'a> AnonymousFunction<'a> {
 struct ModuleLowering<'a> {
     // What the functions so far need from the init, as in `WatModule`.
     strings: IndexSet<String>,
-    fixed_records: IndexSet<usize>,
+    descriptions: Descriptions,
+    fixed_records: IndexSet<FixedRecord>,
     function_values: IndexMap<WasmName, Option<usize>>,
     /// The named functions that were called or used as values so far.
     used_functions: IndexSet<WasmName>,
@@ -97,10 +101,12 @@ impl<'a> ModuleLowering<'a> {
         index
     }
 
-    /// The index of the record without fields for the variant with this index, which is added if
-    /// the module doesn't have it yet.
-    fn record(&mut self, variant: usize) -> usize {
-        let (index, _) = self.fixed_records.insert_full(variant);
+    /// The index of the record without fields for this variant, which is added if the module
+    /// doesn't have it yet.
+    fn record(&mut self, variant: &WasmVariant) -> usize {
+        let description = self.descriptions.variant(&variant.name, &variant.labels);
+        let (index, _) =
+            self.fixed_records.insert_full(FixedRecord { variant: variant.index, description });
         index
     }
 
@@ -209,7 +215,7 @@ enum Step<'a> {
     CreateTuple { fields: u32 },
     /// Adds the code that creates a record of the variant with this index, after the code of its
     /// fields. There is at least one.
-    CreateRecord { variant: usize, fields: u32 },
+    CreateRecord { variant: usize, fields: u32, description: u32 },
     /// Adds the code that turns the value of this segment into a bit array, after the code of the
     /// value and then of its size, if it has one.
     CreateSegment(&'a WasmSegment),
@@ -360,8 +366,8 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                     self.height -= fields;
                     self.raise_height();
                 }
-                Step::CreateRecord { variant, fields } => {
-                    self.code.push(WatOp::CreateRecord { variant, fields });
+                Step::CreateRecord { variant, fields, description } => {
+                    self.code.push(WatOp::CreateRecord { variant, fields, description });
                     // One slot is left of those of the fields.
                     self.height -= fields - 1;
                 }
@@ -554,7 +560,7 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
             }
 
             WasmOp::ARecord { variant, fields } if fields.is_empty() => {
-                let index = self.module.record(variant.index);
+                let index = self.module.record(variant);
                 self.code.push(WatOp::PushFixedRecord { index });
                 return self.raise_height();
             }
@@ -562,6 +568,7 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 self.steps.push(Step::CreateRecord {
                     variant: variant.index,
                     fields: fields.len() as u32,
+                    description: self.module.descriptions.variant(&variant.name, &variant.labels),
                 });
                 // In reverse, so the first field runs first.
                 self.steps.extend(fields.iter().rev().map(Step::Lower));

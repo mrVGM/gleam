@@ -8,7 +8,7 @@ use num_bigint::BigInt;
 
 use pretty_arena::{DocumentArena, Documentable};
 
-use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, BitArrayOption, BitArraySegment, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, build::Target, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, strings::convert_string_escape_chars, type_::{ModuleValueConstructor, Type, TypedCallArg, ValueConstructorVariant}, webassembly::{link::{Fragment, Links}, lower::lower_module, wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp, WasmPanicKind, WasmSegment, WasmSegmentKind, WasmVariant}, wasm_value::WasmValueType}};
+use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, BitArrayOption, BitArraySegment, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, build::Target, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, strings::convert_string_escape_chars, type_::{FieldMap, ModuleValueConstructor, Type, TypedCallArg, ValueConstructorVariant}, webassembly::{link::{Fragment, Links}, lower::lower_module, wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp, WasmPanicKind, WasmSegment, WasmSegmentKind, WasmVariant}, wasm_value::WasmValueType}};
 
 /// Numbers the blocks of one function, starting from 1, so that the output for a
 /// function does not depend on what was compiled before it.
@@ -354,21 +354,35 @@ fn not(value: WasmOp) -> WasmOp {
 fn constructed_variant(expression: &TypedExpr) -> Option<WasmVariant> {
     match expression {
         TypedExpr::Var { constructor, .. } => variant_of(&constructor.variant),
-        TypedExpr::ModuleSelect { constructor: ModuleValueConstructor::Record { name, variant_index, .. }, .. } => {
-            Some(WasmVariant { name: name.to_string(), index: *variant_index as usize })
-        }
+        TypedExpr::ModuleSelect {
+            constructor: ModuleValueConstructor::Record { name, variant_index, arity, field_map, .. }, ..
+        } => Some(WasmVariant {
+            name: name.to_string(),
+            index: *variant_index as usize,
+            labels: field_labels(*arity, field_map.as_ref()),
+        }),
         _ => None,
     }
 }
 
 fn variant_of(constructor: &ValueConstructorVariant) -> Option<WasmVariant> {
     match constructor {
-        ValueConstructorVariant::Record { name, variant_index, .. } => Some(WasmVariant {
+        ValueConstructorVariant::Record { name, variant_index, arity, field_map, .. } => Some(WasmVariant {
             name: name.to_string(),
             index: *variant_index as usize,
+            labels: field_labels(*arity, field_map.as_ref()),
         }),
         _ => None,
     }
+}
+
+/// The labels of the fields of a variant, in order. Without any labels there is no map.
+fn field_labels(arity: u16, field_map: Option<&FieldMap>) -> Vec<Option<String>> {
+    let mut labels = vec![None; arity.into()];
+    for (label, index) in field_map.iter().flat_map(|map| &map.fields) {
+        labels[*index as usize] = Some(label.to_string());
+    }
+    labels
 }
 
 /// A constructor that isn't called. Without fields it is a record, and otherwise a
@@ -918,7 +932,11 @@ impl CaseLowering<'_> {
             RuntimeCheck::Variant { index, .. } if variable.type_.is_bool() => WasmOp::ABool(*index == 0),
             RuntimeCheck::Variant { match_, index, .. } => return WasmOp::ARecordIsVariant {
                 record: value,
-                variant: WasmVariant { name: match_.variant_name().to_string(), index: *index },
+                variant: WasmVariant {
+                    name: match_.variant_name().to_string(),
+                    index: *index,
+                    labels: vec![],
+                },
             },
             RuntimeCheck::StringPrefix { prefix, .. } => return WasmOp::AStringStartsWith {
                 string: value,

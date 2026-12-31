@@ -553,8 +553,8 @@
 ;;
 ;;   Tuple, Record   4        index of the variant
 ;;                   8        number of fields
-;;                   12       address of the variant's name for echo, or 0. This is not a
-;;                            counted reference.
+;;                   12       address of the description of the variant for echo, or 0 for a
+;;                            tuple. This is not a counted reference.
 ;;                   16       slots of the fields
 ;;
 ;;   Function        4        table index
@@ -1268,8 +1268,8 @@
           (i32.load offset=8 (local.get $right))
           (i64.load offset=16 (local.get $right))))))
 
-  ;; The variants. All tuples have the same one. The addresses of their names aren't compared,
-  ;; because the same name can be at another address in each module.
+  ;; The variants. All tuples have the same one. The addresses of their descriptions aren't
+  ;; compared, because the same one can be at another address in each module.
   (if (i32.ne
         (i32.load offset=4 (local.get $left))
         (i32.load offset=4 (local.get $right)))
@@ -1589,14 +1589,14 @@
     (i64.load32_u offset=4 (local.get $list))))
 
 ;; Creates a tuple or a record from the newest $count values, its fields. The last field is the
-;; newest value. $name is the address of the variant's name, or 0. For a tuple, $variant and
-;; $name are 0.
+;; newest value. $description is the address of the description of the variant, which description.rs
+;; explains. For a tuple, $variant and $description are 0.
 ;;
 ;; It also creates functions, because their objects have the same layout. The values are then
-;; the captures, $variant is the table index, and $name is the address of the function's name,
+;; the captures, $variant is the table index, and $description is the address of the function's name,
 ;; or 0.
 (func $rt.create_composite
-  (param $tag i32) (param $variant i32) (param $count i32) (param $name i32)
+  (param $tag i32) (param $variant i32) (param $count i32) (param $description i32)
   (local $length i32)
   (local $object i32)
   (local.set $length (i32.load offset=4 (global.get $rt.program_stack)))
@@ -1612,7 +1612,7 @@
   (i32.store (local.get $object) (i32.const 1))
   (i32.store offset=4 (local.get $object) (local.get $variant))
   (i32.store offset=8 (local.get $object) (local.get $count))
-  (i32.store offset=12 (local.get $object) (local.get $name))
+  (i32.store offset=12 (local.get $object) (local.get $description))
   ;; Slots are the same on the stack and in the object, and the fields are already in order. So
   ;; they are all moved at once, and then taken off the stack.
   (local.set $length (i32.sub (local.get $length) (local.get $count)))
@@ -2102,8 +2102,8 @@
 ;; ---------------------------------------------------------------------------------------
 ;;
 ;; Prints values as they are written in Gleam, with the same text as on the other targets, except
-;; that a list of Ints is always printed as a list and never as a charlist. For now, records and
-;; functions have a fixed text, such as Internal Record, which says nothing about their content.
+;; that a list of Ints is always printed as a list and never as a charlist. For now, functions have
+;; the fixed text Internal Function.
 ;;
 ;; All text goes through $rt.print, which collects it in a buffer, because each call of
 ;; $rt.fd_write is slow. $rt.flush writes it at the end of each echo and panic.
@@ -2127,7 +2127,8 @@
 ;;   1876          "["
 ;;   1880          "]"
 ;;   1884          "#("
-;;   1888          "Internal Record"
+;;   1888          "("
+;;   1892          a colon and a space
 ;;   1904          ")"
 ;;   1908          "<<"
 ;;   1912          ">>"
@@ -2154,7 +2155,8 @@
 (data (i32.const 1876) "[")
 (data (i32.const 1880) "]")
 (data (i32.const 1884) "#(")
-(data (i32.const 1888) "Internal Record")
+(data (i32.const 1888) "(")
+(data (i32.const 1892) ": ")
 (data (i32.const 1904) ")")
 (data (i32.const 1908) "<<")
 (data (i32.const 1912) ">>")
@@ -2244,16 +2246,16 @@
 ;; Prints a value without a newline. Traps for a tag that doesn't exist.
 ;;
 ;; Recursion could overflow the wasm stack when values are nested deeply. So this uses the work
-;; stack of $rt.release, which is empty before and after. It has one item for each list and tuple
-;; that is opened but not closed yet, with the innermost one on top. A list needs only one,
-;; however long it is.
+;; stack of $rt.release, which is empty before and after. It has one item for each list, tuple and
+;; record that is opened but not closed yet, with the innermost one on top. A list needs only
+;; one, however long it is.
 ;;
 ;; An item isn't a Gleam value, but says where to go on: the tag, and as data an address in the
 ;; lower 4 bytes and a position in the upper 4 bytes. It doesn't count as a reference.
 ;;
-;;   List    the address of the next cell, or 0 at the end, and 0 before the first element or 1
-;;           after it
-;;   Tuple   the address of the object, and the index of the next field
+;;   List            the address of the next cell, or 0 at the end, and 0 before the first element
+;;                   or 1 after it
+;;   Tuple, Record   the address of the object, and the index of the next field
 ;;
 ;; While something is on the work stack, nothing may be released. So the host must not call the
 ;; program from its fd_write.
@@ -2304,8 +2306,8 @@
     (i32.load offset=8 (local.get $cell))
     (i64.load offset=16 (local.get $cell))))
 
-;; Prints the field of a tuple at this index, or the end after the last one. A field that holds
-;; other values is only started.
+;; Prints the field of a tuple or a record at this index, with its label if it has one, or the end
+;; after the last one. A field that holds other values is only started.
 (func $rt.print_next_field (param $tag i32) (param $object i32) (param $index i32)
   (local $slot i32)
   (if (i32.eq (local.get $index) (i32.load offset=8 (local.get $object)))
@@ -2318,6 +2320,13 @@
     (local.get $tag)
     (local.get $object)
     (i32.add (local.get $index) (i32.const 1)))
+  (if (i32.eq (local.get $tag) (global.get $rt.tag_record))
+    (then
+      ;; The text at index 0 is the name of the variant.
+      (if (call $rt.print_description
+            (i32.load offset=12 (local.get $object))
+            (i32.add (local.get $index) (i32.const 1)))
+        (then (call $rt.print (i32.const 1892) (i32.const 2))))))
   ;; The slots start at offset 16, which is added when loading.
   (local.set $slot
     (i32.add (local.get $object) (i32.shl (local.get $index) (i32.const 4))))
@@ -2325,9 +2334,22 @@
     (i32.load offset=16 (local.get $slot))
     (i64.load offset=24 (local.get $slot))))
 
+;; Prints one of the texts in the description of a variant, and returns its length in bytes. Index
+;; 0 is the name of the variant, and the labels of the fields follow. A field without a label has
+;; the length 0. description.rs explains the layout.
+(func $rt.print_description (param $description i32) (param $index i32) (result i32)
+  (local $entry i32)
+  (local.set $entry
+    (i32.add (local.get $description) (i32.shl (local.get $index) (i32.const 3))))
+  (call $rt.print
+    (i32.add (local.get $description) (i32.load (local.get $entry)))
+    (i32.load offset=4 (local.get $entry)))
+  (i32.load offset=4 (local.get $entry)))
+
 ;; Prints a value, if it holds no other values. Otherwise it prints only the beginning, and
 ;; pushes an item for the rest to the work stack.
 (func $rt.print_start (param $tag i32) (param $data i64)
+  (local $object i32)
   (if (i32.eq (local.get $tag) (global.get $rt.tag_nil))
     (then
       (call $rt.print (i32.const 1768) (i32.const 3))
@@ -2370,10 +2392,21 @@
         (i32.wrap_i64 (local.get $data))
         (i32.const 0))
       (return)))
-  ;; The fixed texts. They only need the tag, so the objects aren't read.
   (if (i32.eq (local.get $tag) (global.get $rt.tag_record))
     (then
-      (call $rt.print (i32.const 1888) (i32.const 15))
+      (local.set $object (i32.wrap_i64 (local.get $data)))
+      (drop
+        (call $rt.print_description
+          (i32.load offset=12 (local.get $object))
+          (i32.const 0)))
+      ;; Without fields, it is only the name.
+      (if (i32.load offset=8 (local.get $object))
+        (then
+          (call $rt.print (i32.const 1888) (i32.const 1))
+          (call $rt.print_later
+            (local.get $tag)
+            (local.get $object)
+            (i32.const 0))))
       (return)))
   (if (i32.eq (local.get $tag) (global.get $rt.tag_function))
     (then
