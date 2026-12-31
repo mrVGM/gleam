@@ -1,0 +1,18 @@
+---
+source: compiler-core/src/webassembly/tests/exports.rs
+expression: "format!(\"(func $export_{wrappers}\")"
+---
+(func $export_app.run (export "run") (param $0 i64) (param $1 f64) (param $2 i32) (result)
+ (call $init)
+ (drop (call $rt.enter (i32.const 0) (i32.const 3)))
+ (call $rt.push_int (local.get $0))
+ (call $rt.push_float (local.get $1))
+ (call $rt.push_bool (i32.ne (local.get $2) (i32.const 0)))
+ (call $fn_app.run)
+ (call $rt.drop))
+
+(func $export_app.main (export "main") (result i32)
+ (call $init)
+ (call $fn_app.main)
+ (call $rt.pop_bool))
+)

@@ -95,7 +95,7 @@ impl ExternalType {
         }
     }
 
-    fn parameters(self) -> &'static str {
+    pub fn parameters(self) -> &'static str {
         match self {
             Self::Int => " i64",
             Self::Float => " f64",
@@ -105,7 +105,7 @@ impl ExternalType {
         }
     }
 
-    fn result(self) -> &'static str {
+    pub fn result(self) -> &'static str {
         match self {
             Self::Int => " i64",
             Self::Float => " f64",

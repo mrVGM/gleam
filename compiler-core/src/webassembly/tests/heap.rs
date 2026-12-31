@@ -6,7 +6,7 @@
 
 use std::{collections::BTreeMap, ops::Range};
 
-use wasmtime::{Global, Instance, Memory, Store, Trap, TypedFunc, Val, WasmParams, WasmResults};
+use wasmtime::{Func, Global, Instance, Memory, Store, Trap, TypedFunc, Val, WasmParams, WasmResults};
 
 use super::{
     call,
@@ -83,6 +83,11 @@ impl Heap {
         Results: WasmResults,
     {
         self.instance.get_typed_func(&mut self.store, name).expect(name)
+    }
+
+    /// Like `function`, for one with a type that is only known at run time.
+    pub fn any_function(&mut self, name: &str) -> Func {
+        self.instance.get_func(&mut self.store, name).expect(name)
     }
 
     /// Calls an exported function that has no parameters and no results.

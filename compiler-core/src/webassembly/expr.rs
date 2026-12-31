@@ -95,7 +95,7 @@ pub fn to_int(value: &BigInt) -> i64 {
     }
 }
 
-fn wasm_value_type_of(type_: &Type) -> WasmValueType {
+pub fn wasm_value_type_of(type_: &Type) -> WasmValueType {
     if type_.is_int() {
         WasmValueType::Int
     } else if type_.is_float() {
@@ -324,7 +324,7 @@ fn binop_to_op(operator: &BinOp, left: WasmOp, right: WasmOp) -> WasmOp {
     WasmOp::ABinOp { kind, left, right }
 }
 
-fn wasm_name(module: &EcoString, name: &EcoString) -> WasmName {
+pub fn wasm_name(module: &EcoString, name: &EcoString) -> WasmName {
     WasmName { module: module.to_string(), name: name.to_string() }
 }
 

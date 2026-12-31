@@ -133,6 +133,7 @@ fn define_test_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
         .func_wrap("test", "length", |_pointer: u32, length: u32| i64::from(length))?
         .func_wrap("test", "check", check)?
         .func_wrap("test", "repeat", repeat)?
+        .func_wrap("test", "call_back", call_back)?
         .func_wrap("test", "describe", describe)?;
     Ok(())
 }
@@ -143,6 +144,14 @@ fn check(mut caller: Caller<'_, Host>, pointer: u32, length: u32) -> wasmtime::R
         "aééé" => Ok(()),
         text => Err(wasmtime::Error::msg(format!("the wrong text: {text}"))),
     }
+}
+
+/// Calls the function `callback` of the program that is calling this.
+fn call_back(mut caller: Caller<'_, Host>, number: i64) -> wasmtime::Result<i64> {
+    let Some(Extern::Func(callback)) = caller.get_export("callback") else {
+        return Err(wasmtime::Error::msg("the module doesn't export callback"));
+    };
+    callback.typed::<i64, i64>(&caller)?.call(caller.as_context_mut(), number)
 }
 
 fn repeat(mut caller: Caller<'_, Host>, pointer: u32, length: u32, times: i64) -> wasmtime::Result<u32> {

@@ -390,7 +390,8 @@ may contain an absolute address or table index:
 - All of this happens in one `$init_<module>` function. Every module has one, also when it
   is empty, so the linker can call it without looking at the code.
 - The linker adds the runtime once and writes two functions. `$init` calls `$rt.init`,
-  which creates the stacks of the runtime, and then every init in link order. The exported
+  which creates the stacks of the runtime, and then every init in link order, but only the first
+  time that it is called. The exported
   `_start` calls `$init`, then the program's `main`, and releases its result. WASI runtimes
   call the function with this name. It is left out
   if the main module has no public `main` without arguments.
@@ -399,7 +400,8 @@ may contain an absolute address or table index:
   compiler, so it panics before it writes either file.
 - The linked file is one `(module $<package> ...)`. The files of the modules have no such
   wrapper and aren't valid on their own, because they use the runtime. A program exports only
-  `_start` and `memory`, and `create_string` if an import results in a String.
+  `_start` and `memory`, `create_string` if an import results in a String, and the public functions
+  of the main module that a host can call.
 
 ### External functions
 
@@ -446,6 +448,26 @@ The type checker rejects all other types for now, and external types.
 - Functions and constants that can't run on this target are left out, because they need a function
   with only Erlang or JavaScript externals. The type checker makes sure that nothing uses them.
 
+### Exported functions
+
+```gleam
+pub fn add(a: Int, b: Int) -> Int { a + b }
+```
+
+The host can call the public functions of the main module by their names, such as
+`exports.add(1n, 2n)` in JavaScript. For each one the linker writes a wrapper, `$export_<module>.<name>`,
+which has wasm parameters, pushes them to the program stack, and pops the result.
+
+- **Types:** Int, Float and Bool, and Nil as a result. They look the same to the host as in external
+  functions. A function with any other type in its signature isn't exported, also not a generic one.
+- **Not exported** either are `@internal` functions, external functions, those that can't run on this
+  target, and those named `memory` or `create_string`.
+- **No start needed:** every wrapper calls `$init` first, which does something only the first time. So a
+  host can use a program without `_start`, or call that later, and more than once.
+- **Nested calls:** a function of the host can call exported functions while the program waits for it.
+- **After a panic** or another trap, the host should create a new instance. The old one still works, but
+  the values of the functions that were running are never released.
+
 ## Files
 
 In `compiler-core/src/webassembly/`:
@@ -455,6 +477,7 @@ In `compiler-core/src/webassembly/`:
 - `lower.rs`, `wat_op.rs`, `runtime.wat`: new
 - `link.rs`: runtime, inits, start function
 - `external.rs`: external functions, and the list of runtime functions
+- `export.rs`: exported functions
 - `wasm_lib.gleam`: the runtime functions for users, to copy into a project
 - `tests/`: `assert_wasm!` keeps its `WasmOp` snapshots, through a new
   `module_to_op_string`. A new `assert_run!` runs a program and checks what it prints.

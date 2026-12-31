@@ -32,6 +32,8 @@ What works:
   `wasi = true`. With WASI, it imports `fd_write` and can print.
 - `@external(webassembly, ...)` calls functions of the host, with Int, Float, Bool, Nil
   and String.
+- The host can call the public functions of the main module that have only Int, Float and Bool, or Nil
+  as the result.
 - `wasm_lib.gleam` can be copied into a project. It has `print` and `println` for stdout, and
   `print_error` and `println_error` for stderr, and `float_to_string`.
 - `gleam run --target wasm` links the program with WASI and runs it in wasmtime, inside the `gleam` process
@@ -295,6 +297,8 @@ Not decided yet:
   with `@target` that has no variant for this target.
 - Externals can't have lists, tuples, records, functions, bit arrays or generic types as
   arguments or results, and types can't be external.
+- Public functions with other types aren't exported, and neither are those with the names `memory` and
+  `create_string`. The build doesn't report this.
 - Without WASI, `echo` prints nothing and a panic gives no message, only the trap of the host.
 - A program needs a host import if any function in its modules uses it, also if nothing calls that
   function.

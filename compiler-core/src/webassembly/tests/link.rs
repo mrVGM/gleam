@@ -14,7 +14,7 @@ use crate::{
 };
 
 /// Links the module `app` with WASI, or `None` if there isn't one.
-fn link_app(sources: &[(&str, &str)]) -> Option<String> {
+pub fn link_app(sources: &[(&str, &str)]) -> Option<String> {
     link_with(Wasi::Always, sources)
 }
 
@@ -43,7 +43,7 @@ fn linked_modules(output: &str) -> Vec<&str> {
 }
 
 /// The names of everything that the linked file exports. Panics if the file is invalid.
-fn exports(output: &str) -> Vec<String> {
+pub fn exports(output: &str) -> Vec<String> {
     let (mut store, instance) = Program::new(output).start();
     instance.exports(&mut store).map(|export| export.name().into()).collect()
 }
@@ -59,7 +59,7 @@ fn whole_program() {
         ("app", "import app/types\nimport app/b\nimport app/a\npub fn main() { echo a.run(1) + b.run(2, types.Unit) }"),
     ]).expect("there is a main module");
     assert_eq!(linked_modules(&output), ["app/base", "app/a", "app/types", "app/b", "app"]);
-    assert_eq!(exports(&output), ["memory", "_start"]);
+    assert_eq!(exports(&output), ["memory", "_start", "main"]);
     assert_eq!(run_wat(&output), Run { output: "23\n".into(), trap: None });
 }
 
@@ -121,7 +121,8 @@ pub fn never_called() { half(1.0) }
         assert_eq!(imports(&output, "test"), expected, "{main}");
         // The host of the tests doesn't have the import `unknown`.
         assert_eq!(run_wat(&output).trap, None, "{main}");
-        assert_eq!(exports(&output), ["memory", "_start"], "{main}");
+        // No result of an import that is used is a String.
+        assert!(!exports(&output).contains(&"create_string".into()), "{main}");
     }
 }
 
@@ -256,9 +257,14 @@ pub fn main() { erlang() }
 /// The rest of the program is still there, and the file is valid.
 #[test]
 fn no_main_function_that_can_run() {
-    for source in ["pub fn run() { 1 }", "pub fn main(x) { x }", "fn main() { 1 }", USES_ERLANG] {
+    for (source, expected) in [
+        ("pub fn run() { 1 }", &["memory", "run"][..]),
+        ("pub fn main(x) { x }", &["memory"]),
+        ("fn main() { 1 }", &["memory"]),
+        (USES_ERLANG, &["memory"]),
+    ] {
         let output = link_app(&[("app", source)]).expect("there is a main module");
         assert_eq!(linked_modules(&output), ["app"]);
-        assert_eq!(exports(&output), ["memory"], "{source}");
+        assert_eq!(exports(&output), expected, "{source}");
     }
 }

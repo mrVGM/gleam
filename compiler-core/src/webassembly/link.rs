@@ -17,6 +17,7 @@ use crate::{
     dep_tree::toposort_deps,
     type_::{ModuleInterface, PRELUDE_MODULE_NAME},
     webassembly::{
+        export::exports,
         external::{External, ExternalType},
         wasm_op::WasmName,
     },
@@ -125,15 +126,20 @@ pub fn link_program(main: Option<&str>, fragments: &[Fragment], wasi: Wasi) -> S
     format!(
         r#"{imports}{wasi_import}{RUNTIME}
 {no_wasi}{unused}{code};; Everything that has to run once, before the main function of the program.
+;; Does nothing after the first time, because the host can call any exported function first.
+(global $is_ready (mut i32) (i32.const 0))
 (func $init
- (call $rt.init){inits})
+ (if (global.get $is_ready) (then (return)))
+ (call $rt.init){inits}
+ (global.set $is_ready (i32.const 1)))
 {create_string}{main}"#
     )
 }
 
 /// The WAT file for the main module and every module it imports, directly or not.
 /// `None` if there is no main module. If that has no function `main` that can run, the file
-/// has everything except `_start`.
+/// has everything except `_start`. It also exports the public functions of the main module, see
+/// `export.rs`.
 ///
 /// Modules loaded from the cache have no syntax tree, so `read_fragment` gets the
 /// code that was generated for a module when it was compiled.
@@ -151,8 +157,10 @@ pub fn link(
     check_externals(&fragments)?;
     let can_run = main_module.get_main_function(Target::WebAssembly).is_ok();
     let program = link_program(can_run.then_some(main.as_str()), &fragments, wasi);
+    let exports: String =
+        exports(main_module).iter().map(|export| format!("\n{export}")).collect();
     // The name of the module shows up in the backtrace of a trap.
-    Ok(Some(format!("(module ${main}\n{program})\n")))
+    Ok(Some(format!("(module ${main}\n{program}{exports})\n")))
 }
 
 /// Converts the text of a linked program to the binary format, which keeps the names of functions.
