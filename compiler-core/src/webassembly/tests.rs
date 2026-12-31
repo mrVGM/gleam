@@ -249,7 +249,7 @@ pub fn run_program(main: &str, fragments: &[Fragment]) -> Run {
 }
 
 fn run_program_with_stdout(main: &str, fragments: &[Fragment]) -> (Run, String) {
-    let code = link_program(Some(main), fragments, Wasi::Always);
+    let code = link_program(Some(main), fragments, &[], Wasi::Always);
     // Programs don't export the last three, because only the tests use them from outside.
     let program = Program::new(&format!(
         r#"{code}{HEAP_EXPORTS}{OBJECT_EXPORTS}

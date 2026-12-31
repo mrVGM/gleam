@@ -15,4 +15,11 @@ expression: "format!(\"(func $export_{wrappers}\")"
  (call $init)
  (call $fn_app.main)
  (call $rt.pop_bool))
+
+(func $export_app.text (export "text") (param $0 i32) (result i32)
+ (call $init)
+ (drop (call $rt.enter (i32.const 0) (i32.const 1)))
+ (call $rt.push_string (local.get $0))
+ (call $fn_app.text)
+ (call $rt.pop_string))
 )

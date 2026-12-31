@@ -134,6 +134,7 @@ fn define_test_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
         .func_wrap("test", "check", check)?
         .func_wrap("test", "repeat", repeat)?
         .func_wrap("test", "call_back", call_back)?
+        .func_wrap("test", "call_back_text", call_back_text)?
         .func_wrap("test", "describe", describe)?;
     Ok(())
 }
@@ -154,9 +155,20 @@ fn call_back(mut caller: Caller<'_, Host>, number: i64) -> wasmtime::Result<i64>
     callback.typed::<i64, i64>(&caller)?.call(caller.as_context_mut(), number)
 }
 
+/// Calls `callback_text`, with a copy of the text. Its result is a new reference, and becomes that of
+/// the caller.
+fn call_back_text(mut caller: Caller<'_, Host>, pointer: u32, length: u32) -> wasmtime::Result<u32> {
+    let text = read_text(&mut caller, pointer, length)?;
+    let string = create_string(&mut caller, &text)?;
+    let Some(Extern::Func(callback)) = caller.get_export("callback_text") else {
+        return Err(wasmtime::Error::msg("the module doesn't export callback_text"));
+    };
+    callback.typed::<u32, u32>(&caller)?.call(caller.as_context_mut(), string)
+}
+
 fn repeat(mut caller: Caller<'_, Host>, pointer: u32, length: u32, times: i64) -> wasmtime::Result<u32> {
     let text = read_text(&mut caller, pointer, length)?;
-    create_string(caller, &text.repeat(times as usize))
+    create_string(&mut caller, &text.repeat(times as usize))
 }
 
 /// Its Gleam function has a Nil between the Bool and the String.
@@ -169,7 +181,7 @@ fn describe(
     length: u32,
 ) -> wasmtime::Result<u32> {
     let text = read_text(&mut caller, pointer, length)?;
-    create_string(caller, &format!("{int} {float:?} {bool} {text}"))
+    create_string(&mut caller, &format!("{int} {float:?} {bool} {text}"))
 }
 
 fn read_text(caller: &mut Caller<'_, Host>, pointer: u32, length: u32) -> wasmtime::Result<String> {
@@ -180,14 +192,14 @@ fn read_text(caller: &mut Caller<'_, Host>, pointer: u32, length: u32) -> wasmti
 }
 
 /// A new String object, as a host has to create it.
-fn create_string(mut caller: Caller<'_, Host>, text: &str) -> wasmtime::Result<u32> {
+fn create_string(caller: &mut Caller<'_, Host>, text: &str) -> wasmtime::Result<u32> {
     let Some(Extern::Func(create)) = caller.get_export("create_string") else {
         return Err(wasmtime::Error::msg("the module doesn't export create_string"));
     };
     let string = create
-        .typed::<u32, u32>(&caller)?
+        .typed::<u32, u32>(&*caller)?
         .call(caller.as_context_mut(), text.len() as u32)?;
     // Only now, because creating it can make the memory grow.
-    memory(&mut caller)?.write(&mut caller, string as usize + 8, text.as_bytes())?;
+    memory(caller)?.write(caller.as_context_mut(), string as usize + 8, text.as_bytes())?;
     Ok(string)
 }

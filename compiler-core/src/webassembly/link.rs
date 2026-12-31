@@ -17,7 +17,7 @@ use crate::{
     dep_tree::toposort_deps,
     type_::{ModuleInterface, PRELUDE_MODULE_NAME},
     webassembly::{
-        export::exports,
+        export::{Export, exports},
         external::{External, ExternalType},
         wasm_op::WasmName,
     },
@@ -77,12 +77,20 @@ pub struct Links {
 ///
 /// The external functions are imports, which the host has to provide, except for those of the
 /// runtime. Their declarations must have been checked. Only those that some function
-/// or constant of these modules uses are imported, also if that one never runs. If one of them
-/// results in a String, the program also exports `create_string`, because the host needs it to
-/// create one. The runtime can only print if the program has WASI.
+/// or constant of these modules uses are imported, also if that one never runs. The runtime can only
+/// print if the program has WASI.
+///
+/// The host can call the functions in `exports`. If one of them has a String as an argument or result,
+/// the program also exports `create_string` and `release_string`. The first one is also there if an
+/// import results in a String, because the host needs it to create one.
 ///
 /// The result has no `(module ...)` around it either, so that tests can add more exports.
-pub fn link_program(main: Option<&str>, fragments: &[Fragment], wasi: Wasi) -> String {
+pub fn link_program(
+    main: Option<&str>,
+    fragments: &[Fragment],
+    exports: &[Export],
+    wasi: Wasi,
+) -> String {
     let used_functions: HashSet<_> =
         fragments.iter().flat_map(|fragment| &fragment.links.used_functions).collect();
     let (used, unused) = fragments
@@ -97,7 +105,9 @@ pub fn link_program(main: Option<&str>, fragments: &[Fragment], wasi: Wasi) -> S
         .filter(|external| !external.is_in_runtime())
         .map(|external| format!("{}\n", external.unused()))
         .collect();
-    let creates_strings = imported().any(|external| external.result == ExternalType::String);
+    let exports_strings = exports.iter().any(Export::has_strings);
+    let creates_strings = exports_strings
+        || imported().any(|external| external.result == ExternalType::String);
     // Imports have to come before everything else.
     let (wasi_import, no_wasi) =
         if wasi == Wasi::Always || used.iter().any(|external| external.needs_wasi()) {
@@ -110,6 +120,18 @@ pub fn link_program(main: Option<&str>, fragments: &[Fragment], wasi: Wasi) -> S
     } else {
         ""
     };
+    // The host can create a String and release it before it calls anything else, so this needs
+    // `$init` too.
+    let release_string = if exports_strings {
+        r#"
+(func (export "release_string") (param $string i32)
+ (call $init)
+ (call $rt.release_string (local.get $string)))
+"#
+    } else {
+        ""
+    };
+    let exports: String = exports.iter().map(|export| format!("\n{export}")).collect();
     let code: String = fragments.iter().map(|fragment| format!("{}\n\n", fragment.code)).collect();
     let inits: String =
         fragments.iter().map(|fragment| format!("\n (call $init_{})", fragment.module)).collect();
@@ -132,7 +154,7 @@ pub fn link_program(main: Option<&str>, fragments: &[Fragment], wasi: Wasi) -> S
  (if (global.get $is_ready) (then (return)))
  (call $rt.init){inits}
  (global.set $is_ready (i32.const 1)))
-{create_string}{main}"#
+{create_string}{release_string}{main}{exports}"#
     )
 }
 
@@ -156,11 +178,10 @@ pub fn link(
     let fragments = read_fragments(main_module, modules, read_fragment)?;
     check_externals(&fragments)?;
     let can_run = main_module.get_main_function(Target::WebAssembly).is_ok();
-    let program = link_program(can_run.then_some(main.as_str()), &fragments, wasi);
-    let exports: String =
-        exports(main_module).iter().map(|export| format!("\n{export}")).collect();
+    let main_function = can_run.then_some(main.as_str());
+    let program = link_program(main_function, &fragments, &exports(main_module), wasi);
     // The name of the module shows up in the backtrace of a trap.
-    Ok(Some(format!("(module ${main}\n{program}{exports})\n")))
+    Ok(Some(format!("(module ${main}\n{program})\n")))
 }
 
 /// Converts the text of a linked program to the binary format, which keeps the names of functions.

@@ -400,8 +400,9 @@ may contain an absolute address or table index:
   compiler, so it panics before it writes either file.
 - The linked file is one `(module $<package> ...)`. The files of the modules have no such
   wrapper and aren't valid on their own, because they use the runtime. A program exports only
-  `_start` and `memory`, `create_string` if an import results in a String, and the public functions
-  of the main module that a host can call.
+  `_start` and `memory`, the public functions of the main module that a host can call,
+  `create_string` if an import results in a String, and it and `release_string` if one of those
+  functions has a String.
 
 ### External functions
 
@@ -458,10 +459,22 @@ The host can call the public functions of the main module by their names, such a
 `exports.add(1n, 2n)` in JavaScript. For each one the linker writes a wrapper, `$export_<module>.<name>`,
 which has wasm parameters, pushes them to the program stack, and pops the result.
 
-- **Types:** Int, Float and Bool, and Nil as a result. They look the same to the host as in external
-  functions. A function with any other type in its signature isn't exported, also not a generic one.
+- **Types:** Int, Float and Bool, which look the same to the host as in external functions, String, and
+  Nil as a result. A function with any other type in its signature isn't exported, also not a generic one.
+- **Strings** are the address of the whole object, `i32`: the length in bytes is at offset 4, and the
+  UTF-8 bytes from offset 8 on. The address stands for one reference, which moves with it, so the
+  wrapper doesn't change the count. This is unlike the arguments of external functions, which are the
+  address of the bytes and the length, and only borrowed.
+  - The host creates an argument with the export `create_string(length)`, which writes the count and the
+    length, and then writes the bytes. The program takes it over and frees it.
+  - The host reads a result, and then calls the export `release_string(address)`. It can't free the memory
+    directly, because the program has its own reference to a literal or a constant. It can also pass the
+    result on as an argument, and then doesn't release it.
+  - Each address can only be used once, for one argument or for `release_string`. Nothing checks this, and
+    a String that is released too often can damage other values.
+  - Any call can make the memory grow. In JavaScript, the host then needs a new view of it.
 - **Not exported** either are `@internal` functions, external functions, those that can't run on this
-  target, and those named `memory` or `create_string`.
+  target, and those named `memory`, `create_string` or `release_string`.
 - **No start needed:** every wrapper calls `$init` first, which does something only the first time. So a
   host can use a program without `_start`, or call that later, and more than once.
 - **Nested calls:** a function of the host can call exported functions while the program waits for it.
