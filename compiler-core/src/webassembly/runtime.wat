@@ -2105,7 +2105,8 @@
 ;; other targets. For now, every other type has a fixed text, such as Internal List, which says
 ;; nothing about the content of the value.
 ;;
-;; All text goes through $rt.print. Nothing is allocated for it.
+;; All text goes through $rt.print, which collects it in a buffer, because each call of
+;; $rt.fd_write is slow. $rt.flush writes it at the end of each echo and panic.
 ;;
 ;; These addresses in the first page are used, right after the lists of the allocator:
 ;;
@@ -2133,6 +2134,7 @@
 ;;   2000 - 2007   the list for $rt.fd_write, with the address and the length of one text
 ;;   2008 - 2011   the number of bytes that $rt.fd_write has written
 ;;   2016 - 2647   for Floats, see "Text of Floats"
+;;   2656 - 6751   the buffer of $rt.print
 
 (data (i32.const 1768) "Nil")
 (data (i32.const 1776) "True")
@@ -2152,9 +2154,35 @@
 (data (i32.const 1984) "NaN")
 (data (i32.const 1992) "panic: ")
 
-;; Prints text to stderr. The parameters are its address and its length in bytes.
+;; How many bytes of the buffer are filled. It is 0 whenever Gleam code runs.
+(global $rt.buffer_length (mut i32) (i32.const 0))
+
+;; Prints text to stderr, but not before $rt.flush or when the buffer is full. The parameters are
+;; its address and its length in bytes.
+;;
+;; A host may read each part that it gets as UTF-8. So a text is never split here: it goes into
+;; the buffer as a whole, or is written directly if it is larger than that.
 (func $rt.print (param $text i32) (param $length i32)
-  (call $rt.write (i32.const 2) (local.get $text) (local.get $length)))
+  (if (i32.gt_u
+        (local.get $length)
+        (i32.sub (i32.const 4096) (global.get $rt.buffer_length)))
+    (then
+      (call $rt.flush)
+      (if (i32.gt_u (local.get $length) (i32.const 4096))
+        (then
+          (call $rt.write (i32.const 2) (local.get $text) (local.get $length))
+          (return)))))
+  (memory.copy
+    (i32.add (i32.const 2656) (global.get $rt.buffer_length))
+    (local.get $text)
+    (local.get $length))
+  (global.set $rt.buffer_length
+    (i32.add (global.get $rt.buffer_length) (local.get $length))))
+
+;; Writes the text in the buffer to stderr, and empties the buffer.
+(func $rt.flush
+  (call $rt.write (i32.const 2) (i32.const 2656) (global.get $rt.buffer_length))
+  (global.set $rt.buffer_length (i32.const 0)))
 
 ;; Writes text to a file descriptor, which is 1 for stdout and 2 for stderr. The other parameters
 ;; are the address of the text and its length in bytes. If it can't be written, such as when stdout
@@ -2200,7 +2228,8 @@
   (call $rt.print_value
     (i32.load (local.get $slot))
     (i64.load offset=8 (local.get $slot)))
-  (call $rt.print (i32.const 1792) (i32.const 1)))
+  (call $rt.print (i32.const 1792) (i32.const 1))
+  (call $rt.flush))
 
 ;; Prints a value without a newline. Traps for a tag that doesn't exist.
 (func $rt.print_value (param $tag i32) (param $data i64)
@@ -2307,8 +2336,7 @@
 ;;   No other character has the byte 0xc2.
 ;; - All other bytes belong to characters from 0xc0 on, which are never escaped.
 ;;
-;; A host may read each part as UTF-8, so no part should end inside a character. That can't
-;; happen, because a part only ends at an escaped character or at the end of the text.
+;; No part may end inside a character, as $rt.print explains. That can't happen, because a part only ends at an escaped character or at the end of the text.
 (func $rt.print_string (param $string i32)
   ;; Where the part starts that isn't printed yet.
   (local $part i32)
@@ -2907,4 +2935,5 @@
     (i32.add (local.get $message) (i32.const 8))
     (i32.load offset=4 (local.get $message)))
   (call $rt.print (i32.const 1792) (i32.const 1))
+  (call $rt.flush)
   (unreachable))

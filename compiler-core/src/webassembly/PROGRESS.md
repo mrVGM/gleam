@@ -75,7 +75,7 @@ What works:
   it from `WasmOp`, and `link_program` in `link.rs` joins the runtime and all modules of a
   program. `link` makes the linked file from it. The pseudo code of `WasmOp` is only in the
   snapshots of `assert_wasm!`, from `module_to_op_string`.
-- `$rt.echo` calls `fd_write` several times for one `echo`, and each call is written right away.
+- `$rt.print` collects text in a buffer of 4 KB, so a short `echo` calls `fd_write` only once.
 
 Decisions that are not in the design:
 
