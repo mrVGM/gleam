@@ -468,9 +468,9 @@ fn equality_of_values_that_share_parts() {
     }
 }
 
-/// The address of the name is at offset 12. Two modules can have the same name in two places.
+/// The address of the description is at offset 12. Two modules can have the same one in two places.
 #[test]
-fn equality_of_records_with_names_at_different_addresses() {
+fn equality_of_records_with_descriptions_at_different_addresses() {
     let mut stack = ProgramStack::with_exports(EXPORTS, false);
     let records = [1_000_u32, 2_000].map(|name| {
         let record = stack.objects.record(0, &[int(1)]);
@@ -482,10 +482,19 @@ fn equality_of_records_with_names_at_different_addresses() {
 
 /// Checks that `==` traps. That can leave pairs on the work stack, which are removed here, so
 /// that the stack can be used again.
-fn check_eq_traps(stack: &mut ProgramStack, [left, right]: [Value; 2], name: &str) {
+fn check_eq_traps(stack: &mut ProgramStack, operands: [Value; 2], name: &str) {
+    check_eq_traps_with(stack, operands, name, Trap::UnreachableCodeReached);
+}
+
+fn check_eq_traps_with(
+    stack: &mut ProgramStack,
+    [left, right]: [Value; 2],
+    name: &str,
+    trap: Trap,
+) {
     assert_eq!(
         eq(stack, left, right),
-        Err(Trap::UnreachableCodeReached),
+        Err(trap),
         "{name}: {left:?} and {right:?}"
     );
     stack.objects.write(stack.objects.work_stack + 4, &0_u32.to_le_bytes());
@@ -524,6 +533,7 @@ fn equality_that_traps() {
     check_eq_traps(&mut stack, operands, "a tuple and a record");
 }
 
+/// The address of the description of a freed function is outside of the memory.
 #[test]
 fn equality_of_freed_objects() {
     let mut stack = ProgramStack::with_exports(EXPORTS, true);
@@ -540,7 +550,11 @@ fn equality_of_freed_objects() {
         let left = create(&mut stack);
         check_eq_traps(&mut stack, [left, freed], name);
         let right = create(&mut stack);
-        check_eq_traps(&mut stack, [freed, right], name);
+        let trap = match name {
+            "function" => Trap::MemoryOutOfBounds,
+            _ => Trap::UnreachableCodeReached,
+        };
+        check_eq_traps_with(&mut stack, [freed, right], name, trap);
         check_eq_traps(&mut stack, [freed, freed], name);
     }
 }

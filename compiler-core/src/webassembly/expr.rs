@@ -385,6 +385,12 @@ fn field_labels(arity: u16, field_map: Option<&FieldMap>) -> Vec<Option<String>>
     labels
 }
 
+/// A named function that isn't called.
+fn function_ref(module: &EcoString, name: &EcoString, type_: &Type) -> WasmOp {
+    let (arguments, _) = type_.fn_types().expect("a function has the type of a function");
+    WasmOp::FunctionRef { name: wasm_name(module, name), arguments: arguments.len() as u32 }
+}
+
 /// A constructor that isn't called. Without fields it is a record, and otherwise a
 /// function that makes one. `Bool` and `Nil` have ops of their own.
 fn constructor_to_op(variant: WasmVariant, type_: &Type) -> WasmOp {
@@ -501,14 +507,14 @@ fn expression_to_op(expression: &TypedExpr, scope: &mut Scope, block_ids: &mut B
                         WasmOp::ConstantGet(wasm_name(module, name))
                     }
                     ValueConstructorVariant::ModuleFn { module, name, .. } => {
-                        WasmOp::FunctionRef(wasm_name(module, name))
+                        function_ref(module, name, &constructor.type_)
                     }
                     _ => WasmOp::NotImplemented,
                 }),
                 TypedExpr::ModuleSelect { constructor, module_name, label, type_, .. } => {
                     computed.push(match constructor {
                         ModuleValueConstructor::Fn { module, name, .. } => {
-                            WasmOp::FunctionRef(wasm_name(module, name))
+                            function_ref(module, name, type_)
                         }
                         ModuleValueConstructor::Constant { .. } => {
                             WasmOp::ConstantGet(wasm_name(module_name, label))
@@ -1155,7 +1161,7 @@ fn constant_value_to_op(constant: &TypedConstant) -> WasmOp {
                 WasmOp::ConstantGet(wasm_name(module, name))
             }
             ValueConstructorVariant::ModuleFn { module, name, .. } => {
-                WasmOp::FunctionRef(wasm_name(module, name))
+                function_ref(module, name, &constructor.type_)
             }
             _ => WasmOp::NotImplemented,
         },

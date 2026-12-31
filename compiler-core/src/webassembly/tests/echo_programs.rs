@@ -152,8 +152,57 @@ Secret(key: 42)
 [Own(pet: Fish), Own(pet: Fish), Own(pet: Cat(name: "Nubi", age: 3))]
 True
 True
-Internal Function
+fn(a, b)
 "#
+    );
+}
+
+/// Named functions, also of the host and of other modules, anonymous ones with captures, and
+/// constructors.
+#[test]
+fn functions() {
+    let library = "
+pub fn two(x, y) { x + y }
+pub const constant = two
+";
+    let app = r#"
+import library
+
+pub type T { T(a: Int, b: Int, c: Int) }
+
+@external(webassembly, "test", "add")
+fn add(x: Int, y: Int) -> Int
+
+fn none() { 1 }
+
+pub fn main() {
+  echo none
+  echo library.two
+  echo library.constant
+  echo add
+  let captured = echo 5
+  echo fn(x) { x + captured }
+  echo [library.two(1, _)]
+  echo #(T, Ok)
+  echo library.two == library.constant
+  echo { fn(x) { x } } == fn(x) { x }
+}
+"#;
+    let run = run_modules(&[("library", library), ("app", app)]);
+    assert_eq!(run.trap, None);
+    assert_eq!(
+        run.output,
+        "fn()
+fn(a, b)
+fn(a, b)
+fn(a, b)
+5
+fn(a)
+[fn(a)]
+#(fn(a, b, c), fn(a))
+True
+False
+"
     );
 }
 

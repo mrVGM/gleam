@@ -25,15 +25,14 @@ pub struct WatModule {
     /// The content of its string literals, including the prefixes in patterns. Each one is there
     /// once, in the order of first use.
     pub strings: IndexSet<String>,
-    /// What `echo` needs to print the records that it creates.
+    /// What `echo` needs to print the records and functions that it creates.
     pub descriptions: Descriptions,
     /// The records without fields that it creates, in the order of first use. Each one is there
     /// once.
     pub fixed_records: IndexSet<FixedRecord>,
     /// The functions that it uses as values, in the order of their entries in the table. A named
-    /// one has the index in `strings` of its name, and a fixed object. It can also be a function
-    /// of another module. An anonymous one has `None`, because each evaluation creates an object.
-    pub function_values: IndexMap<WasmName, Option<usize>>,
+    /// one can also be a function of another module.
+    pub function_values: IndexMap<WasmName, FunctionValue>,
     /// Its constants, in the order in which the init sets them. Each one comes after those that
     /// it uses. Its code is the function with the same name in `functions`.
     pub constants: Vec<WasmName>,
@@ -49,6 +48,16 @@ pub struct FixedRecord {
     /// The position of its variant in the custom type.
     pub variant: usize,
     /// Where the description of the variant starts in `WatModule::descriptions`.
+    pub description: u32,
+}
+
+/// A function that is used as a value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FunctionValue {
+    /// A named function has a fixed object. For an anonymous one, each evaluation creates an
+    /// object.
+    pub is_named: bool,
+    /// Where its description starts in `WatModule::descriptions`.
     pub description: u32,
 }
 
@@ -106,8 +115,9 @@ pub enum WatOp {
     PushNamedFunction { index: usize },
     /// Replaces the newest values, which are this many captures, with a function value that
     /// holds them. Without captures, it needs a new slot. The index is that of the anonymous
-    /// function in `WatModule::function_values`.
-    CreateFunction { index: usize, captures: u32 },
+    /// function in `WatModule::function_values`, and `description` is where its description starts
+    /// in `WatModule::descriptions`.
+    CreateFunction { index: usize, captures: u32, description: u32 },
     /// Calls the function value that is right below the newest values, which are this many
     /// arguments. The result replaces all of them.
     CallValue { arguments: u32 },
@@ -250,11 +260,12 @@ impl Display for WatModule {
             functions,
             used_functions: _,
         } = self;
-        // The indices of the named functions, with those of their names.
+        // The indices of the named functions, with their descriptions.
         let named_functions: Vec<_> = function_values
             .values()
             .enumerate()
-            .filter_map(|(index, string)| Some((index, (*string)?)))
+            .filter(|(_, function)| function.is_named)
+            .map(|(index, function)| (index, function.description))
             .collect();
 
         for (index, text) in strings.iter().enumerate() {
@@ -335,9 +346,8 @@ impl Display for WatModule {
             )?;
         }
         let function_tag = tag(WasmValueType::Function);
-        for (index, string) in named_functions {
-            let function_name = format!("(global.get $string_{name}.{string})");
-            writeln!(f, " {}", create_function(name, index, 0, &function_name))?;
+        for (index, description) in named_functions {
+            writeln!(f, " {}", create_function(name, index, 0, description))?;
             writeln!(
                 f,
                 " (global.set $function_{name}.{index} (call $rt.pop_object (i32.const {function_tag})))"
@@ -362,15 +372,16 @@ fn description_address(module: &str, offset: u32) -> String {
 }
 
 /// The call that replaces the newest values, which are this many captures, with a Function object.
-/// The index is that of the function in `WatModule::function_values`, and `name` is the WAT
-/// expression for the address of its name.
+/// The index is that of the function in `WatModule::function_values`, and `description` is where
+/// its description starts in `WatModule::descriptions`.
 ///
 /// The object has the layout of a record, with the table index as the index of the variant.
-fn create_function(module: &str, index: usize, captures: u32, name: &str) -> String {
+fn create_function(module: &str, index: usize, captures: u32, description: u32) -> String {
     let tag = tag(WasmValueType::Function);
+    let description = description_address(module, description);
     let table_index = format!("(i32.add (global.get $functions_{module}) (i32.const {index}))");
     format!(
-        "(call $rt.create_composite (i32.const {tag}) {table_index} (i32.const {captures}) {name})"
+        "(call $rt.create_composite (i32.const {tag}) {table_index} (i32.const {captures}) {description})"
     )
 }
 
@@ -458,9 +469,8 @@ impl Display for WatFunction {
                         "(call $rt.push_object (i32.const {tag}) (global.get $function_{module}.{index}))"
                     )?;
                 }
-                Pending::Op(WatOp::CreateFunction { index, captures }) => {
-                    // An anonymous function has no name, so it is 0.
-                    let op = create_function(&name.module, *index, *captures, "(i32.const 0)");
+                Pending::Op(WatOp::CreateFunction { index, captures, description }) => {
+                    let op = create_function(&name.module, *index, *captures, *description);
                     writeln!(f, "{op}")?;
                 }
                 Pending::Op(WatOp::CallValue { arguments }) => {

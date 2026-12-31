@@ -180,10 +180,7 @@ impl Objects {
     /// A tuple, a record or a function with these fields or captures. The variant or table
     /// index is 3, which the runtime must not use for anything here.
     pub fn composite(&mut self, value_type: WasmValueType, values: &[Value]) -> Value {
-        // A function has the address of its name there, or 0.
-        let description =
-            if matches!(value_type, WasmValueType::Function) { 0 } else { NO_DESCRIPTION };
-        self.object(value_type, &[1, 3, values.len() as u32, description], &slots(values))
+        self.object(value_type, &[1, 3, values.len() as u32, NO_DESCRIPTION], &slots(values))
     }
 
     /// A record of the variant with this index.
@@ -192,8 +189,9 @@ impl Objects {
         self.object(WasmValueType::Record, &words, &slots(fields))
     }
 
-    /// A function without captures that has this name, a String. This is no reference to the
-    /// String, so it must exist as long as the function.
+    /// A function without captures that has this name, a String. A description has the same layout,
+    /// so this is one for a function with 1 argument. It is no reference to the String, which must
+    /// exist as long as the function.
     pub fn named_function(&mut self, table_index: u32, name: Value) -> Value {
         assert_eq!(name.0, tag(WasmValueType::String));
         self.object(WasmValueType::Function, &[1, table_index, 0, name.1 as u32], &[])
@@ -296,7 +294,8 @@ impl Objects {
     }
 }
 
-/// The address of a description in which every text is empty. Nothing uses this part of the first
+/// The address of a description in which every text is empty. As that of a function, it is
+/// anonymous and has no arguments. Nothing uses this part of the first
 /// page, so it is all 0.
 const NO_DESCRIPTION: u32 = 60_000;
 

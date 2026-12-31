@@ -31,7 +31,7 @@ expression: function
   )
  )
  (call $rt.push_object (i32.const 9) (global.get $function_app/v2/mod.9))
- (call $rt.create_composite (i32.const 9) (i32.add (global.get $functions_app/v2/mod) (i32.const 10)) (i32.const 2) (i32.const 0))
+ (call $rt.create_composite (i32.const 9) (i32.add (global.get $functions_app/v2/mod) (i32.const 10)) (i32.const 2) (i32.add (global.get $descriptions_app/v2/mod) (i32.const 40)))
  (call $rt.call_value (i32.const 3))
  (call $rt.push_retained (global.get $constant_tag_a/b.limit) (global.get $constant_data_a/b.limit))
  (call $rt.stack_pop (global.get $rt.program_stack))

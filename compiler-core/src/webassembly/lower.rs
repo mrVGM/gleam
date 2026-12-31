@@ -21,7 +21,7 @@ use crate::webassembly::{
         ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp, WasmSegment, WasmSegmentKind,
         WasmVariant,
     },
-    wat_op::{FixedRecord, WatConstant, WatFunction, WatModule, WatOp},
+    wat_op::{FixedRecord, FunctionValue, WatConstant, WatFunction, WatModule, WatOp},
 };
 
 /// Lowers the module with this name, from its constants and functions.
@@ -82,7 +82,7 @@ struct ModuleLowering<'a> {
     strings: IndexSet<String>,
     descriptions: Descriptions,
     fixed_records: IndexSet<FixedRecord>,
-    function_values: IndexMap<WasmName, Option<usize>>,
+    function_values: IndexMap<WasmName, FunctionValue>,
     /// The named functions that were called or used as values so far.
     used_functions: IndexSet<WasmName>,
     /// The anonymous functions that were found but not lowered yet. Lowering them inside the
@@ -112,16 +112,16 @@ impl<'a> ModuleLowering<'a> {
 
     /// The index of this named function in the function values, where it is added if the module
     /// doesn't use it as a value yet.
-    fn named_function(&mut self, function: &WasmName) -> usize {
+    fn named_function(&mut self, function: &WasmName, arguments: u32) -> usize {
         let _ = self.used_functions.insert(function.clone());
-        // The name identifies the function in the whole program.
-        let string = self.string(&function.to_string());
-        let (index, _) = self.function_values.insert_full(function.clone(), Some(string));
+        let description = self.descriptions.function(Some(function), arguments);
+        let value = FunctionValue { is_named: true, description };
+        let (index, _) = self.function_values.insert_full(function.clone(), value);
         index
     }
 
-    /// Adds an anonymous function to the function values and returns its index there. Its code
-    /// is lowered later. `outer` is the function around it, which can be anonymous too, or the
+    /// Adds an anonymous function to the function values. Returns its index there and where its
+    /// description starts. Its code is lowered later. `outer` is the function around it, which can be anonymous too, or the
     /// constant.
     ///
     /// The first one in a function `main` is called `main$1`, and the first one inside that is
@@ -133,17 +133,19 @@ impl<'a> ModuleLowering<'a> {
         arguments: &'a [WasmFunctionArg],
         captures: &'a [WasmLocal],
         body: &'a WasmOp,
-    ) -> usize {
+    ) -> (usize, u32) {
         self.anonymous_functions += 1;
         let source_name = outer.name.split('$').next().unwrap_or_default();
         let name = WasmName {
             module: outer.module.clone(),
             name: format!("{source_name}${}", self.anonymous_functions),
         };
-        let (index, existing) = self.function_values.insert_full(name.clone(), None);
+        let description = self.descriptions.function(None, arguments.len() as u32);
+        let value = FunctionValue { is_named: false, description };
+        let (index, existing) = self.function_values.insert_full(name.clone(), value);
         assert_eq!(existing, None, "there are two functions {name}");
         self.waiting_functions.push_back(AnonymousFunction { name, arguments, captures, body });
-        index
+        (index, description)
     }
 }
 
@@ -608,19 +610,19 @@ impl<'a, 'module> FunctionLowering<'a, 'module> {
                 self.steps.extend(arguments.iter().rev().map(Step::Lower));
                 return;
             }
-            WasmOp::FunctionRef(function) => {
-                let index = self.module.named_function(function);
+            WasmOp::FunctionRef { name, arguments } => {
+                let index = self.module.named_function(name, *arguments);
                 self.code.push(WatOp::PushNamedFunction { index });
                 return self.raise_height();
             }
             WasmOp::Closure { captures, arguments, return_type: _, body } => {
-                let index =
+                let (index, description) =
                     self.module.anonymous_function(self.name, arguments, captures, body);
                 for local in captures {
                     self.push_copy(local);
                 }
                 let captures = captures.len() as u32;
-                self.code.push(WatOp::CreateFunction { index, captures });
+                self.code.push(WatOp::CreateFunction { index, captures, description });
                 // The function replaces its captures. Without captures it needs a new slot.
                 self.height -= captures;
                 return self.raise_height();

@@ -559,9 +559,9 @@
 ;;
 ;;   Function        4        table index
 ;;                   8        number of captures
-;;                   12       address of a String with the name of a named function, which is
-;;                            unique in the program, or 0 for an anonymous one. This is not
-;;                            a counted reference.
+;;                   12       address of its description, with the number of arguments and the
+;;                            name, which is unique in the program, or empty for an anonymous
+;;                            function. This is not a counted reference.
 ;;                   16       slots of the captures
 
 (global $rt.tag_nil i32 (i32.const 0))
@@ -1308,15 +1308,15 @@
 ;; addresses nor the table indices can tell. An anonymous function has no name, and is only
 ;; equal to itself.
 (func $rt.equal_functions (param $left i32) (param $right i32) (result i32)
-  (local $left_name i32)
-  (local $right_name i32)
-  (local.set $left_name (i32.load offset=12 (local.get $left)))
-  (local.set $right_name (i32.load offset=12 (local.get $right)))
-  (if (i32.or
-        (i32.eqz (local.get $left_name))
-        (i32.eqz (local.get $right_name)))
+  (local $left_description i32)
+  (local.set $left_description (i32.load offset=12 (local.get $left)))
+  ;; The length of the name. If only the right one is anonymous, the lengths are different.
+  (if (i32.eqz (i32.load offset=4 (local.get $left_description)))
     (then (return (i32.const 0))))
-  (call $rt.equal_strings (local.get $left_name) (local.get $right_name)))
+  ;; A description has the layout of a String, except for the count, which isn't compared.
+  (call $rt.equal_strings
+    (local.get $left_description)
+    (i32.load offset=12 (local.get $right))))
 
 ;; Returns 1 if two BitArray objects have the same bits, and 0 otherwise. The unused bits of
 ;; the last byte are always 0, so whole bytes can be compared.
@@ -1593,8 +1593,7 @@
 ;; explains. For a tuple, $variant and $description are 0.
 ;;
 ;; It also creates functions, because their objects have the same layout. The values are then
-;; the captures, $variant is the table index, and $description is the address of the function's name,
-;; or 0.
+;; the captures, $variant is the table index, and $description is the address of the description of the function.
 (func $rt.create_composite
   (param $tag i32) (param $variant i32) (param $count i32) (param $description i32)
   (local $length i32)
@@ -2102,8 +2101,8 @@
 ;; ---------------------------------------------------------------------------------------
 ;;
 ;; Prints values as they are written in Gleam, with the same text as on the other targets, except
-;; that a list of Ints is always printed as a list and never as a charlist. For now, functions have
-;; the fixed text Internal Function.
+;; that a list of Ints is always printed as a list and never as a charlist. Of a function, only
+;; the number of its arguments is known.
 ;;
 ;; All text goes through $rt.print, which collects it in a buffer, because each call of
 ;; $rt.fd_write is slow. $rt.flush writes it at the end of each echo and panic.
@@ -2133,7 +2132,8 @@
 ;;   1908          "<<"
 ;;   1912          ">>"
 ;;   1920          ":size("
-;;   1944 - 1960   "Internal Function"
+;;   1944          "fn("
+;;   1952          the letter of an argument, while it is printed
 ;;   1968          "Infinity"
 ;;   1984          "NaN"
 ;;   1992          "panic: "
@@ -2161,7 +2161,7 @@
 (data (i32.const 1908) "<<")
 (data (i32.const 1912) ">>")
 (data (i32.const 1920) ":size(")
-(data (i32.const 1944) "Internal Function")
+(data (i32.const 1944) "fn(")
 (data (i32.const 1968) "Infinity")
 (data (i32.const 1984) "NaN")
 (data (i32.const 1992) "panic: ")
@@ -2410,7 +2410,10 @@
       (return)))
   (if (i32.eq (local.get $tag) (global.get $rt.tag_function))
     (then
-      (call $rt.print (i32.const 1944) (i32.const 17))
+      ;; Its description starts with the number of arguments.
+      (call $rt.print_function
+        (i32.load
+          (i32.load offset=12 (i32.wrap_i64 (local.get $data)))))
       (return)))
   (unreachable))
 
@@ -2482,6 +2485,29 @@
         (then (call $rt.print (i32.const 1872) (i32.const 2))))
       (br $bytes)))
   (call $rt.print (i32.const 1912) (i32.const 2)))
+
+;; Prints a function with this many arguments, such as fn(a, b). The program doesn't have the real
+;; names of the arguments. After z come a1, b1 and so on.
+(func $rt.print_function (param $arguments i32)
+  (local $index i32)
+  (call $rt.print (i32.const 1944) (i32.const 3))
+  (block $end
+    (loop $next
+      (br_if $end (i32.eq (local.get $index) (local.get $arguments)))
+      (if (local.get $index)
+        (then (call $rt.print (i32.const 1872) (i32.const 2))))
+      ;; 97 is the character a.
+      (i32.store8
+        (i32.const 1952)
+        (i32.add (i32.rem_u (local.get $index) (i32.const 26)) (i32.const 97)))
+      (call $rt.print (i32.const 1952) (i32.const 1))
+      (if (i32.ge_u (local.get $index) (i32.const 26))
+        (then
+          (call $rt.print_int
+            (i64.extend_i32_u (i32.div_u (local.get $index) (i32.const 26))))))
+      (local.set $index (i32.add (local.get $index) (i32.const 1)))
+      (br $next)))
+  (call $rt.print (i32.const 1904) (i32.const 1)))
 
 ;; Prints a Float, in the format of $rt.write_float.
 (func $rt.print_float (param $number f64)

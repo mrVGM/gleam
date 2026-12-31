@@ -59,7 +59,8 @@ Decided for now, and may change later:
   variants have the same index and name.
 - **`echo` prints the same as on JavaScript**, such as `User(name: "Bob", ids: [1, 2])`, except that a list
   of Ints is always a list, and never `charlist.from_string("Hi")`. That is only useful on Erlang.
-- **`echo` prints only a fixed text** for a function (`Internal Function`).
+- **`echo` of a function** prints only its signature, such as `fn(a, b)`. The arguments always have
+  these names, because the program doesn't have the real ones.
 - **`echo` of a Float** prints the shortest digits that are read back as the same number:
   `2.0`, `0.1`, `-0.0`, with an exponent from 1e21 up and below 0.000001, such as `1.0e21` and
   `1.0e-7`. The digits are the same as in JavaScript. The others are `Infinity`, `-Infinity` and
@@ -116,7 +117,7 @@ the values that point to the object, so the object doesn't repeat it.
 | BitArray | length in bits, bytes |
 | List cell | pointer to the next cell or 0, first element (a slot) |
 | Composite (Tuple, Record) | variant index, number of fields, pointer to the description of the variant (for `echo`), fields (slots) |
-| Function | table index, number of captures, pointer to the name (a String) or 0, captures (slots) |
+| Function | table index, number of captures, pointer to the description, captures (slots) |
 
 Strings store their length because `"a\u{0000}b"` is a valid Gleam string, which a
 terminator would cut short, and because `<>`, `==` and printing all need the length.
@@ -129,9 +130,9 @@ reading, comparing and freeing them. They keep separate tags, which tell `echo` 
 print them. A tuple has no variant, so its pointer and its variant index are 0. A description has the
 name of the variant and the labels of its fields. `description.rs` explains the layout.
 
-A Function has the same layout, so it is created in the same way. Its name is
-`<module>.<name>`, which is unique in the program, or 0 for an anonymous function. The
-pointers to names aren't counted references.
+A Function has the same layout, so it is created in the same way. Its description has the number
+of its arguments and its name. That is `<module>.<name>`, which is unique in the program, or empty
+for an anonymous function. The pointers to descriptions aren't counted references.
 
 Fixed objects, such as string literals, start with a count of 1 held by the module that
 creates them, so they are never freed and need no special check.

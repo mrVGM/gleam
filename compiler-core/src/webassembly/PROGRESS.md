@@ -42,7 +42,6 @@ What works:
 - Programs can use all types, and everything in the list "Implemented"
   below except UTF codepoints in bit arrays. These are still missing or simpler
   than on the other targets:
-  - `echo` prints only the fixed text `Internal Function` for functions.
   - Panics print only their message, such as `panic: Still working on it`, and then trap.
     `todo`, `assert` and `let assert` have the same `panic: ` before it.
   - For everything else `lower.rs` panics with the name of the missing feature, which
@@ -64,7 +63,7 @@ What works:
   - bit array expressions: `$rt.join_bit_arrays`, and a helper for each kind of segment
   - creating and reading lists, tuples and records, such as `$rt.create_list` and
     `$rt.get_field`
-  - printing all values, but functions with a fixed text: `$rt.echo`. The line with the source location, colours and
+  - printing all values: `$rt.echo`. The line with the source location, colours and
     the message of `echo ... as` are missing.
   - printing the message of a panic: `$rt.panic`
 
@@ -92,12 +91,11 @@ Decisions that are not in the design:
   `tests/lower.rs`.
 - A read of a variable's part, such as the first element of a list, copies the variable to
   the stack first. Reading directly from its slot was measured, and saves only 3 to 11%.
-- The names of variants and the labels of fields aren't String objects, but are in one block for
+- The names of variants and functions and the labels of fields aren't String objects, but are in one block for
   each module, which `description.rs` explains. In a prototype with a String for each name, the
   init of a module with 4,000 variants took 8 s more to compile.
 - A program can have at most 100,000 different string literals, because each one has a data
-  segment and wasmtime allows no more of them. Each module that uses a named function as a
-  value has a literal for its name, which counts too.
+  segment and wasmtime allows no more of them.
 
 ## Implemented
 

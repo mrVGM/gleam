@@ -212,7 +212,7 @@ fn echo_objects() {
         (record, "(1)\n"),
         (bit_array, "<<97, 98, 99>>\n"),
         (tuple, "#(1)\n"),
-        (function, "Internal Function\n"),
+        (function, "fn()\n"),
     ] {
         // The test keeps a reference of its own, so dropping the value doesn't free it.
         stack.objects.retain(value);
@@ -326,6 +326,26 @@ fn echo_records() {
         objects.described_record(block + large, &[mixed])
     });
     assert_eq!(output, format!("Large({long}: Mixed(1, b: [One(Empty)], name_2: Empty))"));
+}
+
+/// The letters start again after `z`.
+#[test]
+fn echo_functions() {
+    for (arguments, expected) in [(0, "fn()"), (1, "fn(a)"), (3, "fn(a, b, c)")] {
+        assert_eq!(printed(|stack| described_function(stack, arguments)), expected);
+    }
+    let output = printed(|stack| described_function(stack, 54));
+    assert!(output.starts_with("fn(a, b, c, d, "), "{output}");
+    assert!(output.contains(", y, z, a1, b1, "), "{output}");
+    assert!(output.ends_with(", y1, z1, a2, b2)"), "{output}");
+}
+
+fn described_function(stack: &mut ProgramStack, arguments: u32) -> Value {
+    // A part of the first page that nothing uses.
+    stack.objects.write(20_000, &arguments.to_le_bytes());
+    let function = stack.objects.composite(WasmValueType::Function, &[int(7)]);
+    stack.objects.write(function.1 as u32 + 12, &20_000_u32.to_le_bytes());
+    function
 }
 
 /// The buffer is written many times in between.

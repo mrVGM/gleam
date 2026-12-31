@@ -2,11 +2,8 @@
 source: compiler-core/src/webassembly/tests/lower.rs
 expression: "compile_wat(\"\npub fn main() {\n  apply(one, { two }(2) + one())\n}\n\nfn apply(f, x) {\n  let y = f() + x\n  case y {\n    0 -> two(y)\n    _ -> f()\n  }\n}\n\nfn one() {\n  1\n}\n\nfn two(x) {\n  x + 1\n}\n\nfn three() {\n  { one }()\n}\n\")"
 ---
-(data $string_my/mod.0 "my/mod.one")
-(global $string_my/mod.0 (mut i32) (i32.const 0))
-
-(data $string_my/mod.1 "my/mod.two")
-(global $string_my/mod.1 (mut i32) (i32.const 0))
+(data $descriptions_my/mod "\00\00\00\00\0a\00\00\00my/mod.one\00\00\01\00\00\00\0a\00\00\00my/mod.two\00\00")
+(global $descriptions_my/mod (mut i32) (i32.const 0))
 
 (elem $functions_my/mod func $fn_my/mod.one $fn_my/mod.two)
 (global $functions_my/mod (mut i32) (i32.const 0))
@@ -16,15 +13,13 @@ expression: "compile_wat(\"\npub fn main() {\n  apply(one, { two }(2) + one())\n
 (global $function_my/mod.1 (mut i32) (i32.const 0))
 
 (func $init_my/mod
- (global.set $string_my/mod.0 (call $rt.create_string (i32.const 10)))
- (memory.init $string_my/mod.0 (i32.add (global.get $string_my/mod.0) (i32.const 8)) (i32.const 0) (i32.const 10))
- (global.set $string_my/mod.1 (call $rt.create_string (i32.const 10)))
- (memory.init $string_my/mod.1 (i32.add (global.get $string_my/mod.1) (i32.const 8)) (i32.const 0) (i32.const 10))
+ (global.set $descriptions_my/mod (call $rt.alloc (i32.const 40)))
+ (memory.init $descriptions_my/mod (global.get $descriptions_my/mod) (i32.const 0) (i32.const 40))
  (global.set $functions_my/mod (table.grow $rt.functions (ref.null func) (i32.const 2)))
  (table.init $rt.functions $functions_my/mod (global.get $functions_my/mod) (i32.const 0) (i32.const 2))
- (call $rt.create_composite (i32.const 9) (i32.add (global.get $functions_my/mod) (i32.const 0)) (i32.const 0) (global.get $string_my/mod.0))
+ (call $rt.create_composite (i32.const 9) (i32.add (global.get $functions_my/mod) (i32.const 0)) (i32.const 0) (i32.add (global.get $descriptions_my/mod) (i32.const 0)))
  (global.set $function_my/mod.0 (call $rt.pop_object (i32.const 9)))
- (call $rt.create_composite (i32.const 9) (i32.add (global.get $functions_my/mod) (i32.const 1)) (i32.const 0) (global.get $string_my/mod.1))
+ (call $rt.create_composite (i32.const 9) (i32.add (global.get $functions_my/mod) (i32.const 1)) (i32.const 0) (i32.add (global.get $descriptions_my/mod) (i32.const 20)))
  (global.set $function_my/mod.1 (call $rt.pop_object (i32.const 9)))
 )
 

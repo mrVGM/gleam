@@ -320,8 +320,8 @@ pub enum WasmOp {
         is_tail: bool,
     },
 
-    /// A named function, used as a value.
-    FunctionRef(WasmName),
+    /// A named function, used as a value. The number of its arguments is for printing.
+    FunctionRef { name: WasmName, arguments: u32 },
     /// An anonymous function.
     Closure {
         /// The locals of the surrounding functions that the body reads. They
@@ -556,7 +556,7 @@ impl<'string, 'doc> Documentable<'string, 'doc> for WasmOp {
                             ];
                             computed.push(doc.group(arena));
                         }
-                        WasmOp::FunctionRef(name) => {
+                        WasmOp::FunctionRef { name, .. } => {
                             computed.push(text(arena, format![
                                 "(ref.func $fn_{name})"
                             ]));

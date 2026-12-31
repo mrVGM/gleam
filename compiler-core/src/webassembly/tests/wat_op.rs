@@ -14,7 +14,7 @@ use super::{
 use crate::webassembly::{
     description::Descriptions,
     wasm_op::{ABinOpKind, WasmName, WasmSegmentKind},
-    wat_op::{FixedRecord, WatConstant, WatFunction, WatModule, WatOp},
+    wat_op::{FixedRecord, FunctionValue, WatConstant, WatFunction, WatModule, WatOp},
 };
 
 fn name(module: &str, name: &str) -> WasmName {
@@ -65,7 +65,7 @@ fn every_op() {
                 ],
             },
             WatOp::PushNamedFunction { index: 9 },
-            WatOp::CreateFunction { index: 10, captures: 2 },
+            WatOp::CreateFunction { index: 10, captures: 2, description: 40 },
             WatOp::CallValue { arguments: 3 },
             WatOp::PushConstant(name("a/b", "limit")),
             WatOp::SetConstant(name("a/b", "limit")),
@@ -98,14 +98,14 @@ fn every_op() {
     insta::assert_snapshot!(function);
 }
 
-/// The string before the names has a character that changes the direction of the text. The
+/// The last string has a character that changes the direction of the text. The
 /// variant index of each fixed record is different from its position. The function values are
 /// an anonymous function between two named ones, and the last one is of another module. The init
 /// sets the constant last, because its code can use everything else.
 #[test]
 fn module_with_strings() {
     let texts =
-        ["", "a \"b\" ~", "\\n", "\n", "a\0b\u{7f}", "é", "\u{202e}", "a.f", "my/mod.main"];
+        ["", "a \"b\" ~", "\\n", "\n", "a\0b\u{7f}", "é", "\u{202e}"];
     let main = WatFunction {
         name: name("my/mod", "main"),
         arguments: 0,
@@ -124,6 +124,15 @@ fn module_with_strings() {
     let mut descriptions = Descriptions::default();
     let four = descriptions.variant("Four", &[]);
     let zero = descriptions.variant("Zero", &[None, Some("label".into())]);
+    let mut function = |name: WasmName, is_named: bool, arguments| {
+        let description = descriptions.function(is_named.then_some(&name), arguments);
+        (name, FunctionValue { is_named, description })
+    };
+    let function_values = [
+        function(name("my/mod", "main"), true, 0),
+        function(name("my/mod", "main$1"), false, 2),
+        function(name("a", "f"), true, 1),
+    ];
     let module = WatModule {
         name: "my/mod".into(),
         strings: texts.map(String::from).into_iter().collect(),
@@ -132,13 +141,7 @@ fn module_with_strings() {
             .map(|(variant, description)| FixedRecord { variant, description })
             .into_iter()
             .collect(),
-        function_values: [
-            (name("my/mod", "main"), Some(8)),
-            (name("my/mod", "main$1"), None),
-            (name("a", "f"), Some(7)),
-        ]
-        .into_iter()
-        .collect(),
+        function_values: function_values.into_iter().collect(),
         constants: vec![name("my/mod", "limit")],
         functions: vec![limit, main],
         used_functions: Default::default(),
@@ -279,20 +282,27 @@ fn run_deeply_nested_ifs() {
     assert_eq!(stack.values(), [int(2_000)]);
 }
 
-/// A module without records and constants. The function values are pairs of a name and its index
-/// in the strings, or `None`.
+/// A module without strings, records and constants. The function values are named and have no
+/// arguments.
 fn module_with_function_values(
     module: &str,
-    strings: &[&str],
-    function_values: &[(WasmName, Option<usize>)],
+    function_values: &[&WasmName],
     functions: Vec<WatFunction>,
 ) -> WatModule {
+    let mut descriptions = Descriptions::default();
+    let function_values = function_values
+        .iter()
+        .map(|name| {
+            let description = descriptions.function(Some(name), 0);
+            ((*name).clone(), FunctionValue { is_named: true, description })
+        })
+        .collect();
     WatModule {
         name: module.into(),
-        strings: strings.iter().copied().map(String::from).collect(),
-        descriptions: Default::default(),
+        strings: Default::default(),
+        descriptions,
         fixed_records: [].into_iter().collect(),
-        function_values: function_values.iter().cloned().collect(),
+        function_values,
         constants: vec![],
         functions,
         used_functions: Default::default(),
@@ -308,7 +318,7 @@ fn module_with_function_values(
 ///     echo { a.f }()
 ///     echo a.get_g()()
 ///
-/// The index of `a.f` is different in the strings and in the function values of the two.
+/// The index of `a.f` in the function values and its description are at different places in the two.
 #[test]
 fn run_two_modules_with_the_same_function_value() {
     let function = |name, space, body| WatFunction { name, arguments: 0, space, body };
@@ -316,11 +326,10 @@ fn run_two_modules_with_the_same_function_value() {
 
     let a = module_with_function_values(
         "a",
-        &["unused", "a.g", "a.f"],
-        &[(g.clone(), Some(1)), (f.clone(), Some(2))],
+        &[&g, &f],
         vec![
             function(f.clone(), 1, vec![WatOp::Push(WatConstant::Int(1))]),
-            function(g, 1, vec![WatOp::Push(WatConstant::Int(2))]),
+            function(g.clone(), 1, vec![WatOp::Push(WatConstant::Int(2))]),
             function(get_f.clone(), 1, vec![WatOp::PushNamedFunction { index: 1 }]),
             function(get_g.clone(), 1, vec![WatOp::PushNamedFunction { index: 0 }]),
         ],
@@ -348,8 +357,7 @@ fn run_two_modules_with_the_same_function_value() {
     ];
     let my_mod = module_with_function_values(
         "my/mod",
-        &["a.f"],
-        &[(f, Some(0))],
+        &[&f],
         vec![function(name("my/mod", "main"), 2, main)],
     );
 
