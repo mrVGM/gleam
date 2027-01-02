@@ -1,0 +1,19 @@
+---
+source: compiler-core/src/webassembly/tests/callbacks.rs
+expression: "&output[start..]"
+---
+(func (export "retain_function") (param $function i32)
+ (call $rt.retain (global.get $rt.tag_function) (i64.extend_i32_u (local.get $function))))
+
+(func (export "release_function") (param $function i32)
+ (call $rt.release (global.get $rt.tag_function) (i64.extend_i32_u (local.get $function))))
+
+(func (export "fn(Int, Nil, String) -> Bool") (param $function i32) (param $0 i64) (param $2 i32) (result i32)
+ (drop (call $rt.enter (i32.const 0) (i32.const 4)))
+ (call $rt.push_object (global.get $rt.tag_function) (local.get $function))
+ (call $rt.push_int (local.get $0))
+ (call $rt.push (global.get $rt.tag_nil) (i64.const 0))
+ (call $rt.push_string (local.get $2))
+ (call $rt.call_value (i32.const 3))
+ (call $rt.pop_bool))
+)

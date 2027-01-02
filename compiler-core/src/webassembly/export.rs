@@ -16,16 +16,19 @@
 //! A String is one reference to its object, which moves with the address. So an argument belongs to
 //! the program after the call, and a result to the host, which has to release it. This is unlike the
 //! arguments of external functions, which are only borrowed.
+//!
+//! The functions that the host gets from external functions, its callbacks, work in the same way.
+//! There is one export for each type, such as `fn(Int) -> Nil`, which has the address of the
+//! Function object as its first parameter. They can have Nil arguments, which have no parameter.
 
 use std::fmt::{Display, Formatter};
 
 use ecow::EcoString;
 
 use super::{
-    expr::{wasm_name, wasm_value_type_of},
-    external::ExternalType,
+    expr::wasm_name,
+    external::{Callback, ExternalType},
     wasm_op::WasmName,
-    wasm_value::WasmValueType,
 };
 use crate::{
     build::Target,
@@ -33,7 +36,8 @@ use crate::{
 };
 
 /// Names that a program already exports for other things. `_start` is not a name in Gleam.
-const RESERVED_NAMES: [&str; 3] = ["memory", "create_string", "release_string"];
+const RESERVED_NAMES: [&str; 5] =
+    ["memory", "create_string", "release_string", "retain_function", "release_function"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Export {
@@ -86,20 +90,87 @@ fn export(module: &ModuleInterface, name: &EcoString, value: &ValueConstructor) 
     Some(Export { function: wasm_name(&module.name, name), arguments, result })
 }
 
-/// The types that a host can pass.
+/// The types of arguments in exported functions.
 fn argument_type(type_: &Type) -> Option<ExternalType> {
-    match wasm_value_type_of(type_) {
-        WasmValueType::Int => Some(ExternalType::Int),
-        WasmValueType::Float => Some(ExternalType::Float),
-        WasmValueType::Bool => Some(ExternalType::Bool),
-        WasmValueType::String => Some(ExternalType::String),
-        WasmValueType::Nil
-        | WasmValueType::List
-        | WasmValueType::Record
-        | WasmValueType::Function
-        | WasmValueType::Tuple
-        | WasmValueType::BitArray
-        | WasmValueType::Generic => None,
+    ExternalType::new(type_).filter(|type_| *type_ != ExternalType::Nil)
+}
+
+/// Prints the parameters and the result of a wrapper.
+fn write_signature(
+    f: &mut Formatter<'_>,
+    arguments: &[ExternalType],
+    result: ExternalType,
+) -> std::fmt::Result {
+    for (index, argument) in arguments.iter().enumerate() {
+        if *argument != ExternalType::Nil {
+            // A String has the same type as in the result, and not two numbers as for externals.
+            write!(f, " (param ${index}{})", argument.result())?;
+        }
+    }
+    writeln!(f, " (result{})", result.result())
+}
+
+/// Prints the code that pushes the arguments of a wrapper.
+fn write_arguments(f: &mut Formatter<'_>, arguments: &[ExternalType]) -> std::fmt::Result {
+    for (index, argument) in arguments.iter().enumerate() {
+        let argument = match argument {
+            ExternalType::Int => format!("(call $rt.push_int (local.get ${index}))"),
+            ExternalType::Float => format!("(call $rt.push_float (local.get ${index}))"),
+            ExternalType::Bool => {
+                format!("(call $rt.push_bool (i32.ne (local.get ${index}) (i32.const 0)))")
+            }
+            ExternalType::String => format!("(call $rt.push_string (local.get ${index}))"),
+            ExternalType::Nil => "(call $rt.push (global.get $rt.tag_nil) (i64.const 0))".into(),
+        };
+        writeln!(f, " {argument}")?;
+    }
+    Ok(())
+}
+
+/// Prints the end of a wrapper, which takes the result off the stack.
+fn write_result(f: &mut Formatter<'_>, result: ExternalType) -> std::fmt::Result {
+    let result = match result {
+        ExternalType::Int => "(call $rt.pop_int)",
+        ExternalType::Float => "(call $rt.pop_float)",
+        ExternalType::Bool => "(call $rt.pop_bool)",
+        ExternalType::Nil => "(call $rt.drop)",
+        ExternalType::String => "(call $rt.pop_string)",
+    };
+    writeln!(f, " {result})")
+}
+
+/// What the host needs to use a callback after the external function that got it has returned. Each
+/// call of the first one adds a reference, and needs one call of the second.
+pub const CALLBACK_REFERENCES: &str = r#"
+(func (export "retain_function") (param $function i32)
+ (call $rt.retain (global.get $rt.tag_function) (i64.extend_i32_u (local.get $function))))
+
+(func (export "release_function") (param $function i32)
+ (call $rt.release (global.get $rt.tag_function) (i64.extend_i32_u (local.get $function))))
+"#;
+
+/// The export that calls the functions of a type.
+///
+/// It pushes a new reference to the function, which `$rt.call_value` releases. So the host keeps its
+/// own, and the function can even lose that one while it runs. `$init` isn't needed, because the
+/// host can only have a function when it was called by the program.
+pub fn callback_export(callback: &Callback) -> String {
+    CallbackExport(callback).to_string()
+}
+
+struct CallbackExport<'a>(&'a Callback);
+
+impl Display for CallbackExport<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        let Callback { arguments, result } = self.0;
+        write!(f, "(func (export \"{}\") (param $function i32)", self.0)?;
+        write_signature(f, arguments, *result)?;
+        let count = arguments.len();
+        writeln!(f, " (drop (call $rt.enter (i32.const 0) (i32.const {})))", count + 1)?;
+        writeln!(f, " (call $rt.push_object (global.get $rt.tag_function) (local.get $function))")?;
+        write_arguments(f, arguments)?;
+        writeln!(f, " (call $rt.call_value (i32.const {count}))")?;
+        write_result(f, *result)
     }
 }
 
@@ -114,35 +185,13 @@ impl Display for Export {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         let Self { function, arguments, result } = self;
         write!(f, "(func $export_{function} (export \"{}\")", function.name)?;
-        for (index, argument) in arguments.iter().enumerate() {
-            // A String has the same type as in the result, and not two numbers as for externals.
-            write!(f, " (param ${index}{})", argument.result())?;
-        }
-        writeln!(f, " (result{})", result.result())?;
+        write_signature(f, arguments, *result)?;
         writeln!(f, " (call $init)")?;
         if !arguments.is_empty() {
             writeln!(f, " (drop (call $rt.enter (i32.const 0) (i32.const {})))", arguments.len())?;
         }
-        for (index, argument) in arguments.iter().enumerate() {
-            let argument = match argument {
-                ExternalType::Int => format!("(call $rt.push_int (local.get ${index}))"),
-                ExternalType::Float => format!("(call $rt.push_float (local.get ${index}))"),
-                ExternalType::Bool => {
-                    format!("(call $rt.push_bool (i32.ne (local.get ${index}) (i32.const 0)))")
-                }
-                ExternalType::String => format!("(call $rt.push_string (local.get ${index}))"),
-                ExternalType::Nil => unreachable!("functions with a Nil argument aren't exported"),
-            };
-            writeln!(f, " {argument}")?;
-        }
+        write_arguments(f, arguments)?;
         writeln!(f, " (call $fn_{function})")?;
-        let result = match result {
-            ExternalType::Int => "(call $rt.pop_int)",
-            ExternalType::Float => "(call $rt.pop_float)",
-            ExternalType::Bool => "(call $rt.pop_bool)",
-            ExternalType::Nil => "(call $rt.drop)",
-            ExternalType::String => "(call $rt.pop_string)",
-        };
-        writeln!(f, " {result})")
+        write_result(f, *result)
     }
 }

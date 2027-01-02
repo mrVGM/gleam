@@ -13,14 +13,22 @@
 //! | Nil    | none                                     | none                            |
 //! | String | two `i32`: the address of the UTF-8      | `i32`: a new String object from |
 //! |        | bytes, and how many there are            | `$rt.create_string`             |
+//! | fn     | `i32`: the address of a Function object  | not allowed                     |
 //!
 //! Arguments are borrowed. They are only valid during the call, and the caller releases them.
+//!
+//! The host calls a function that it gets, a callback, with an export for its type. To use one
+//! after the call, it has to add a reference with `retain_function`. `export.rs` has the code of
+//! both.
 
 use std::fmt::{Display, Formatter};
 
 use serde::{Deserialize, Serialize};
 
-use crate::webassembly::{wasm_op::WasmName, wasm_value::WasmValueType};
+use crate::{
+    type_::Type,
+    webassembly::{expr::wasm_value_type_of, wasm_op::WasmName, wasm_value::WasmValueType},
+};
 
 /// The module of all functions of WASI preview 1.
 pub const WASI_MODULE: &str = "wasi_snapshot_preview1";
@@ -66,8 +74,8 @@ pub enum RuntimeFunctionProblem {
     WrongType { expected: String },
 }
 
-/// A type of which values can be passed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// A type of which values can be passed in both directions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ExternalType {
     Int,
     Float,
@@ -77,21 +85,20 @@ pub enum ExternalType {
 }
 
 impl ExternalType {
-    pub fn new(value_type: WasmValueType) -> Self {
-        match value_type {
-            WasmValueType::Int => Self::Int,
-            WasmValueType::Float => Self::Float,
-            WasmValueType::Bool => Self::Bool,
-            WasmValueType::Nil => Self::Nil,
-            WasmValueType::String => Self::String,
+    /// `None` for all other types.
+    pub fn new(type_: &Type) -> Option<Self> {
+        match wasm_value_type_of(type_) {
+            WasmValueType::Int => Some(Self::Int),
+            WasmValueType::Float => Some(Self::Float),
+            WasmValueType::Bool => Some(Self::Bool),
+            WasmValueType::Nil => Some(Self::Nil),
+            WasmValueType::String => Some(Self::String),
             WasmValueType::List
             | WasmValueType::Record
             | WasmValueType::Function
             | WasmValueType::Tuple
             | WasmValueType::BitArray
-            | WasmValueType::Generic => {
-                unreachable!("the type checker rejects externals with other types")
-            }
+            | WasmValueType::Generic => None,
         }
     }
 
@@ -115,6 +122,56 @@ impl ExternalType {
     }
 }
 
+/// The type of a function that is passed to the host.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Callback {
+    pub arguments: Vec<ExternalType>,
+    pub result: ExternalType,
+}
+
+impl Callback {
+    /// Whether the host has to create or release Strings to call it.
+    pub fn has_strings(&self) -> bool {
+        self.arguments.contains(&ExternalType::String) || self.result == ExternalType::String
+    }
+}
+
+/// Prints the type as in Gleam.
+impl Display for Callback {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        let arguments: Vec<_> =
+            self.arguments.iter().map(|argument| format!("{argument:?}")).collect();
+        write!(f, "fn({}) -> {:?}", arguments.join(", "), self.result)
+    }
+}
+
+/// The type of an argument of an external function.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ExternalArgument {
+    Value(ExternalType),
+    Callback(Callback),
+}
+
+impl ExternalArgument {
+    /// `None` for all types that can't be passed.
+    pub fn new(type_: &Type) -> Option<Self> {
+        let Some((arguments, result)) = type_.fn_types() else {
+            return ExternalType::new(type_).map(Self::Value);
+        };
+        let arguments =
+            arguments.iter().map(|argument| ExternalType::new(argument)).collect::<Option<_>>()?;
+        Some(Self::Callback(Callback { arguments, result: ExternalType::new(&result)? }))
+    }
+
+    fn parameters(&self) -> &'static str {
+        match self {
+            Self::Value(type_) => type_.parameters(),
+            Self::Callback(_) => " i32",
+        }
+    }
+}
+
 /// The external implementation of a Gleam function.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct External {
@@ -124,11 +181,19 @@ pub struct External {
     pub module: String,
     /// The second string of the attribute.
     pub function: String,
-    pub arguments: Vec<ExternalType>,
+    pub arguments: Vec<ExternalArgument>,
     pub result: ExternalType,
 }
 
 impl External {
+    /// The types of its arguments that are functions.
+    pub fn callbacks(&self) -> impl Iterator<Item = &Callback> {
+        self.arguments.iter().filter_map(|argument| match argument {
+            ExternalArgument::Value(_) => None,
+            ExternalArgument::Callback(callback) => Some(callback),
+        })
+    }
+
     /// The import that the host has to provide. Every Gleam function has one of its own, because
     /// they can give the same import different types.
     ///
@@ -171,7 +236,11 @@ impl External {
             let existing = RUNTIME_FUNCTIONS.iter().map(|function| function.name).collect();
             return Err(RuntimeFunctionProblem::Unknown { existing });
         };
-        if self.arguments != *arguments || self.result != *result {
+        let has_arguments = arguments
+            .iter()
+            .map(|type_| ExternalArgument::Value(*type_))
+            .eq(self.arguments.iter().cloned());
+        if !has_arguments || self.result != *result {
             // The types have the same names in Gleam.
             let arguments: Vec<_> = arguments.iter().map(|type_| format!("{type_:?}")).collect();
             let expected = format!("fn({}) -> {result:?}", arguments.join(", "));
@@ -203,7 +272,14 @@ impl Display for External {
         let mut call = format!("(call {}", self.identifier());
         for (offset, argument) in self.arguments.iter().enumerate() {
             let data = format!("(call $rt.slot_data (local.get $start) (i32.const {offset}))");
-            call.push_str(&match argument {
+            let type_ = match argument {
+                ExternalArgument::Value(type_) => type_,
+                ExternalArgument::Callback(_) => {
+                    call.push_str(&format!(" (i32.wrap_i64 {data})"));
+                    continue;
+                }
+            };
+            call.push_str(&match type_ {
                 ExternalType::Int => format!(" {data}"),
                 ExternalType::Float => format!(" (f64.reinterpret_i64 {data})"),
                 ExternalType::Bool => format!(" (i32.wrap_i64 {data})"),

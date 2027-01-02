@@ -16,7 +16,6 @@ use indexmap::{IndexMap, IndexSet};
 
 use crate::webassembly::{
     description::Descriptions,
-    external::{External, ExternalType},
     wasm_op::{
         ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp, WasmSegment, WasmSegmentKind,
         WasmVariant,
@@ -161,21 +160,14 @@ fn lower_function<'a>(op: &'a WasmOp, module: &mut ModuleLowering<'a>) -> WatFun
             };
             FunctionLowering::new(name, arguments, &[], module).lower(ops)
         }
-        WasmOp::ExternalFunction { name, arguments, return_type, module: external_module, function } => {
-            let external = External {
-                gleam_function: name.clone(),
-                module: external_module.clone(),
-                function: function.clone(),
-                arguments: arguments.iter().map(|argument| ExternalType::new(argument.type_)).collect(),
-                result: ExternalType::new(*return_type),
-            };
+        WasmOp::ExternalFunction { external, arguments, return_type: _ } => {
             WatFunction {
-                name: name.clone(),
+                name: external.gleam_function.clone(),
                 arguments: arguments.len() as u32,
                 // For the result.
                 space: 1,
                 body: vec![
-                    WatOp::CallExternal(external),
+                    WatOp::CallExternal(external.clone()),
                     WatOp::ReleaseBelow { offset: 0, count: 1 },
                 ],
             }

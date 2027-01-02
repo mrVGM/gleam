@@ -31,7 +31,7 @@ What works:
   `memory`. It has no imports, unless its code uses external functions or the project has
   `wasi = true`. With WASI, it imports `fd_write` and can print.
 - `@external(webassembly, ...)` calls functions of the host, with Int, Float, Bool, Nil
-  and String.
+  and String. They can also get functions with these types, which the host can call at once or later.
 - The host can call the public functions of the main module that have only Int, Float, Bool and String, or
   Nil as the result.
 - `wasm_lib.gleam` can be copied into a project. It has `print` and `println` for stdout, and
@@ -286,10 +286,11 @@ Decisions that are not in the design:
 - Projects that depend on `gleam_stdlib` can't be built. Functions with only Erlang and
   JavaScript externals are left out, but modules such as `gleam/string` also have code
   with `@target` that has no variant for this target.
-- Externals can't have lists, tuples, records, functions, bit arrays or generic types as
-  arguments or results, and types can't be external.
+- Externals can't have lists, tuples, records, bit arrays or generic types as arguments or
+  results, and types can't be external. Functions can only be arguments, and can't have functions
+  as arguments or results themselves.
 - Public functions with other types aren't exported, and neither are those with the names `memory`,
-  `create_string` and `release_string`. The build doesn't report this.
+  `create_string`, `release_string`, `retain_function` and `release_function`. The build doesn't report this.
 - Without WASI, `echo` prints nothing and a panic gives no message, only the trap of the host.
 - A program needs a host import if any function in its modules uses it, also if nothing calls that
   function.

@@ -27,7 +27,8 @@ error: Unsupported type in WebAssembly external
 The function `main` has an external WebAssembly implementation, but values
 of this type cannot be passed to or from WebAssembly code yet.
 
-Hint: Use only Int, Float, Bool, Nil and String.
+Hint: Use only Int, Float, Bool, Nil and String. Arguments can also be
+functions with these types.
 
 error: Unsupported type in WebAssembly external
   ┌─ /src/one/two.gleam:2:38
@@ -38,7 +39,8 @@ error: Unsupported type in WebAssembly external
 The function `main` has an external WebAssembly implementation, but values
 of this type cannot be passed to or from WebAssembly code yet.
 
-Hint: Use only Int, Float, Bool, Nil and String.
+Hint: Use only Int, Float, Bool, Nil and String. Arguments can also be
+functions with these types.
 
 error: Unsupported type in WebAssembly external
   ┌─ /src/one/two.gleam:2:51
@@ -49,4 +51,5 @@ error: Unsupported type in WebAssembly external
 The function `main` has an external WebAssembly implementation, but values
 of this type cannot be passed to or from WebAssembly code yet.
 
-Hint: Use only Int, Float, Bool, Nil and String.
+Hint: Use only Int, Float, Bool, Nil and String. Arguments can also be
+functions with these types.

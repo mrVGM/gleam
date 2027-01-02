@@ -7,7 +7,7 @@ use ecow::EcoString;
 use pretty_arena::{Document, DocumentArena, Documentable, docvec};
 use serde::{Deserialize, Serialize};
 
-use crate::webassembly::wasm_value::WasmValueType;
+use crate::webassembly::{external::External, wasm_value::WasmValueType};
 
 #[derive(Debug)]
 pub struct WasmFunctionArg {
@@ -305,12 +305,10 @@ pub enum WasmOp {
     },
     /// A function that is implemented outside of Gleam. It is called like any other.
     ExternalFunction {
-        name: WasmName,
+        external: External,
+        /// For printing. `external` has the whole types.
         arguments: Vec<WasmFunctionArg>,
         return_type: WasmValueType,
-        /// The two strings of the attribute.
-        module: String,
-        function: String,
     },
 
     /// Calls a function by name. The arguments run in order.
@@ -537,7 +535,8 @@ impl<'string, 'doc> Documentable<'string, 'doc> for WasmOp {
                             stack.push(Item::ToAssemble(wasm_op));
                             stack.extend(arguments.iter().map(Item::ToProcess));
                         }
-                        WasmOp::ExternalFunction { name, arguments, return_type, module, function } => {
+                        WasmOp::ExternalFunction { external, arguments, return_type } => {
+                            let External { gleam_function: name, module, function, .. } = external;
                             let signature: Vec<_> = signature_to_docs(arena, arguments, *return_type)
                                 .into_iter()
                                 .flat_map(|doc| [arena.break_("", " "), doc])

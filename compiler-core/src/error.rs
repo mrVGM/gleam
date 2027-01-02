@@ -5762,7 +5762,11 @@ implementation but the function name `{function}` is not valid."
 implementation, but values of this type cannot be passed to or from \
 WebAssembly code yet."
             ),
-            hint: Some("Use only Int, Float, Bool, Nil and String.".into()),
+            hint: Some(
+                "Use only Int, Float, Bool, Nil and String. Arguments can also \
+be functions with these types."
+                    .into(),
+            ),
             level: Level::Error,
             location: Some(Location {
                 label: Label {

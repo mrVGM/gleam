@@ -8,7 +8,7 @@ use std::{sync::LazyLock, thread, time::Duration};
 
 use wasmtime::{
     AsContextMut, Caller, Config, Engine, Extern, Instance, Linker, Memory, Module, Store, StoreLimits,
-    StoreLimitsBuilder,
+    StoreLimitsBuilder, WasmParams, WasmResults,
 };
 use wasmtime_wasi::{
     WasiCtxBuilder,
@@ -52,6 +52,8 @@ pub struct Host {
     stdout: MemoryOutputPipe,
     stderr: MemoryOutputPipe,
     limits: StoreLimits,
+    /// The callbacks that the import `keep` has retained, the newest one last.
+    pub kept: Vec<u32>,
 }
 
 impl Host {
@@ -102,7 +104,7 @@ impl Program {
         let stderr = MemoryOutputPipe::new(OUTPUT_LIMIT);
         let wasi =
             WasiCtxBuilder::new().stdout(stdout.clone()).stderr(stderr.clone()).build_p1();
-        let host = Host { wasi, stdout, stderr, limits };
+        let host = Host { wasi, stdout, stderr, limits, kept: vec![] };
         let mut store = Store::new(&ENGINE, host);
         store.limiter(|host| &mut host.limits);
         store.set_epoch_deadline(seconds);
@@ -135,7 +137,16 @@ fn define_test_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
         .func_wrap("test", "repeat", repeat)?
         .func_wrap("test", "call_back", call_back)?
         .func_wrap("test", "call_back_text", call_back_text)?
-        .func_wrap("test", "describe", describe)?;
+        .func_wrap("test", "describe", describe)?
+        .func_wrap("test", "call", |mut caller: Caller<'_, Host>, function: u32, number: i64| {
+            call_export::<_, i64>(&mut caller, "fn(Int) -> Int", (function, number))
+        })?
+        .func_wrap("test", "call_both", call_both)?
+        .func_wrap("test", "call_times", call_times)?
+        .func_wrap("test", "call_with_all", call_with_all)?
+        .func_wrap("test", "is_sorted", is_sorted)?
+        .func_wrap("test", "keep", keep)?
+        .func_wrap("test", "forget", forget)?;
     Ok(())
 }
 
@@ -182,6 +193,67 @@ fn describe(
 ) -> wasmtime::Result<u32> {
     let text = read_text(&mut caller, pointer, length)?;
     create_string(&mut caller, &format!("{int} {float:?} {bool} {text}"))
+}
+
+/// Calls an export of the program that is calling this.
+fn call_export<P: WasmParams, R: WasmResults>(
+    caller: &mut Caller<'_, Host>,
+    name: &str,
+    arguments: P,
+) -> wasmtime::Result<R> {
+    let Some(Extern::Func(function)) = caller.get_export(name) else {
+        return Err(wasmtime::Error::msg(format!("the module doesn't export {name}")));
+    };
+    function.typed::<P, R>(&*caller)?.call(caller.as_context_mut(), arguments)
+}
+
+/// `second(first(number))`
+fn call_both(
+    mut caller: Caller<'_, Host>,
+    first: u32,
+    number: i64,
+    second: u32,
+) -> wasmtime::Result<i64> {
+    let number: i64 = call_export(&mut caller, "fn(Int) -> Int", (first, number))?;
+    call_export(&mut caller, "fn(Int) -> Int", (second, number))
+}
+
+fn call_times(mut caller: Caller<'_, Host>, function: u32, times: i64) -> wasmtime::Result<()> {
+    for _ in 0..times {
+        call_export::<_, ()>(&mut caller, "fn() -> Nil", function)?;
+    }
+    Ok(())
+}
+
+/// Passes one value of each type. The String is a new one, and the result belongs to the caller.
+fn call_with_all(mut caller: Caller<'_, Host>, function: u32) -> wasmtime::Result<u32> {
+    let text = create_string(&mut caller, "é")?;
+    call_export(
+        &mut caller,
+        "fn(Int, Float, Nil, Bool, String) -> String",
+        // Anything but 0 is True.
+        (function, -7_i64, 2.5_f64, 2_i32, text),
+    )
+}
+
+/// Whether the function returns True for 1.5 and 2.5, and False for the other way around.
+fn is_sorted(mut caller: Caller<'_, Host>, is_less: u32) -> wasmtime::Result<i32> {
+    let name = "fn(Float, Float) -> Bool";
+    let first: i32 = call_export(&mut caller, name, (is_less, 1.5_f64, 2.5_f64))?;
+    let second: i32 = call_export(&mut caller, name, (is_less, 2.5_f64, 1.5_f64))?;
+    Ok(i32::from((first, second) == (1, 0)))
+}
+
+fn keep(mut caller: Caller<'_, Host>, function: u32) -> wasmtime::Result<()> {
+    call_export::<_, ()>(&mut caller, "retain_function", function)?;
+    caller.data_mut().kept.push(function);
+    Ok(())
+}
+
+/// Releases the newest callback that was kept.
+fn forget(mut caller: Caller<'_, Host>) -> wasmtime::Result<()> {
+    let function = caller.data_mut().kept.pop().expect("there is a callback");
+    call_export(&mut caller, "release_function", function)
 }
 
 fn read_text(caller: &mut Caller<'_, Host>, pointer: u32, length: u32) -> wasmtime::Result<String> {

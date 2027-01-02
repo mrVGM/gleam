@@ -420,6 +420,7 @@ The host gets plain wasm types. It sees nothing of the program stack.
 | Bool | `i32`, 1 or 0 | `i32`, anything but 0 is True |
 | Nil | none | none |
 | String | two `i32`: the address of the UTF-8 bytes, and how many there are | `i32`: a new String object |
+| function | `i32`: the address of the Function object, see "Callbacks" | not allowed |
 
 The type checker rejects all other types for now, and external types.
 
@@ -450,6 +451,35 @@ The type checker rejects all other types for now, and external types.
 - Functions and constants that can't run on this target are left out, because they need a function
   with only Erlang or JavaScript externals. The type checker makes sure that nothing uses them.
 
+### Callbacks
+
+```gleam
+@external(webassembly, "app", "on_click")
+fn on_click(callback: fn(Int) -> Nil) -> Nil
+```
+
+```js
+on_click(callback) {
+  gleam.retain_function(callback);  // because it is called after on_click has returned
+  button.onclick = () => gleam["fn(Int) -> Nil"](callback, 1n);
+}
+```
+
+- **The host gets the address of the Function object.** An index in the functions table isn't enough,
+  because the captures are in the object, and compiled functions take their arguments from the program
+  stack.
+- **Borrowed:** as with Strings, the address is only valid during the external call. To keep the function,
+  the host calls the export `retain_function(address)`, and later `release_function(address)` once for each
+  of these calls. Nothing checks this. A wrong use of an address can damage other values.
+- **Calling:** there is one export for each type of callback, named after it. Its first parameter is the
+  address. It pushes the function and the arguments, and runs `$rt.call_value`. The function can be called any
+  number of times, also while the program waits for the host, and it can release itself while it runs.
+- **Types:** Int, Float, Bool, Nil and String, for arguments and results. They work as in exported
+  functions, so a String is the address of a whole object, and its reference moves. A Nil argument has no
+  parameter.
+- **Exports:** only for the types in externals that the program uses. They also add `retain_function` and
+  `release_function`, and `create_string` and `release_string` if one of the types has a String.
+
 ### Exported functions
 
 ```gleam
@@ -475,7 +505,8 @@ which has wasm parameters, pushes them to the program stack, and pops the result
     a String that is released too often can damage other values.
   - Any call can make the memory grow. In JavaScript, the host then needs a new view of it.
 - **Not exported** either are `@internal` functions, external functions, those that can't run on this
-  target, and those named `memory`, `create_string` or `release_string`.
+  target, and those named `memory`, `create_string`, `release_string`, `retain_function` or
+  `release_function`.
 - **No start needed:** every wrapper calls `$init` first, which does something only the first time. So a
   host can use a program without `_start`, or call that later, and more than once.
 - **Nested calls:** a function of the host can call exported functions while the program waits for it.

@@ -29,6 +29,7 @@ mod assert;
 mod bit_array_values;
 mod bit_arrays;
 mod blocks;
+mod callbacks;
 mod calls;
 mod case;
 mod closures;

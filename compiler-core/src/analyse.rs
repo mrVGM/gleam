@@ -918,14 +918,26 @@ impl<'a, A> ModuleAnalyzer<'a, A> {
 
         // A missing annotation is an error of its own.
         let annotations = arguments
-            .map(|(argument, type_)| (argument.annotation.as_ref(), type_))
-            .chain([(return_annotation, return_type)]);
-        for (annotation, type_) in annotations {
-            let is_supported = type_.is_int()
-                || type_.is_float()
-                || type_.is_bool()
-                || type_.is_nil()
-                || type_.is_string();
+            .map(|(argument, type_)| (argument.annotation.as_ref(), type_, false))
+            .chain([(return_annotation, return_type, true)]);
+        for (annotation, type_, is_return) in annotations {
+            let is_value = |type_: &Type| {
+                type_.is_int()
+                    || type_.is_float()
+                    || type_.is_bool()
+                    || type_.is_nil()
+                    || type_.is_string()
+            };
+            let is_supported = match type_.fn_types() {
+                // The WebAssembly code can only get functions, and not return them.
+                Some((arguments, return_)) if !is_return => arguments
+                    .iter()
+                    .chain([&return_])
+                    // There was already an error for an unbound type.
+                    .all(|type_| is_value(type_) || type_.is_unbound()),
+                Some(_) => false,
+                None => is_value(type_),
+            };
             if let Some(annotation) = annotation
                 && !is_supported
                 // There was already an error for this type.

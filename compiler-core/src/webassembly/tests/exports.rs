@@ -13,21 +13,21 @@ use super::{
 };
 
 /// A program that is linked as in a build, and has no other calls than those of the test.
-struct Library(Heap);
+pub struct Library(pub Heap);
 
 impl Library {
-    fn new(source: &str) -> Self {
+    pub fn new(source: &str) -> Self {
         Self::with_modules(&[("app", source)])
     }
 
-    fn with_modules(sources: &[(&str, &str)]) -> Self {
+    pub fn with_modules(sources: &[(&str, &str)]) -> Self {
         let output = link_app(sources).expect("there is a main module");
         let fields = output.trim_end().strip_suffix(')').expect("it is a module");
         Self(Heap::start(&Program::new(format!("{fields}{HEAP_EXPORTS}{OBJECT_EXPORTS}
 (export \"init_for_test\" (func $init)))"))))
     }
 
-    fn try_call<P: WasmParams, R: WasmResults>(&mut self, name: &str, arguments: P) -> Result<R, Trap> {
+    pub fn try_call<P: WasmParams, R: WasmResults>(&mut self, name: &str, arguments: P) -> Result<R, Trap> {
         let function = self.0.function::<P, R>(name);
         function
             .call(&mut self.0.store, arguments)
@@ -36,7 +36,7 @@ impl Library {
 
     /// Also checks that the program stack is empty afterwards.
     #[track_caller]
-    fn call<P: WasmParams, R: WasmResults>(&mut self, name: &str, arguments: P) -> R {
+    pub fn call<P: WasmParams, R: WasmResults>(&mut self, name: &str, arguments: P) -> R {
         let result = self.try_call(name, arguments).expect(name);
         assert_eq!(self.stack_length(), 0, "values on the program stack after {name}");
         result
@@ -48,7 +48,7 @@ impl Library {
     }
 
     /// A String for an argument, as the host has to create it.
-    fn create(&mut self, text: &str) -> u32 {
+    pub fn create(&mut self, text: &str) -> u32 {
         let string = self.call("create_string", text.len() as u32);
         self.0.memory
             .write(&mut self.0.store, string as usize + 8, text.as_bytes())
@@ -58,7 +58,7 @@ impl Library {
 
     /// The text of a result, which is released.
     #[track_caller]
-    fn take(&mut self, string: u32) -> String {
+    pub fn take(&mut self, string: u32) -> String {
         let length = self.0.word(string + 4) as usize;
         let start = string as usize + 8;
         let bytes = self.0.memory.data(&self.0.store).get(start..start + length);
@@ -67,7 +67,7 @@ impl Library {
         text
     }
 
-    fn output(&self) -> String {
+    pub fn output(&self) -> String {
         self.0.store.data().output()
     }
 }
@@ -208,7 +208,7 @@ pub fn mixed(a: String, b: Int, c: String, d: Float, e: Bool) -> String {
 "#;
 
 /// Two instances. In the second one, using a freed String traps or gives a wrong text.
-fn both(source: &str) -> [Library; 2] {
+pub fn both(source: &str) -> [Library; 2] {
     [0, 1].map(|keep_freed| {
         let mut library = Library::new(source);
         library.0.set_global("keep_freed", keep_freed);
@@ -433,6 +433,8 @@ pub fn generic(x) { x }
 pub fn generic_result(x: Int) { panic as { "a" } }
 pub fn nil_argument(x: Nil) { 1 }
 pub fn release_string(x: Int) { x }
+pub fn retain_function(x: Int) { x }
+pub fn release_function(x: Int) { x }
 pub fn record(x: Wrapper) { 1 }
 pub fn list_result() { [1] }
 pub fn function_argument(f: fn(Int) -> Int) { f(1) }

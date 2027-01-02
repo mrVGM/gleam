@@ -9,6 +9,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use ecow::EcoString;
+use indexmap::IndexSet;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -17,8 +18,8 @@ use crate::{
     dep_tree::toposort_deps,
     type_::{ModuleInterface, PRELUDE_MODULE_NAME},
     webassembly::{
-        export::{Export, exports},
-        external::{External, ExternalType},
+        export::{CALLBACK_REFERENCES, Export, callback_export, exports},
+        external::{Callback, External, ExternalType},
         wasm_op::WasmName,
     },
 };
@@ -84,6 +85,10 @@ pub struct Links {
 /// the program also exports `create_string` and `release_string`. The first one is also there if an
 /// import results in a String, because the host needs it to create one.
 ///
+/// If imports have functions as arguments, there is an export for each of their types, which calls
+/// them. The program then also exports `retain_function` and `release_function`, and those for Strings
+/// if one of these functions has any.
+///
 /// The result has no `(module ...)` around it either, so that tests can add more exports.
 pub fn link_program(
     main: Option<&str>,
@@ -105,7 +110,10 @@ pub fn link_program(
         .filter(|external| !external.is_in_runtime())
         .map(|external| format!("{}\n", external.unused()))
         .collect();
-    let exports_strings = exports.iter().any(Export::has_strings);
+    let callbacks: IndexSet<&Callback> =
+        imported().flat_map(|external| external.callbacks()).collect();
+    let exports_strings = exports.iter().any(Export::has_strings)
+        || callbacks.iter().any(|callback| callback.has_strings());
     let creates_strings = exports_strings
         || imported().any(|external| external.result == ExternalType::String);
     // Imports have to come before everything else.
@@ -131,6 +139,9 @@ pub fn link_program(
     } else {
         ""
     };
+    let callback_references = if callbacks.is_empty() { "" } else { CALLBACK_REFERENCES };
+    let callbacks: String =
+        callbacks.iter().map(|callback| format!("\n{}", callback_export(callback))).collect();
     let exports: String = exports.iter().map(|export| format!("\n{export}")).collect();
     let code: String = fragments.iter().map(|fragment| format!("{}\n\n", fragment.code)).collect();
     let inits: String =
@@ -154,7 +165,7 @@ pub fn link_program(
  (if (global.get $is_ready) (then (return)))
  (call $rt.init){inits}
  (global.set $is_ready (i32.const 1)))
-{create_string}{release_string}{main}{exports}"#
+{create_string}{release_string}{callback_references}{callbacks}{main}{exports}"#
     )
 }
 

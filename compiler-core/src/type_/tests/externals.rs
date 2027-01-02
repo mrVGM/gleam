@@ -303,6 +303,36 @@ pub fn main(a: Number) -> Number
 }
 
 #[test]
+fn webassembly_external_with_functions() {
+    let src = r#"type Number = Int
+type Callback = fn(Number, String) -> Bool
+
+@external(webassembly, "one", "two")
+pub fn main(a: fn() -> Nil, b: fn(Int, Float, Nil) -> String, c: Callback) -> Nil
+"#;
+    assert!(compiles_for(Target::WebAssembly, src));
+}
+
+#[test]
+fn webassembly_external_with_unsupported_functions() {
+    for (type_, result) in [
+        ("fn(List(Int)) -> Nil", "Nil"),
+        ("fn(Int) -> #(Int, Int)", "Nil"),
+        ("fn(a) -> Nil", "Nil"),
+        ("fn(fn() -> Nil) -> Nil", "Nil"),
+        ("fn() -> fn() -> Nil", "Nil"),
+        ("Int", "fn(Int) -> Int"),
+    ] {
+        let src = format!(
+            r#"@external(webassembly, "one", "two")
+pub fn main(a: {type_}) -> {result}
+"#
+        );
+        assert!(!compiles_for(Target::WebAssembly, &src), "{src}");
+    }
+}
+
+#[test]
 fn webassembly_external_with_unsupported_types() {
     assert_module_error!(
         r#"@external(webassembly, "one", "two")

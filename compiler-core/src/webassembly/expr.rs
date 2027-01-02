@@ -8,7 +8,7 @@ use num_bigint::BigInt;
 
 use pretty_arena::{DocumentArena, Documentable};
 
-use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, BitArrayOption, BitArraySegment, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, build::Target, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, strings::convert_string_escape_chars, type_::{FieldMap, ModuleValueConstructor, Type, TypedCallArg, ValueConstructorVariant}, webassembly::{link::{Fragment, Links}, lower::lower_module, wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp, WasmPanicKind, WasmSegment, WasmSegmentKind, WasmVariant}, wasm_value::WasmValueType}};
+use crate::{ast::{AssignmentKind, PIPE_VARIABLE, BinOp, BitArrayOption, BitArraySegment, ClauseGuard, Constant, TypedClause, TypedClauseGuard, Function, Pattern, Statement, TypedArg, TypedAssignment, TypedConstant, TypedExpr, TypedModule, TypedModuleConstant, TypedPipelineAssignment}, build::Target, exhaustiveness::{Body, BoundValue, CompiledCase, Decision, FallbackCheck, RuntimeCheck, Variable}, strings::convert_string_escape_chars, type_::{FieldMap, ModuleValueConstructor, Type, TypedCallArg, ValueConstructorVariant}, webassembly::{external::{External, ExternalArgument, ExternalType}, link::{Fragment, Links}, lower::lower_module, wasm_op::{ABinOpKind, WasmFunctionArg, WasmLocal, WasmName, WasmOp, WasmPanicKind, WasmSegment, WasmSegmentKind, WasmVariant}, wasm_value::WasmValueType}};
 
 /// Numbers the blocks of one function, starting from 1, so that the output for a
 /// function does not depend on what was compiled before it.
@@ -1099,12 +1099,18 @@ fn function_to_op(module: &EcoString, func: &Function<Arc<Type>, TypedExpr>) -> 
 
     // It is used even if there is a Gleam body too.
     if let Some((external_module, external_function, _)) = &func.external_webassembly {
+        let arguments = func.arguments.iter().map(|argument| ExternalArgument::new(&argument.type_));
+        let supported = "the type checker rejects externals with other types";
         return WasmOp::ExternalFunction {
-            name: wasm_name(module, name),
+            external: External {
+                gleam_function: wasm_name(module, name),
+                module: external_module.to_string(),
+                function: external_function.to_string(),
+                arguments: arguments.collect::<Option<_>>().expect(supported),
+                result: ExternalType::new(&func.return_type).expect(supported),
+            },
             arguments: arguments_to_wasm(&func.arguments),
             return_type: wasm_value_type_of(&func.return_type),
-            module: external_module.to_string(),
-            function: external_function.to_string(),
         };
     }
 
