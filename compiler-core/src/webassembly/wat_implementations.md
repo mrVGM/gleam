@@ -7,6 +7,7 @@
 
 Status: accepted. It is implemented in small tasks by the loop in
 `.claude/skills/wat-loop/SKILL.md`, and `PROGRESS.md` shows how far it is.
+[README.md](README.md) explains the target to its users.
 
 ## Context
 

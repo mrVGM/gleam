@@ -8,6 +8,9 @@
 Kept up to date by the development loops: `.claude/skills/wasm-loop/SKILL.md` for `WasmOp`
 and `.claude/skills/wat-loop/SKILL.md` for generating WAT.
 
+`README.md` explains the target to its users. Update it too when something changes in the types that
+can be passed, the exports, the WASI functions or the limits.
+
 ## WAT generation
 
 The design and the content of each stage are in `wat_implementations.md`.
@@ -276,7 +279,6 @@ Decisions that are not in the design:
 - Int literals must fit in 64 bits. Larger ones make the compiler panic.
 - The size of a bit array segment times its unit is computed with 64 bits and wraps, or makes
   the compiler panic for literals. Only sizes above 2^55 can do this.
-- Records don't hold the labels of their fields, which `echo` may want to print.
 - `case` with patterns of bit arrays is not implemented. A `let assert` with one, such as
   `let assert <<a>> = x`, makes the compiler panic when its variables are used later.
 - `APanic` doesn't hold the module, function and line that Gleam reports with the
